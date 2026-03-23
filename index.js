@@ -1,0 +1,29 @@
+require('dotenv').config();
+const supabase = require('./services/supabase');
+
+// Test Supabase connection
+async function testDB() {
+  const { data, error } = await supabase.from('businesses').select('*');
+  if (error) {
+    console.log('Supabase connection failed:', error.message);
+  } else {
+    console.log('Supabase connected successfully!');
+  }
+}
+testDB();
+const express = require('express');
+const app = express();
+
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+const whatsappRoutes = require('./routes/whatsapp');
+app.use('/whatsapp', whatsappRoutes);
+
+app.get('/', (req, res) => {
+    res.send('DelivaGH API is running!');
+});
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`);
+});
