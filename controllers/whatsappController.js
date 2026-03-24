@@ -7,32 +7,23 @@ async function handleIncomingMessage(req, res) {
         process.env.TWILIO_AUTH_TOKEN
     );
 
-    const incomingMsg = req.body.Body?.trim();
+    const incomingMsg = req.body.Body ? req.body.Body.trim() : '';
     const fromNumber = req.body.From;
 
-    console.log(`Message from ${fromNumber}: ${incomingMsg}`);
+    console.log('Message from ' + fromNumber + ': ' + incomingMsg);
 
     let replyMessage = '';
+    const msgLower = incomingMsg.toLowerCase();
 
     if (!incomingMsg) {
-        replyMessage = `Welcome to DelivaGH! 
-    
-Reply with your order. Example:
-"Order: 2x Jollof Rice, 1x Water"`;
+        replyMessage = 'Welcome to DelivaGH! Please send your order.';
 
-    } else if (
-        incomingMsg.toLowerCase() === 'hi' 
-        incomingMsg.toLowerCase() === 'hello'
-    ) {
-        replyMessage = `Welcome to DelivaGH! 
+    } else if (msgLower === 'hi' || msgLower === 'hello') {
+        replyMessage = 'Welcome to DelivaGH!\n\nPlease send your order using this format:\nOrder: 2x Jollof Rice, 1x Chicken';
 
-Please send your order using this format:
-"Order: 2x Jollof Rice, 1x Chicken"`;
-
-    } else if (incomingMsg.toLowerCase().startsWith('order:')) {
+    } else if (msgLower.startsWith('order:')) {
         const orderItems = incomingMsg.substring(6).trim();
 
-        // Save order with pending delivery type
         const { data, error } = await supabase
             .from('orders')
             .insert([{
@@ -49,19 +40,10 @@ Please send your order using this format:
             replyMessage = 'Sorry, there was an error. Please try again.';
         } else {
             const orderId = data[0].id.substring(0, 8).toUpperCase();
-            replyMessage = `Order received! 
-
-Order ID: #${orderId}
-Items: ${orderItems}
-
-How would you like to receive your order?
-Reply with:
-1. *PICKUP* - Come pick it up yourself
-2. *DELIVERY* - We bring it to you`;
+            replyMessage = 'Order received!\n\nOrder ID: #' + orderId + '\nItems: ' + orderItems + '\n\nHow would you like to receive your order?\nReply with:\n1. PICKUP - Come pick it up yourself\n2. DELIVERY - We bring it to you';
         }
 
-    } else if (incomingMsg.toLowerCase() === 'pickup') {
-        // Find latest pending order for this customer
+    } else if (msgLower === 'pickup') {
         const { data, error } = await supabase
             .from('orders')
             .select('*')
@@ -80,16 +62,10 @@ Reply with:
                 .eq('id', order.id);
 
             const orderId = order.id.substring(0, 8).toUpperCase();
-            replyMessage = `Perfect! 
-
-Order #${orderId} confirmed for PICKUP!
-Items: ${order.items}
-
-We will notify you when your order is ready for pickup. See you soon!`;
+            replyMessage = 'Perfect!\n\nOrder #' + orderId + ' confirmed for PICKUP!\nItems: ' + order.items + '\n\nWe will notify you when your order is ready!';
         }
 
-    } else if (incomingMsg.toLowerCase() === 'delivery') {
-        // Find latest pending order for this customer
+    } else if (msgLower === 'delivery') {
         const { data, error } = await supabase
             .from('orders')
             .select('*')
@@ -108,19 +84,12 @@ We will notify you when your order is ready for pickup. See you soon!`;
                 .eq('id', order.id);
 
             const orderId = order.id.substring(0, 8).toUpperCase();
-            replyMessage = `Great! 
-
-Order #${orderId} confirmed for DELIVERY!
-Items: ${order.items}
-
-Please reply with your delivery address:
-Example: "Address: East Legon, Accra"`;
+            replyMessage = 'Great!\n\nOrder #' + orderId + ' confirmed for DELIVERY!\nItems: ' + order.items + '\n\nPlease reply with your delivery address:\nExample: Address: East Legon, Accra';
         }
 
-    } else if (incomingMsg.toLowerCase().startsWith('address:')) {
+    } else if (msgLower.startsWith('address:')) {
         const address = incomingMsg.substring(8).trim();
 
-        // Find latest delivery order for this customer
         const { data, error } = await supabase
             .from('orders')
             .select('*')
@@ -139,20 +108,11 @@ Example: "Address: East Legon, Accra"`;
                 .eq('id', order.id);
 
             const orderId = order.id.substring(0, 8).toUpperCase();
-            replyMessage = `Address saved! 
-
-Order #${orderId}
-Items: ${order.items}
-Delivery to: ${address}
-
-We will confirm your order shortly!`;
+            replyMessage = 'Address saved!\n\nOrder #' + orderId + '\nItems: ' + order.items + '\nDelivery to: ' + address + '\n\nWe will confirm your order shortly!';
         }
 
     } else {
-        replyMessage = `Sorry, I did not understand that. 
-
-To place an order reply with:
-"Order: 2x Jollof Rice, 1x Water"`;
+        replyMessage = 'Sorry, I did not understand that.\n\nTo place an order reply with:\nOrder: 2x Jollof Rice, 1x Water';
     }
 
     const twiml = new twilio.twiml.MessagingResponse();
@@ -173,15 +133,15 @@ async function notifyCustomer(req, res) {
 
     if (status === 'confirmed') {
         if (deliveryType === 'pickup') {
-            message = `DelivaGH: Your order #${orderId} is READY for pickup! Please come collect your order. Thank you!`;
+            message = 'DelivaGH: Your order #' + orderId + ' is READY for pickup! Please come collect your order.';
         } else {
-            message = `DelivaGH: Your order #${orderId} has been CONFIRMED! Your rider will be on the way shortly.`;
+            message = 'DelivaGH: Your order #' + orderId + ' has been CONFIRMED! Your rider will be on the way shortly.';
         }
     } else if (status === 'delivered') {
         if (deliveryType === 'pickup') {
-            message = `DelivaGH: Thank you for picking up order #${orderId}! We hope you enjoy it.`;
+            message = 'DelivaGH: Thank you for picking up order #' + orderId + '! We hope you enjoy it.';
         } else {
-            message = `DelivaGH: Your order #${orderId} is on the way! Your rider is heading to you now.`;
+            message = 'DelivaGH: Your order #' + orderId + ' is on the way! Your rider is heading to you now.';
         }
     }
 
