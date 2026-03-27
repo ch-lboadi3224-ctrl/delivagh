@@ -165,8 +165,8 @@ async function handleIncomingMessage(req, res) {
         }
 
     } catch (error) {
-        console.log('Error:', error.message);
-        replyMessage = 'Sorry, something went wrong. Please try again.';
+        console.log('Full error:', error);
+        replyMessage = 'Sorry, something went wrong: ' + error.message;
     }
 
     const twiml = new twilio.twiml.MessagingResponse();
