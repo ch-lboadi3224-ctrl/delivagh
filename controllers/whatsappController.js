@@ -1,5 +1,7 @@
 const supabase = require('../services/supabase');
 const twilio = require('twilio');
+const Groq = require('groq-sdk');
+const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
 
 async function handleIncomingMessage(req, res) {
     const client = twilio(
@@ -48,10 +50,50 @@ async function handleIncomingMessage(req, res) {
         bizList += 'Reply with the number of the business e.g. "1"';
         replyMessage = bizList;
 
-    } else if (!isNaN(incomingMsg) && businesses && parseInt(incomingMsg) <= businesses.length) {
-        // Customer selected a business by number
-        const bizIndex = parseInt(incomingMsg) - 1;
-        const chosen = businesses[bizIndex];
+    }
+} else if (!selectedBusiness) {
+    // Use AI to understand which business the customer wants
+    const bizNames = businesses.map((b, i) => (i + 1) + '. ' + b.business_name).join('\n');
+
+    const response = await groq.chat.completions.create({
+        model: 'llama3-8b-8192',
+        max_tokens: 50,
+        messages: [
+            {
+                role: 'system',
+                content: `You help identify which business a customer wants from this list:\n${bizNames}\n\nRespond with ONLY the exact business name from the list, nothing else. If you cannot determine which business they want, respond with "UNKNOWN".`
+            },
+            {
+                role: 'user',
+                content: incomingMsg
+            }
+        ]
+    });
+
+    const chosenBiz = response.choices[0].message.content.trim();
+    const matchedBiz = businesses.find(b =>
+        b.business_name.toLowerCase() === chosenBiz.toLowerCase()
+    );
+
+    if (!matchedBiz || chosenBiz === 'UNKNOWN') {
+        let bizList = 'Please select a business:\n\n';
+        businesses.forEach((biz, index) => {
+            bizList += (index + 1) + '. ' + biz.business_name + '\n';
+            if (biz.description) bizList += '   ' + biz.description + '\n';
+            bizList += '\n';
+        });
+        bizList += 'Reply with the number or name of the business';
+        replyMessage = bizList;
+    } else {
+        await supabase.from('customer_sessions').insert([{
+            customer_phone: fromNumber,
+            business_name: matchedBiz.business_name
+        }]);
+
+        await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
+
+        replyMessage = 'You selected ' + matchedBiz.business_name + '!\n\nHow can I help you? You can:\n- Ask to see our MENU\n- Place an order e.g. "I want 2 jollof rice"\n- Type BACK to choose a different business';
+    }
 
         // Save session
         await supabase.from('customer_sessions').insert([{
