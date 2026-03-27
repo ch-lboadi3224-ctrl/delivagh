@@ -15,32 +15,118 @@ async function handleIncomingMessage(req, res) {
     let replyMessage = '';
     const msgLower = incomingMsg.toLowerCase();
 
-    if (!incomingMsg) {
-        replyMessage = 'Welcome to DelivaGH! Please send your order.';
+    // Get all registered businesses
+    const { data: businesses } = await supabase
+        .from('registered_businesses')
+        .select('*')
+        .order('business_name', { ascending: true });
 
-    } else if (msgLower === 'hi' || msgLower === 'hello') {
-        replyMessage = 'Welcome to DelivaGH!\n\nPlease send your order using this format:\nOrder: 2x Jollof Rice, 1x Chicken';
+    // Check if customer has an active session (selected a business)
+    const { data: sessionData } = await supabase
+        .from('customer_sessions')
+        .select('*')
+        .eq('customer_phone', fromNumber)
+        .order('created_at', { ascending: false })
+        .limit(1);
+
+    const activeSession = sessionData && sessionData.length > 0 ? sessionData[0] : null;
+    const selectedBusiness = activeSession ? activeSession.business_name : null;
+
+    if (!incomingMsg) {
+        replyMessage = 'Welcome to DelivaGH! Send "Hi" to get started.';
+
+    } else if (msgLower === 'hi' || msgLower === 'hello' || msgLower === 'start') {
+        // Show list of businesses
+        let bizList = 'Welcome to DelivaGH!\n\nPlease select a business:\n\n';
+        businesses.forEach((biz, index) => {
+            bizList += (index + 1) + '. ' + biz.business_name + '\n';
+            if (biz.description) {
+                bizList += '   ' + biz.description + '\n';
+            }
+            bizList += '\n';
+        });
+        bizList += 'Reply with the number of the business e.g. "1"';
+        replyMessage = bizList;
+
+    } else if (!isNaN(incomingMsg) && businesses && parseInt(incomingMsg) <= businesses.length) {
+        // Customer selected a business by number
+        const bizIndex = parseInt(incomingMsg) - 1;
+        const chosen = businesses[bizIndex];
+
+        // Save session
+        await supabase.from('customer_sessions').insert([{
+            customer_phone: fromNumber,
+            business_name: chosen.business_name
+        }]);
+
+        replyMessage = 'You selected ' + chosen.business_name + '!\n\nReply with:\n1. MENU - See the menu\n2. Order: [items] - Place an order\n3. BACK - Choose a different business';
+
+    } else if (msgLower === 'back') {
+        // Clear session
+        await supabase
+            .from('customer_sessions')
+            .delete()
+            .eq('customer_phone', fromNumber);
+
+        let bizList = 'Please select a business:\n\n';
+        businesses.forEach((biz, index) => {
+            bizList += (index + 1) + '. ' + biz.business_name + '\n\n';
+        });
+        bizList += 'Reply with the number e.g. "1"';
+        replyMessage = bizList;
+
+    } else if (msgLower === 'menu' || msgLower === 'prices') {
+        if (!selectedBusiness) {
+            replyMessage = 'Please select a business first. Send "Hi" to start.';
+        } else {
+            const { data: menuItems } = await supabase
+                .from('menus')
+                .select('*')
+                .eq('business_name', selectedBusiness)
+                .eq('available', true)
+                .order('item_name', { ascending: true });
+
+            if (!menuItems || menuItems.length === 0) {
+                replyMessage = selectedBusiness + ' has no menu items yet.';
+            } else {
+                let menuText = selectedBusiness + ' Menu:\n\n';
+                menuItems.forEach((item, index) => {
+                    menuText += (index + 1) + '. ' + item.item_name + ' - GHS ' + item.item_price + '\n';
+                    if (item.item_description) {
+                        menuText += '   ' + item.item_description + '\n';
+                    }
+                    menuText += '\n';
+                });
+                menuText += 'To order reply with:\nOrder: 2x Jollof Rice, 1x Waakye';
+                replyMessage = menuText;
+            }
+        }
 
     } else if (msgLower.startsWith('order:')) {
-        const orderItems = incomingMsg.substring(6).trim();
-
-        const { data, error } = await supabase
-            .from('orders')
-            .insert([{
-                customer_phone: fromNumber,
-                items: orderItems,
-                status: 'pending',
-                payment_status: 'unpaid',
-                delivery_type: 'pending_selection'
-            }])
-            .select();
-
-        if (error) {
-            console.log('Order save error:', error.message);
-            replyMessage = 'Sorry, there was an error. Please try again.';
+        if (!selectedBusiness) {
+            replyMessage = 'Please select a business first. Send "Hi" to start.';
         } else {
-            const orderId = data[0].id.substring(0, 8).toUpperCase();
-            replyMessage = 'Order received!\n\nOrder ID: #' + orderId + '\nItems: ' + orderItems + '\n\nHow would you like to receive your order?\nReply with:\n1. PICKUP - Come pick it up yourself\n2. DELIVERY - We bring it to you';
+            const orderItems = incomingMsg.substring(6).trim();
+
+            const { data, error } = await supabase
+                .from('orders')
+                .insert([{
+                    customer_phone: fromNumber,
+                    items: orderItems,
+                    status: 'pending',
+                    payment_status: 'unpaid',
+                    delivery_type: 'pending_selection',
+                    business_name: selectedBusiness
+                }])
+                .select();
+
+            if (error) {
+                console.log('Order save error:', error.message);
+                replyMessage = 'Sorry, there was an error. Please try again.';
+            } else {
+                const orderId = data[0].id.substring(0, 8).toUpperCase();
+                replyMessage = 'Order received!\n\nOrder ID: #' + orderId + '\nBusiness: ' + selectedBusiness + '\nItems: ' + orderItems + '\n\nHow would you like to receive your order?\nReply with:\n1. PICKUP - Come pick it up yourself\n2. DELIVERY - We bring it to you';
+            }
         }
 
     } else if (msgLower === 'pickup') {
@@ -112,7 +198,7 @@ async function handleIncomingMessage(req, res) {
         }
 
     } else {
-        replyMessage = 'Sorry, I did not understand that.\n\nTo place an order reply with:\nOrder: 2x Jollof Rice, 1x Water';
+        replyMessage = 'Sorry, I did not understand that.\n\nSend "Hi" to start over.';
     }
 
     const twiml = new twilio.twiml.MessagingResponse();
