@@ -5,6 +5,7 @@
         "cors": "^2.8.6",
         "dotenv": "^17.3.1",
         "express": "^4.22.1",
+        "groq-sdk": "^1.1.2",
         "twilio": "^5.13.0"
     },
     "devDependencies": {
