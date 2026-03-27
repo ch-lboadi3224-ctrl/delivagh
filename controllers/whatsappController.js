@@ -78,7 +78,7 @@ async function handleIncomingMessage(req, res) {
             const bizNames = businesses.map((b, i) => (i + 1) + '. ' + b.business_name).join('\n');
 
             const response = await groq.chat.completions.create({
-                model: 'llama-3.3-70b-versatile', ,
+                model: 'llama-3.3-70b-versatile',
                 max_tokens: 50,
                 messages: [
                     {
