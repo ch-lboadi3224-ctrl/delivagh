@@ -151,8 +151,10 @@ async function handleIncomingMessage(req, res) {
                                 payment_status: 'unpaid',
                                 delivery_type: action.delivery_type || 'pending_selection',
                                 delivery_address: action.address || null,
-                                business_name: selectedBusiness
+                                business_name: selectedBusiness,
+                                notes: action.notes || null
                             }]);
+                        }
                         }
                     } catch (e) {
                         console.log('Action parse error:', e.message);
