@@ -155,11 +155,11 @@ async function handleIncomingMessage(req, res) {
                                 notes: action.notes || null
                             }]);
                         }
-                        }
+                        
                     } catch (e) {
                         console.log('Action parse error:', e.message);
                     }
-                }
+                
                 replyMessage = aiResponse.replace(/ACTION:{.*}/, '').trim();
             } else {
                 replyMessage = aiResponse;
