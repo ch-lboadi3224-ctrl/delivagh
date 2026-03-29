@@ -35,7 +35,7 @@ async function handleIncomingMessage(req, res) {
             .eq('customer_phone', fromNumber)
             .eq('business_name', selectedBusiness || '')
             .order('created_at', { ascending: true })
-            .limit(10);
+            .limit(6);
 
         const conversationHistory = history || [];
 
