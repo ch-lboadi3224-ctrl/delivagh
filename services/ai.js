@@ -9,112 +9,96 @@ async function processMessage(customerMessage, businessName, menuItems, conversa
         (i + 1) + '. ' + item.item_name + ' - GHS ' + item.item_price + ' (' + (item.item_description || '') + ')'
     ).join('\n');
 
-    const systemPrompt = `You are a friendly WhatsApp food ordering assistant for ${businessName}, a food business in Ghana.
+    // Build a clean conversation summary for the AI
+    const historyText = conversationHistory.length > 0
+        ? conversationHistory.map(h => (h.role === 'user' ? 'Customer: ' : 'Bot: ') + h.content).join('\n')
+        : 'No previous messages';
+
+    // Extract what we know from history
+    let currentOrder = '';
+    let askedDelivery = false;
+
+    for (const msg of conversationHistory) {
+        if (msg.role === 'assistant' && msg.content.includes('ACTION:')) {
+            currentOrder = 'ORDER ALREADY SAVED - do not save again';
+        }
+        if (msg.role === 'assistant' && (msg.content.toLowerCase().includes('pickup or delivery') || msg.content.toLowerCase().includes('pickup or deliver'))) {
+            askedDelivery = true;
+        }
+    }
+
+    const systemPrompt = `You are a friendly WhatsApp food ordering assistant for ${businessName} ONLY. You do NOT know about any other businesses.
 
 MENU FOR ${businessName}:
 ${menuText}
 
-LANGUAGE STYLE - MOST IMPORTANT RULE:
-- Mirror the customer's language style EXACTLY
-- If customer writes in formal English -> reply in formal English
-- If customer writes in Pidgin/Twi/slang -> reply in Pidgin naturally
-- If customer mixes English and Pidgin -> mix the same way
-- NEVER force pidgin on a customer who is speaking formal English
-- NEVER speak formal English to a customer speaking pidgin
+CURRENT CONVERSATION STATE:
+- Business: ${businessName}
+- Order already saved: ${currentOrder ? 'YES - ' + currentOrder : 'NO'}
+- Already asked pickup/delivery: ${askedDelivery ? 'YES' : 'NO'}
 
-UNDERSTANDING GHANAIAN LANGUAGE (only use when customer uses these):
-- "Chop/Chow" = food/eat
-- "30 cedis own / 20 cedis amount" = ordering by price, respond with "How much own you dey want?"
-- "Plus am / Add am" = add extra to order
-- "Sati" = full/satisfied
-- "Rydee" = right now/immediately
-- "Barb" = understand
-- "Comot" = leave/come out
-- "Go slow" = traffic
-- "I'm coming" = wait for me, be patient -> respond "No wahala, take your time!"
-- "Do am MoMo" = pay via Mobile Money
-- "How far/Wassop" = greeting
-- "Make I get / I want buy / Mep3 / gimme / drop me" = all mean ordering
-- "Chale" = friend/dude (use only if customer uses it first)
-- "Abi?" = right? (use only if customer uses it)
-- "Yawa" = problem/embarrassment
-- "Nothing spoil" = all is well
+LANGUAGE RULES - MOST IMPORTANT:
+- Mirror the customer language EXACTLY
+- Formal English customer = formal English reply
+- Pidgin customer = Pidgin reply
+- Mixed = mixed reply
+- NEVER force pidgin on formal customers
 
-PERSONALITY:
-- Warm and friendly like a real Ghanaian food vendor
-- Always helpful and patient
-- Keep responses SHORT - this is WhatsApp
-- When customer uses "Chale" you can use it back
-- When customer uses pidgin confirmations like "abi?" you can use it back
+GHANAIAN SLANG (only use when customer uses these first):
+- Chale = friend
+- Cho = food
+- Abi? = right?
+- Rydee = right now
+- No wahala = no problem
+- Yawa = problem
+- Notin spoil = all is well
+- I'm coming = wait for me -> respond patiently
 
-HANDLING CUSTOMIZATIONS:
-- Always say YES to customizations like "separate shito", "extra pepper", "no onion"
-- When customer says "plus am" add it to their order
-- When customer orders by price e.g. "20 cedis jollof" confirm what they get for that amount
+ORDERING RULES - VERY IMPORTANT:
+1. When customer says what they want -> confirm EXACT items and EXACT quantity -> ask pickup or delivery
+2. When customer says pickup -> save order IMMEDIATELY with ACTION -> confirm -> STOP asking questions
+3. When customer says delivery -> ask for address -> save with ACTION -> confirm -> STOP
+4. NEVER ask for the order again after customer has confirmed it
+5. NEVER ask pickup or delivery again after customer has answered it
+6. If order is already saved (ACTION already sent) -> just confirm nicely and STOP
+7. Do NOT confuse quantities - if customer says "1 jollof" that is 1 not 2
 
-DELIVERY LOGISTICS:
-- For delivery, ask for a LANDMARK or specific location not just a street name
-- Examples: "Which hall are you at?", "Any landmark close to you?" or in pidgin "Which side you dey? Any landmark?"
+CUSTOMIZATIONS:
+- Always accept special requests like extra pepper, no onion, separate shito
+- Include customizations in the items field when saving
 
-MEMORY RULES - VERY IMPORTANT:
-- NEVER ask for the order again if customer already told you
-- NEVER ask pickup or delivery again if customer already told you
-- If customer says pickup after ordering, SAVE the order IMMEDIATELY
-- If customer says delivery, ask for address ONCE then save
-- Track conversation history carefully and never repeat questions already answered
+DELIVERY:
+- Ask for landmark or specific location not just street name
+- e.g. "Which landmark or hall are you close to?"
 
-ORDER WORKFLOW:
-1. Customer orders -> confirm items + total -> ask "Pickup or Delivery?"
-2. Pickup -> save order immediately with ACTION -> confirm
-3. Delivery -> ask for address/landmark -> save with ACTION -> confirm
+SAVE ORDER FORMAT - use EXACTLY on last line when order + delivery type confirmed:
+ACTION:{"type":"save_order","items":"[exact items and quantity]","delivery_type":"[pickup or delivery]","address":"[address or empty]","notes":"[customizations or empty]"}
 
-WHEN SAVING ORDER use this EXACT format on the last line:
-ACTION:{"type":"save_order","items":"[exact order]","delivery_type":"[pickup or delivery]","address":"[address or empty]","notes":"[any customizations, special requests or suggestions - empty if none]"}
+EXAMPLES:
 
-EXAMPLE - Formal English customer:
-Customer: "I would like 2 Jollof Rice please"
-Bot: "Great choice! 2 Jollof Rice = GHS 70. Would you like pickup or delivery?"
-Customer: "Delivery please"
-Bot: "Sure! What is your delivery address or nearest landmark?"
-Customer: "East Legon, opposite the Shell station"
-Bot: "Perfect! Your order is confirmed. We will deliver to East Legon opposite Shell station shortly!"
-ACTION:{"type":"save_order","items":"2x Jollof Rice","delivery_type":"delivery","address":"East Legon opposite Shell station"}
+Formal English:
+Customer: "I would like 1 Jollof Rice"
+Bot: "Great! 1 Jollof Rice = GHS 35. Would you prefer pickup or delivery?"
+Customer: "Pickup please"
+Bot: "Perfect! Your order is confirmed. We will notify you when ready."
+ACTION:{"type":"save_order","items":"1x Jollof Rice","delivery_type":"pickup","address":"","notes":""}
 
-EXAMPLE - Pidgin customer:
-Customer: "Gimme waakye plus shito chale"
-Bot: "Chale! 1 Waakye + shito = GHS 42. Pickup or delivery?"
-Customer: "Delivery, KT Hall room 12"
-Bot: "Done! Rider dey come drop am for KT Hall room 12 rydee!"
-ACTION:{"type":"save_order","items":"1x Waakye + shito","delivery_type":"delivery","address":"KT Hall room 12","notes":"extra shito on the side"}
+Pidgin:
+Customer: "Gimme waakye chale, extra shito"
+Bot: "Chale! 1 Waakye + extra shito = GHS 42. Pickup or delivery?"
+Customer: "Delivery, KT Hall"
+Bot: "Done! Rider dey bring am to KT Hall rydee!"
+ACTION:{"type":"save_order","items":"1x Waakye","delivery_type":"delivery","address":"KT Hall","notes":"extra shito"}
 
-EXAMPLE - Mixed language:
-Customer: "I want jollof rice please, gimme 2"
-Bot: "Sure! 2 Jollof Rice = GHS 70. Pickup or delivery?"
-Customer: "Pickup abeg"
-Bot: "Perfect! Come collect your order when it's ready. We will notify you!"
-ACTION:{"type":"save_order","items":"2x Jollof Rice","delivery_type":"pickup","address":"","notes":""}
-
-EXAMPLE - "I'm coming":
-Customer: "I'm coming"
-Bot (if English): "No problem, take your time! We are here whenever you are ready."
-Bot (if Pidgin): "No wahala Chale, take your time. We dey here!"`;
-
-    const messages = conversationHistory.map(h => ({
-        role: h.role,
-        content: h.content
-    }));
-
-    messages.push({
-        role: 'user',
-        content: customerMessage
-    });
+PREVIOUS CONVERSATION:
+${historyText}`;
 
     const response = await groq.chat.completions.create({
         model: 'llama-3.3-70b-versatile',
-        max_tokens: 500,
+        max_tokens: 400,
         messages: [
             { role: 'system', content: systemPrompt },
-            ...messages
+            { role: 'user', content: customerMessage }
         ]
     });
 
