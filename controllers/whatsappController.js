@@ -177,16 +177,18 @@ async function notifyCustomer(req, res) {
     let message = '';
 
     if (status === 'confirmed') {
+        message = 'DelivaGH: Your order #' + orderId + ' has been confirmed by the vendor! We are now preparing your order.';
+    } else if (status === 'ready') {
         if (deliveryType === 'pickup') {
             message = 'DelivaGH: Your order #' + orderId + ' is READY for pickup! Please come collect your order.';
         } else {
-            message = 'DelivaGH: Your order #' + orderId + ' has been CONFIRMED! Your rider will be on the way shortly.';
+            message = 'DelivaGH: Your order #' + orderId + ' is on the way! Your rider is heading to you now.';
         }
     } else if (status === 'delivered') {
         if (deliveryType === 'pickup') {
             message = 'DelivaGH: Thank you for picking up order #' + orderId + '! We hope you enjoy it.';
         } else {
-            message = 'DelivaGH: Your order #' + orderId + ' is on the way! Your rider is heading to you now.';
+            message = 'DelivaGH: Your order #' + orderId + ' has been delivered! Enjoy your meal.';
         }
     }
 
@@ -202,5 +204,4 @@ async function notifyCustomer(req, res) {
         res.status(500).json({ success: false, error: error.message });
     }
 }
-
 module.exports = { handleIncomingMessage, notifyCustomer };
