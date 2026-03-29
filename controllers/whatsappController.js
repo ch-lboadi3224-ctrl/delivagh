@@ -10,10 +10,24 @@ async function handleIncomingMessage(req, res) {
 
     console.log('Message from ' + fromNumber + ': ' + incomingMsg);
 
-    let replyMessage = '';
-    const msgLower = incomingMsg.toLowerCase();
+    // Respond to Twilio immediately to prevent timeout
+    res.writeHead(200, { 'Content-Type': 'text/xml' });
+    res.end('<Response></Response>');
 
+    // Process message in background
+    processInBackground(incomingMsg, fromNumber);
+}
+
+async function processInBackground(incomingMsg, fromNumber) {
     try {
+        const client = twilio(
+            process.env.TWILIO_ACCOUNT_SID,
+            process.env.TWILIO_AUTH_TOKEN
+        );
+
+        const msgLower = incomingMsg.toLowerCase();
+        let replyMessage = '';
+
         const { data: businesses } = await supabase
             .from('registered_businesses')
             .select('*')
@@ -123,13 +137,24 @@ async function handleIncomingMessage(req, res) {
                 conversationHistory
             );
 
+            console.log('AI Response:', aiResponse);
+
+            // Save user message
             await supabase.from('conversation_history').insert([
-                { customer_phone: fromNumber, business_name: selectedBusiness, role: 'user', content: incomingMsg },
-                { customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: aiResponse }
+                { customer_phone: fromNumber, business_name: selectedBusiness, role: 'user', content: incomingMsg }
+            ]);
+
+            // Save assistant message with ORDER_SAVED marker if needed
+            let assistantContent = aiResponse.replace(/ACTION:\{.*?\}/s, '').trim();
+            if (aiResponse.includes('ACTION:') && aiResponse.includes('save_order')) {
+                assistantContent = assistantContent + ' [ORDER_SAVED]';
+            }
+            await supabase.from('conversation_history').insert([
+                { customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: assistantContent }
             ]);
 
             if (aiResponse.includes('ACTION:')) {
-                const actionMatch = aiResponse.match(/ACTION:({.*})/);
+                const actionMatch = aiResponse.match(/ACTION:(\{.*?\})/s);
                 if (actionMatch) {
                     try {
                         const action = JSON.parse(actionMatch[1]);
@@ -144,27 +169,45 @@ async function handleIncomingMessage(req, res) {
                                 business_name: selectedBusiness,
                                 notes: action.notes || null
                             }]);
+                            console.log('Order saved successfully!');
                         }
                     } catch (e) {
                         console.log('Action parse error:', e.message);
                     }
                 }
-                replyMessage = aiResponse.replace(/ACTION:{.*}/, '').trim();
-            } else {
-                replyMessage = aiResponse;
             }
+
+            replyMessage = assistantContent.replace('[ORDER_SAVED]', '').trim();
         }
 
-    } catch (error) {
-        console.log('Full error:', error.message);
-        console.log('Error stack:', error.stack);
-        replyMessage = 'Sorry, something went wrong: ' + error.message;
-    }
+        // Send reply via Twilio
+        await client.messages.create({
+            from: process.env.TWILIO_WHATSAPP_NUMBER,
+            to: fromNumber,
+            body: replyMessage
+        });
 
-    const twiml = new twilio.twiml.MessagingResponse();
-    twiml.message(replyMessage);
-    res.writeHead(200, { 'Content-Type': 'text/xml' });
-    res.end(twiml.toString());
+        console.log('Reply sent successfully');
+
+    } catch (error) {
+        console.log('Background error:', error.message);
+        console.log('Stack:', error.stack);
+
+        // Send error message to user
+        try {
+            const client = twilio(
+                process.env.TWILIO_ACCOUNT_SID,
+                process.env.TWILIO_AUTH_TOKEN
+            );
+            await client.messages.create({
+                from: process.env.TWILIO_WHATSAPP_NUMBER,
+                to: fromNumber,
+                body: 'Sorry, something went wrong. Please try again.'
+            });
+        } catch (e) {
+            console.log('Failed to send error message:', e.message);
+        }
+    }
 }
 
 async function notifyCustomer(req, res) {
@@ -205,4 +248,5 @@ async function notifyCustomer(req, res) {
         res.status(500).json({ success: false, error: error.message });
     }
 }
+
 module.exports = { handleIncomingMessage, notifyCustomer };
