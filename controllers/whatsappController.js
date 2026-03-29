@@ -14,13 +14,11 @@ async function handleIncomingMessage(req, res) {
     const msgLower = incomingMsg.toLowerCase();
 
     try {
-        // Get all registered businesses
         const { data: businesses } = await supabase
             .from('registered_businesses')
             .select('*')
             .order('business_name', { ascending: true });
 
-        // Check active session
         const { data: sessionData } = await supabase
             .from('customer_sessions')
             .select('*')
@@ -31,7 +29,6 @@ async function handleIncomingMessage(req, res) {
         const activeSession = sessionData && sessionData.length > 0 ? sessionData[0] : null;
         const selectedBusiness = activeSession ? activeSession.business_name : null;
 
-        // Get conversation history
         const { data: history } = await supabase
             .from('conversation_history')
             .select('*')
@@ -46,7 +43,6 @@ async function handleIncomingMessage(req, res) {
             replyMessage = 'Welcome to DelivaGH! Send "Hi" to get started.';
 
         } else if (msgLower === 'hi' || msgLower === 'hello' || msgLower === 'start') {
-            // Clear old session
             await supabase.from('customer_sessions').delete().eq('customer_phone', fromNumber);
             await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
 
@@ -60,7 +56,6 @@ async function handleIncomingMessage(req, res) {
             replyMessage = bizList;
 
         } else if (msgLower === 'back') {
-            // Clear session and history
             await supabase.from('customer_sessions').delete().eq('customer_phone', fromNumber);
             await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
 
@@ -74,7 +69,6 @@ async function handleIncomingMessage(req, res) {
             replyMessage = bizList;
 
         } else if (!selectedBusiness) {
-            // Use AI to understand which business the customer wants
             const bizNames = businesses.map((b, i) => (i + 1) + '. ' + b.business_name).join('\n');
 
             const response = await groq.chat.completions.create({
@@ -112,12 +106,10 @@ async function handleIncomingMessage(req, res) {
                     business_name: matchedBiz.business_name
                 }]);
                 await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
-
-                replyMessage = 'You selected ' + matchedBiz.business_name + '!\n\nHow can I help you? You can:\n- Ask to see our MENU\n- Place an order e.g. "I want 2 jollof rice"\n- Type BACK to choose a different business';
+                replyMessage = 'You selected ' + matchedBiz.business_name + '!\n\nHow can I help you? You can:\n- Ask to see our MENU\n- Place an order\n- Type BACK to choose a different business';
             }
 
         } else {
-            // Customer has selected a business - use AI to handle everything
             const { data: menuItems } = await supabase
                 .from('menus')
                 .select('*')
@@ -131,13 +123,11 @@ async function handleIncomingMessage(req, res) {
                 conversationHistory
             );
 
-            // Save to conversation history
             await supabase.from('conversation_history').insert([
                 { customer_phone: fromNumber, business_name: selectedBusiness, role: 'user', content: incomingMsg },
                 { customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: aiResponse }
             ]);
 
-            // Check if AI wants to save an order
             if (aiResponse.includes('ACTION:')) {
                 const actionMatch = aiResponse.match(/ACTION:({.*})/);
                 if (actionMatch) {
@@ -155,11 +145,10 @@ async function handleIncomingMessage(req, res) {
                                 notes: action.notes || null
                             }]);
                         }
-                        
                     } catch (e) {
                         console.log('Action parse error:', e.message);
                     }
-                
+                }
                 replyMessage = aiResponse.replace(/ACTION:{.*}/, '').trim();
             } else {
                 replyMessage = aiResponse;
@@ -167,8 +156,8 @@ async function handleIncomingMessage(req, res) {
         }
 
     } catch (error) {
-        console.log('Full error:', error);
-        replyMessage = 'Sorry, something went wrong: ' + error.message;
+        console.log('Error:', error.message);
+        replyMessage = 'Sorry, something went wrong. Please try again.';
     }
 
     const twiml = new twilio.twiml.MessagingResponse();
