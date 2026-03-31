@@ -153,6 +153,7 @@ async function processInBackground(incomingMsg, fromNumber) {
                 { customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: assistantContent }
             ]);
 
+            // Check if AI wants to save an order
             if (aiResponse.includes('ACTION:')) {
                 const actionMatch = aiResponse.match(/ACTION:(\{.*?\})/s);
                 if (actionMatch) {
@@ -187,13 +188,12 @@ async function processInBackground(incomingMsg, fromNumber) {
             body: replyMessage
         });
 
-        console.log('Reply sent successfully');
+        console.log('Reply sent to ' + fromNumber);
 
     } catch (error) {
         console.log('Background error:', error.message);
         console.log('Stack:', error.stack);
 
-        // Send error message to user
         try {
             const client = twilio(
                 process.env.TWILIO_ACCOUNT_SID,

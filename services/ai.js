@@ -62,6 +62,8 @@ CRITICAL ORDER RULES:
   "Your order is already placed. For changes please contact the vendor directly."
   or in pidgin: "Order don go already. For add-ons reach the vendor directly chale."
 - If customer says "yeah", "ok", "thanks", "alr" just respond friendly and remind them vendor will confirm
+- If order is saved and customer says they want a NEW order, tell them to type "Hi" to start fresh
+- Never block a customer from ordering again - always guide them to type "Hi" for a new order
 
 3. SAVING NEW ORDER:
 - Confirm exact items + total price
