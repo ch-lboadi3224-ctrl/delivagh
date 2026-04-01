@@ -91,7 +91,7 @@ Total: GHS 90
 Pickup or Delivery?"
 
 Customer: "Pickup"
-Bot: "Order confirmed! We will notify you when ready."
+Bot: "Order will be confirmed by the vendor,we'll notify you ."
 ORDER:{"items":"2x Jollof Rice, 1x Kelewele","delivery_type":"pickup","address":"","notes":"","total":"90"}
 
 Pidgin:
