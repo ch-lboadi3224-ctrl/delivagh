@@ -10,11 +10,9 @@ async function handleIncomingMessage(req, res) {
 
     console.log('Message from ' + fromNumber + ': ' + incomingMsg);
 
-    // Respond to Twilio immediately to prevent timeout
     res.writeHead(200, { 'Content-Type': 'text/xml' });
     res.end('<Response></Response>');
 
-    // Process message in background
     processInBackground(incomingMsg, fromNumber);
 }
 
@@ -28,11 +26,13 @@ async function processInBackground(incomingMsg, fromNumber) {
         const msgLower = incomingMsg.toLowerCase();
         let replyMessage = '';
 
+        // Get businesses
         const { data: businesses } = await supabase
             .from('registered_businesses')
             .select('*')
             .order('business_name', { ascending: true });
 
+        // Get session
         const { data: sessionData } = await supabase
             .from('customer_sessions')
             .select('*')
@@ -43,6 +43,7 @@ async function processInBackground(incomingMsg, fromNumber) {
         const activeSession = sessionData && sessionData.length > 0 ? sessionData[0] : null;
         const selectedBusiness = activeSession ? activeSession.business_name : null;
 
+        // Get conversation history
         const { data: history } = await supabase
             .from('conversation_history')
             .select('*')
@@ -53,12 +54,25 @@ async function processInBackground(incomingMsg, fromNumber) {
 
         const conversationHistory = history || [];
 
+        // Get current cart
+        const { data: cartData } = await supabase
+            .from('carts')
+            .select('*')
+            .eq('customer_phone', fromNumber)
+            .eq('business_name', selectedBusiness || '')
+            .order('updated_at', { ascending: false })
+            .limit(1);
+
+        const currentCart = cartData && cartData.length > 0 ? cartData[0].items : [];
+
         if (!incomingMsg) {
             replyMessage = 'Welcome to DelivaGH! Send "Hi" to get started.';
 
         } else if (msgLower === 'hi' || msgLower === 'hello' || msgLower === 'start') {
+            // Clear session, history and cart
             await supabase.from('customer_sessions').delete().eq('customer_phone', fromNumber);
             await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
+            await supabase.from('carts').delete().eq('customer_phone', fromNumber);
 
             let bizList = 'Welcome to DelivaGH!\n\nPlease select a business:\n\n';
             businesses.forEach((biz, index) => {
@@ -72,6 +86,7 @@ async function processInBackground(incomingMsg, fromNumber) {
         } else if (msgLower === 'back') {
             await supabase.from('customer_sessions').delete().eq('customer_phone', fromNumber);
             await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
+            await supabase.from('carts').delete().eq('customer_phone', fromNumber);
 
             let bizList = 'Please select a business:\n\n';
             businesses.forEach((biz, index) => {
@@ -93,10 +108,7 @@ async function processInBackground(incomingMsg, fromNumber) {
                         role: 'system',
                         content: 'You help identify which business a customer wants from this list:\n' + bizNames + '\n\nRespond with ONLY the exact business name from the list, nothing else. If you cannot determine which business they want, respond with "UNKNOWN".'
                     },
-                    {
-                        role: 'user',
-                        content: incomingMsg
-                    }
+                    { role: 'user', content: incomingMsg }
                 ]
             });
 
@@ -120,10 +132,13 @@ async function processInBackground(incomingMsg, fromNumber) {
                     business_name: matchedBiz.business_name
                 }]);
                 await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
-                replyMessage = 'You selected ' + matchedBiz.business_name + '!\n\nHow can I help you? You can:\n- Ask to see our MENU\n- Place an order\n- Type BACK to choose a different business';
+                await supabase.from('carts').delete().eq('customer_phone', fromNumber);
+
+                replyMessage = 'You selected ' + matchedBiz.business_name + '!\n\nHow can I help you? You can:\n- Ask to see our MENU\n- Place an order e.g. "I want 2 jollof rice"\n- Type BACK to choose a different business';
             }
 
         } else {
+            // Get menu items
             const { data: menuItems } = await supabase
                 .from('menus')
                 .select('*')
@@ -134,7 +149,8 @@ async function processInBackground(incomingMsg, fromNumber) {
                 incomingMsg,
                 selectedBusiness,
                 menuItems || [],
-                conversationHistory
+                conversationHistory,
+                currentCart
             );
 
             console.log('AI Response:', aiResponse);
@@ -144,44 +160,94 @@ async function processInBackground(incomingMsg, fromNumber) {
                 { customer_phone: fromNumber, business_name: selectedBusiness, role: 'user', content: incomingMsg }
             ]);
 
-            // Save assistant message with ORDER_SAVED marker if needed
-            let assistantContent = aiResponse.replace(/ACTION:\{.*?\}/s, '').trim();
-            if (aiResponse.includes('ACTION:') && aiResponse.includes('save_order')) {
-                assistantContent = assistantContent + ' [ORDER_SAVED]';
-            }
-            await supabase.from('conversation_history').insert([
-                { customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: assistantContent }
-            ]);
-
-            // Check if AI wants to save an order
-            if (aiResponse.includes('ACTION:')) {
-                const actionMatch = aiResponse.match(/ACTION:(\{.*?\})/s);
-                if (actionMatch) {
+            // Handle CART_UPDATE action
+            if (aiResponse.includes('CART_UPDATE:')) {
+                const cartMatch = aiResponse.match(/CART_UPDATE:(\{.*?\})/s);
+                if (cartMatch) {
                     try {
-                        const action = JSON.parse(actionMatch[1]);
-                        if (action.type === 'save_order') {
-                            await supabase.from('orders').insert([{
+                        const cartAction = JSON.parse(cartMatch[1]);
+
+                        // Check if cart exists
+                        const { data: existingCart } = await supabase
+                            .from('carts')
+                            .select('*')
+                            .eq('customer_phone', fromNumber)
+                            .eq('business_name', selectedBusiness)
+                            .limit(1);
+
+                        const total = cartAction.items.reduce((sum, i) => sum + (i.price * i.qty), 0);
+
+                        if (existingCart && existingCart.length > 0) {
+                            await supabase.from('carts').update({
+                                items: cartAction.items,
+                                total: total,
+                                updated_at: new Date().toISOString()
+                            }).eq('id', existingCart[0].id);
+                        } else {
+                            await supabase.from('carts').insert([{
                                 customer_phone: fromNumber,
-                                items: action.items,
-                                status: 'pending',
-                                payment_status: 'unpaid',
-                                delivery_type: action.delivery_type || 'pending_selection',
-                                delivery_address: action.address || null,
                                 business_name: selectedBusiness,
-                                notes: action.notes || null
+                                items: cartAction.items,
+                                total: total
                             }]);
-                            console.log('Order saved successfully!');
                         }
+                        console.log('Cart updated successfully');
                     } catch (e) {
-                        console.log('Action parse error:', e.message);
+                        console.log('Cart parse error:', e.message);
                     }
                 }
             }
 
-            replyMessage = assistantContent.replace('[ORDER_SAVED]', '').trim();
+            // Handle ORDER action
+            if (aiResponse.includes('ORDER:')) {
+                const orderMatch = aiResponse.match(/ORDER:(\{.*?\})/s);
+                if (orderMatch) {
+                    try {
+                        const order = JSON.parse(orderMatch[1]);
+                        await supabase.from('orders').insert([{
+                            customer_phone: fromNumber,
+                            items: order.items,
+                            status: 'pending',
+                            payment_status: 'unpaid',
+                            delivery_type: order.delivery_type || 'pending_selection',
+                            delivery_address: order.address || null,
+                            business_name: selectedBusiness,
+                            notes: order.notes || null,
+                            total_amount: parseFloat(order.total) || null
+                        }]);
+
+                        // Clear cart after order is placed
+                        await supabase.from('carts').delete()
+                            .eq('customer_phone', fromNumber)
+                            .eq('business_name', selectedBusiness);
+
+                        console.log('Order saved successfully!');
+                    } catch (e) {
+                        console.log('Order parse error:', e.message);
+                    }
+                }
+            }
+
+            // Clean response - remove action tags
+            let cleanResponse = aiResponse
+                .replace(/CART_UPDATE:\{.*?\}/s, '')
+                .replace(/ORDER:\{.*?\}/s, '')
+                .trim();
+
+            // Save assistant message
+            let assistantContent = cleanResponse;
+            if (aiResponse.includes('ORDER:')) {
+                assistantContent = cleanResponse + ' [ORDER_SAVED]';
+            }
+
+            await supabase.from('conversation_history').insert([
+                { customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: assistantContent }
+            ]);
+
+            replyMessage = cleanResponse;
         }
 
-        // Send reply via Twilio
+        // Send reply
         await client.messages.create({
             from: process.env.TWILIO_WHATSAPP_NUMBER,
             to: fromNumber,
@@ -193,7 +259,6 @@ async function processInBackground(incomingMsg, fromNumber) {
     } catch (error) {
         console.log('Background error:', error.message);
         console.log('Stack:', error.stack);
-
         try {
             const client = twilio(
                 process.env.TWILIO_ACCOUNT_SID,
@@ -221,7 +286,7 @@ async function notifyCustomer(req, res) {
     let message = '';
 
     if (status === 'confirmed') {
-        message = 'DelivaGH: Your order #' + orderId + ' has been confirmed by the vendor! We are now preparing your order.';
+        message = 'DelivaGH: Your order #' + orderId + ' has been confirmed! We are now preparing your order.';
     } else if (status === 'ready') {
         if (deliveryType === 'pickup') {
             message = 'DelivaGH: Your order #' + orderId + ' is READY for pickup! Please come collect your order.';
