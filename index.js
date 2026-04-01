@@ -7,7 +7,15 @@ const app = express();
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-app.use(cors());
+app.use(cors({
+    origin: [
+        'https://delivagh-dashboard-pi.vercel.app',
+        'http://localhost:5173',
+        'http://localhost:5174'
+    ],
+    methods: ['GET', 'POST', 'PUT', 'DELETE'],
+    allowedHeaders: ['Content-Type', 'Authorization']
+}));
 
 // Test Supabase connection
 async function testDB() {
