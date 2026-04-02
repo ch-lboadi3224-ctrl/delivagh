@@ -1,3 +1,4 @@
+const axios = require('axios');
 const supabase = require('../services/supabase');
 const twilio = require('twilio');
 const { processMessage } = require('../services/ai');
@@ -483,41 +484,49 @@ async function processInBackground(incomingMsg, fromNumber) {
 
 async function notifyCustomer(req, res) {
     const { customerPhone, orderId, status, deliveryType } = req.body;
-
-    const client = twilio(
-        process.env.TWILIO_ACCOUNT_SID,
-        process.env.TWILIO_AUTH_TOKEN
-    );
+    const axios = require('axios');
 
     let message = '';
-
     if (status === 'confirmed') {
         message = 'DelivaGH: Your order #' + orderId + ' has been confirmed! We are now preparing your order.';
     } else if (status === 'ready') {
-        if (deliveryType === 'pickup') {
-            message = 'DelivaGH: Your order #' + orderId + ' is READY for pickup! Please come collect your order.';
-        } else {
-            message = 'DelivaGH: Your order #' + orderId + ' is on the way! Your rider is heading to you now.';
-        }
+        message = deliveryType === 'pickup'
+            ? 'DelivaGH: Your order #' + orderId + ' is READY for pickup! Please come collect your order.'
+            : 'DelivaGH: Your order #' + orderId + ' is on the way! Your rider is heading to you now.';
     } else if (status === 'delivered') {
-        if (deliveryType === 'pickup') {
-            message = 'DelivaGH: Thank you for picking up order #' + orderId + '! We hope you enjoy it.';
-        } else {
-            message = 'DelivaGH: Your order #' + orderId + ' has been delivered! Enjoy your meal.';
-        }
+        message = deliveryType === 'pickup'
+            ? 'DelivaGH: Thank you for picking up order #' + orderId + '! We hope you enjoy it.'
+            : 'DelivaGH: Your order #' + orderId + ' has been delivered! Enjoy your meal.';
     }
 
+    // Send via whatsapp-web.js
     try {
-        await client.messages.create({
-            from: process.env.TWILIO_WHATSAPP_NUMBER,
+        await axios.post('http://localhost:3001/send', {
             to: customerPhone,
+            message
+        });
+        console.log('WhatsApp web notification sent to ' + customerPhone);
+    } catch (e) {
+        console.log('WhatsApp web notify error:', e.message);
+    }
+
+    // Send via Twilio
+    try {
+        const twilioClient = twilio(
+            process.env.TWILIO_ACCOUNT_SID,
+            process.env.TWILIO_AUTH_TOKEN
+        );
+        await twilioClient.messages.create({
+            from: process.env.TWILIO_WHATSAPP_NUMBER,
+            to: 'whatsapp:' + customerPhone,
             body: message
         });
-        res.json({ success: true });
-    } catch (error) {
-        console.log('Notification error:', error.message);
-        res.status(500).json({ success: false, error: error.message });
+        console.log('Twilio notification sent to ' + customerPhone);
+    } catch (e) {
+        console.log('Twilio notify error:', e.message);
     }
+
+    res.json({ success: true });
 }
 async function handleBaileysMessage(req, res) {
     const incomingMsg = req.body.Body ? req.body.Body.trim() : '';

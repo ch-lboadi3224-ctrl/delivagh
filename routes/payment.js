@@ -28,19 +28,26 @@ router.get('/verify', async (req, res) => {
                     .eq('id', orderId);
 
                 // Notify customer via WhatsApp
+                // Send via whatsapp-web.js
                 try {
-                    const client = twilio(
-                        process.env.TWILIO_ACCOUNT_SID,
-                        process.env.TWILIO_AUTH_TOKEN
-                    );
+                    await axios.post('http://localhost:3001/send', {
+                        to: customerPhone,
+                        message: 'DelivaGH: Payment of GHS ' + amountPaid.toFixed(2) + ' received! Your order #' + orderId.substring(0, 8).toUpperCase() + ' is confirmed. We will start preparing it now!'
+                    });
+                } catch (e) {
+                    console.log('WhatsApp web notify error:', e.message);
+                }
 
-                    await client.messages.create({
+                // Send via Twilio as well
+                try {
+                    const twilioClient = twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
+                    await twilioClient.messages.create({
                         from: process.env.TWILIO_WHATSAPP_NUMBER,
                         to: 'whatsapp:' + customerPhone,
                         body: 'DelivaGH: Payment of GHS ' + amountPaid.toFixed(2) + ' received! Your order #' + orderId.substring(0, 8).toUpperCase() + ' is confirmed. We will start preparing it now!'
                     });
                 } catch (e) {
-                    console.log('WhatsApp notify error:', e.message);
+                    console.log('Twilio notify error:', e.message);
                 }
 
                 // Return success page
