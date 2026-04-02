@@ -32,6 +32,9 @@ testDB();
 const whatsappRoutes = require('./routes/whatsapp');
 app.use('/whatsapp', whatsappRoutes);
 
+const paymentRoutes = require('./routes/payment');
+app.use('/payment', paymentRoutes);
+
 app.get('/', (req, res) => {
     res.send('DelivaGH API is running!');
 });

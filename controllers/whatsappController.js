@@ -154,7 +154,9 @@ async function getBotReply(incomingMsg, fromNumber) {
         if (orderMatch) {
             try {
                 const order = JSON.parse(orderMatch[1]);
-                await supabase.from('orders').insert([{
+
+                // Save order to database
+                const { data: savedOrder } = await supabase.from('orders').insert([{
                     customer_phone: fromNumber,
                     items: order.items,
                     status: 'pending',
@@ -164,11 +166,43 @@ async function getBotReply(incomingMsg, fromNumber) {
                     business_name: selectedBusiness,
                     notes: order.notes || null,
                     total_amount: parseFloat(order.total) || null
-                }]);
-                await supabase.from('carts').delete().eq('customer_phone', fromNumber).eq('business_name', selectedBusiness);
-            } catch (e) { console.log('Order parse error:', e.message); }
+                }]).select();
+
+                // Generate payment link
+                if (savedOrder && savedOrder.length > 0) {
+                    const { initializePayment } = require('../services/paystack');
+
+                    // Use a default email — customer phone as email fallback
+                    const customerEmail = fromNumber.replace('whatsapp:+', '') + '@delivagh.com';
+                    const totalAmount = parseFloat(order.total) || 0;
+
+                    if (totalAmount > 0) {
+                        const payment = await initializePayment(
+                            customerEmail,
+                            totalAmount,
+                            savedOrder[0].id,
+                            fromNumber.replace('whatsapp:', '')
+                        );
+
+                        if (payment && payment.authorization_url) {
+                            // Append payment link to reply
+                            cleanResponse = cleanResponse + '\n\nPay here: ' + payment.authorization_url;
+                            console.log('Payment link generated:', payment.authorization_url);
+                        }
+                    }
+                }
+
+                // Clear cart
+                await supabase.from('carts').delete()
+                    .eq('customer_phone', fromNumber)
+                    .eq('business_name', selectedBusiness);
+
+            } catch (e) {
+                console.log('Order/payment error:', e.message);
+            }
         }
     }
+
 
     let cleanResponse = aiResponse.replace(/CART_UPDATE:\{.*?\}/s, '').replace(/ORDER:\{.*?\}/s, '').trim();
 
