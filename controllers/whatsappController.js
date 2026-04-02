@@ -172,7 +172,7 @@ async function getBotReply(incomingMsg, fromNumber) {
                 if (savedOrder && savedOrder.length > 0) {
                     const { initializePayment } = require('../services/paystack');
 
-                    // Use a default email — customer phone as email fallback
+                    // Use a default email ï¿½ customer phone as email fallback
                     const customerEmail = fromNumber.replace('whatsapp:+', '') + '@delivagh.com';
                     const totalAmount = parseFloat(order.total) || 0;
 
