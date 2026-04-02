@@ -427,8 +427,19 @@ async function processInBackground(incomingMsg, fromNumber) {
 
             // Clean response - remove action tags
             let cleanResponse = aiResponse
-                .replace(/CART_UPDATE:\{.*?\}/s, '')
-                .replace(/ORDER:\{.*?\}/s, '')
+                // Remove all action tags
+                .replace(/CART_UPDATE:\{[\s\S]*?\}/g, '')
+                .replace(/ORDER:\{[\s\S]*?\}/g, '')
+                // Remove any leftover JSON objects
+                .replace(/\{[\s\S]*?\}/g, '')
+                // Remove any leftover JSON arrays
+                .replace(/\[[\s\S]*?\]/g, '')
+                // Remove system prompt leaks
+                .replace(/CUSTOMER'S CURRENT CART:[\s\S]*?(?=\n\n|\n[A-Z]|$)/g, '')
+                .replace(/MENU:[\s\S]*?(?=\n\n|\n[A-Z]|$)/g, '')
+                .replace(/Cart Total:.*$/gm, '')
+                // Clean up extra blank lines
+                .replace(/\n{3,}/g, '\n\n')
                 .trim();
 
             // Save assistant message
