@@ -62,7 +62,6 @@ router.get('/verify', async (req, res) => {
                     </head>
                     <body>
                         <div class="card">
-                            <div class="icon">✅</div>
                             <h1>Payment Successful!</h1>
                             <p>Your payment has been received</p>
                             <div class="amount">GHS ${amountPaid.toFixed(2)}</div>
@@ -88,7 +87,6 @@ router.get('/verify', async (req, res) => {
                 </head>
                 <body>
                     <div class="card">
-                        <div style="font-size: 60px">❌</div>
                         <h1>Payment Failed</h1>
                         <p>Something went wrong. Please try again.</p>
                     </div>
