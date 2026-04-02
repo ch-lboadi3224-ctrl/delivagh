@@ -1,0 +1,7 @@
+# WhatsApp session data - never commit these
+.wwebjs_auth/
+.wwebjs_cache/
+auth_info/
+
+# Dependencies
+node_modules/

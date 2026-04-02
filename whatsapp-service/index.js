@@ -1,72 +1,47 @@
-const { default: makeWASocket, DisconnectReason, useMultiFileAuthState } = require('@whiskeysockets/baileys');
+const { Client, LocalAuth } = require('whatsapp-web.js');
 const qrcode = require('qrcode-terminal');
 const axios = require('axios');
 
 const BACKEND_URL = 'https://web-production-a3a4.up.railway.app';
 
-async function connectToWhatsApp() {
-    const { state, saveCreds } = await useMultiFileAuthState('auth_info');
+const client = new Client({
+    authStrategy: new LocalAuth(),
+    puppeteer: {
+        headless: true,
+        args: ['--no-sandbox', '--disable-setuid-sandbox']
+    }
+});
 
-    const sock = makeWASocket({
-        auth: state,
-        printQRInTerminal: false,
-    });
+client.on('qr', (qr) => {
+    console.log('Scan this QR code:');
+    qrcode.generate(qr, { small: true });
+});
 
-    sock.ev.on('connection.update', async (update) => {
-        const { connection, lastDisconnect, qr } = update;
+client.on('ready', () => {
+    console.log('WhatsApp connected successfully!');
+});
 
-        if (qr) {
-            console.log('Scan this QR code with your WhatsApp:');
-            qrcode.generate(qr, { small: true });
+client.on('message', async (msg) => {
+    if (msg.fromMe) return;
+
+    console.log('Message from ' + msg.from + ': ' + msg.body);
+
+    try {
+        const response = await axios.post(BACKEND_URL + '/whatsapp/baileys', {
+            From: 'whatsapp:' + msg.from.replace('@c.us', ''),
+            Body: msg.body,
+            To: 'whatsapp:baileys'
+        });
+
+        const replyText = response.data.reply;
+        if (replyText) {
+            await msg.reply(replyText);
+            console.log('Reply sent to ' + msg.from);
         }
+    } catch (error) {
+        console.log('Error processing message:', error.message);
+        await msg.reply('Sorry, something went wrong. Please try again.');
+    }
+});
 
-        if (connection === 'close') {
-            const shouldReconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
-            console.log('Connection closed. Reconnecting:', shouldReconnect);
-            if (shouldReconnect) {
-                connectToWhatsApp();
-            }
-        } else if (connection === 'open') {
-            console.log('WhatsApp connected successfully!');
-        }
-    });
-
-    sock.ev.on('creds.update', saveCreds);
-
-    sock.ev.on('messages.upsert', async ({ messages, type }) => {
-        if (type !== 'notify') return;
-
-        for (const msg of messages) {
-            if (msg.key.fromMe) continue;
-
-            const fromNumber = msg.key.remoteJid;
-            const incomingMsg = msg.message?.conversation ||
-                msg.message?.extendedTextMessage?.text || '';
-
-            if (!incomingMsg) continue;
-
-            console.log('Message from ' + fromNumber + ': ' + incomingMsg);
-
-            try {
-                // Send to your backend for processing
-                const response = await axios.post(BACKEND_URL + '/whatsapp/baileys', {
-                    From: 'whatsapp:' + fromNumber.replace('@s.whatsapp.net', ''),
-                    Body: incomingMsg,
-                    To: 'whatsapp:baileys'
-                });
-
-                const replyText = response.data.reply;
-
-                if (replyText) {
-                    await sock.sendMessage(fromNumber, { text: replyText });
-                    console.log('Reply sent to ' + fromNumber);
-                }
-            } catch (error) {
-                console.log('Error processing message:', error.message);
-                await sock.sendMessage(fromNumber, { text: 'Sorry, something went wrong. Please try again.' });
-            }
-        }
-    });
-}
-
-connectToWhatsApp();
+client.initialize();
