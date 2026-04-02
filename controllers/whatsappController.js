@@ -133,7 +133,7 @@ async function getBotReply(incomingMsg, fromNumber) {
 
     // Handle CART_UPDATE
     if (aiResponse.includes('CART_UPDATE:')) {
-        const cartMatch = aiResponse.match(/CART_UPDATE:(\{.*?\})/s);
+        const cartMatch = aiResponse.match(/CART_UPDATE:(\{[\s\S]*?\})\s*$/m);
         if (cartMatch) {
             try {
                 const cartAction = JSON.parse(cartMatch[1]);
@@ -148,14 +148,18 @@ async function getBotReply(incomingMsg, fromNumber) {
         }
     }
 
-    // Handle ORDER
+    // Strip action tags from response - use greedy match to get full JSON blocks
+    let cleanResponse = aiResponse
+        .replace(/CART_UPDATE:\{[\s\S]*\}/g, '')
+        .replace(/ORDER:\{[\s\S]*\}/g, '')
+        .trim();
+
+    // Handle ORDER + Paystack
     if (aiResponse.includes('ORDER:')) {
-        const orderMatch = aiResponse.match(/ORDER:(\{.*?\})/s);
+        const orderMatch = aiResponse.match(/ORDER:(\{[\s\S]*\})/);
         if (orderMatch) {
             try {
                 const order = JSON.parse(orderMatch[1]);
-
-                // Save order to database
                 const { data: savedOrder } = await supabase.from('orders').insert([{
                     customer_phone: fromNumber,
                     items: order.items,
@@ -168,11 +172,13 @@ async function getBotReply(incomingMsg, fromNumber) {
                     total_amount: parseFloat(order.total) || null
                 }]).select();
 
-                // Generate payment link
+                await supabase.from('carts').delete()
+                    .eq('customer_phone', fromNumber)
+                    .eq('business_name', selectedBusiness);
+
+                // Generate and append Paystack link
                 if (savedOrder && savedOrder.length > 0) {
                     const { initializePayment } = require('../services/paystack');
-
-                    // Use a default email � customer phone as email fallback
                     const customerEmail = fromNumber.replace('whatsapp:+', '') + '@delivagh.com';
                     const totalAmount = parseFloat(order.total) || 0;
 
@@ -183,32 +189,24 @@ async function getBotReply(incomingMsg, fromNumber) {
                             savedOrder[0].id,
                             fromNumber.replace('whatsapp:', '')
                         );
-
                         if (payment && payment.authorization_url) {
-                            // Append payment link to reply
                             cleanResponse = cleanResponse + '\n\nPay here: ' + payment.authorization_url;
                             console.log('Payment link generated:', payment.authorization_url);
                         }
                     }
                 }
-
-                // Clear cart
-                await supabase.from('carts').delete()
-                    .eq('customer_phone', fromNumber)
-                    .eq('business_name', selectedBusiness);
-
-            } catch (e) {
-                console.log('Order/payment error:', e.message);
-            }
+            } catch (e) { console.log('Order/payment error:', e.message); }
         }
     }
 
+    await supabase.from('conversation_history').insert([
+        { customer_phone: fromNumber, business_name: selectedBusiness, role: 'user', content: incomingMsg }
+    ]);
 
-    let cleanResponse = aiResponse.replace(/CART_UPDATE:\{.*?\}/s, '').replace(/ORDER:\{.*?\}/s, '').trim();
-
-    let assistantContent = cleanResponse;
-    if (aiResponse.includes('ORDER:')) assistantContent = cleanResponse + ' [ORDER_SAVED]';
-    await supabase.from('conversation_history').insert([{ customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: assistantContent }]);
+    const assistantContent = aiResponse.includes('ORDER:') ? cleanResponse + ' [ORDER_SAVED]' : cleanResponse;
+    await supabase.from('conversation_history').insert([
+        { customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: assistantContent }
+    ]);
 
     return cleanResponse;
 }
