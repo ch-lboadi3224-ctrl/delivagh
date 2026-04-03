@@ -21,7 +21,7 @@ async function sendWhatsApp(to, message) {
         const twilioClient = twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
         await twilioClient.messages.create({
             from: process.env.TWILIO_WHATSAPP_NUMBER,
-            to: 'whatsapp:' + to,
+            to: to.startsWith('whatsapp:') ? to : 'whatsapp:' + to,
             body: message
         });
         console.log('Twilio sent to ' + to);
@@ -409,7 +409,7 @@ async function notifyCustomer(req, res) {
             const { data: order } = await supabase
                 .from('orders')
                 .select('total_amount, id')
-                .or(`id.eq.${orderId},id.ilike.${orderId}%`)
+                .ilike('id', orderId + '%')
                 .single();
 
             console.log('Order found:', order);
