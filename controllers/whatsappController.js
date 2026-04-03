@@ -412,10 +412,7 @@ async function notifyCustomer(req, res) {
                 .eq('id', orderId)
                 .single();
 
-            console.log('Order found:', order);
-
             const totalAmount = order?.total_amount || 0;
-            console.log('Total amount:', totalAmount);
 
             if (totalAmount > 0) {
                 const payment = await initializePayment(customerEmail, totalAmount, orderId, customerPhone);
@@ -439,6 +436,8 @@ async function notifyCustomer(req, res) {
         message = deliveryType === 'pickup'
             ? 'DelivaGH: Thank you for picking up order #' + orderId + '! We hope you enjoy it.'
             : 'DelivaGH: Your order #' + orderId + ' has been delivered! Enjoy your meal.';
+    } else if (status === 'rejected') {
+        message = 'DelivaGH: Sorry, your order #' + orderId + ' could not be accepted at this time. Please try again or contact the business directly.';
     }
 
     // Send via both whatsapp-web.js and Twilio

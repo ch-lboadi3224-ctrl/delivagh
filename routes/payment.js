@@ -1,15 +1,111 @@
 ﻿const express = require('express');
 const router = express.Router();
+const crypto = require('crypto');
+const axios = require('axios');
 const supabase = require('../services/supabase');
 const { verifyPayment } = require('../services/paystack');
 const twilio = require('twilio');
 
-// Paystack redirects here after payment
+// Helper to send WhatsApp via both channels
+async function sendWhatsApp(to, message) {
+    // Try whatsapp-web.js first
+    try {
+        await axios.post(
+            (process.env.WHATSAPP_SERVICE_URL || 'http://localhost:3001') + '/send',
+            { to, message }
+        );
+        console.log('WhatsApp web sent to:', to);
+    } catch (e) {
+        console.log('WhatsApp web error:', e.message);
+    }
+
+    // Twilio as backup
+    try {
+        const twilioClient = twilio(
+            process.env.TWILIO_ACCOUNT_SID,
+            process.env.TWILIO_AUTH_TOKEN
+        );
+        await twilioClient.messages.create({
+            from: process.env.TWILIO_WHATSAPP_NUMBER,
+            to: to.startsWith('whatsapp:') ? to : 'whatsapp:' + to,
+            body: message
+        });
+        console.log('Twilio sent to:', to);
+    } catch (e) {
+        console.log('Twilio error:', e.message);
+    }
+}
+
+// Paystack webhook — fires automatically when customer pays
+router.post('/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
+    // Verify signature using raw buffer (not stringified)
+    const hash = crypto
+        .createHmac('sha512', process.env.PAYSTACK_SECRET_KEY)
+        .update(req.body) // ✅ raw Buffer
+        .digest('hex');
+
+    if (hash !== req.headers['x-paystack-signature']) {
+        console.log('Invalid Paystack webhook signature');
+        return res.status(401).send('Unauthorized');
+    }
+
+    // Acknowledge Paystack immediately
+    res.sendStatus(200);
+
+    try {
+        // Parse the raw buffer into JSON
+        const event = JSON.parse(req.body.toString()); // ✅
+        console.log('Paystack webhook event:', event.event);
+
+        if (event.event === 'charge.success') {
+            const { metadata, amount } = event.data;
+            const orderId = metadata?.order_id;
+            const customerPhone = metadata?.customer_phone;
+            const amountGHS = (amount / 100).toFixed(2);
+
+            console.log('Payment success:', { orderId, customerPhone, amountGHS });
+
+            if (!orderId || !customerPhone) {
+                console.log('Missing orderId or customerPhone in metadata');
+                return;
+            }
+
+            // Mark order as paid
+            const { error } = await supabase
+                .from('orders')
+                .update({ payment_status: 'paid' })
+                .eq('id', orderId);
+
+            if (error) {
+                console.log('Supabase update error:', error.message);
+                return;
+            }
+
+            console.log('Order marked as paid:', orderId);
+
+            // Send WhatsApp confirmation
+            const shortId = orderId.substring(0, 8).toUpperCase();
+            await sendWhatsApp(
+                customerPhone,
+                `DelivaGH: ✅ Payment of GHS ${amountGHS} received for order #${shortId}! We are now preparing your order. You'll get a notification when it's ready.`
+            );
+        }
+    } catch (e) {
+        console.log('Webhook processing error:', e.message);
+    }
+});
+
+// Paystack redirects customer here after paying on their page
 router.get('/verify', async (req, res) => {
     const { reference } = req.query;
 
     if (!reference) {
-        return res.send('Invalid payment reference');
+        return res.send(`
+            <html><body style="font-family:sans-serif;text-align:center;padding:60px;">
+                <h2>❌ Invalid payment link</h2>
+                <p>Please contact the vendor.</p>
+            </body></html>
+        `);
     }
 
     try {
@@ -18,84 +114,64 @@ router.get('/verify', async (req, res) => {
         if (payment && payment.status === 'success') {
             const orderId = payment.metadata?.order_id;
             const customerPhone = payment.metadata?.customer_phone;
-            const amountPaid = payment.amount / 100; // Convert from pesewas
+            const amountGHS = (payment.amount / 100).toFixed(2);
 
+            // Mark as paid (backup in case webhook hasn't fired yet)
             if (orderId) {
-                // Update order payment status
                 await supabase
                     .from('orders')
                     .update({ payment_status: 'paid' })
                     .eq('id', orderId);
-
-                // Notify customer via WhatsApp
-                // Send via whatsapp-web.js
-                try {
-                    await axios.post('http://localhost:3001/send', {
-                        to: customerPhone,
-                        message: 'DelivaGH: Payment of GHS ' + amountPaid.toFixed(2) + ' received! Your order #' + orderId.substring(0, 8).toUpperCase() + ' is confirmed. We will start preparing it now!'
-                    });
-                } catch (e) {
-                    console.log('WhatsApp web notify error:', e.message);
-                }
-
-                // Send via Twilio as well
-                try {
-                    const twilioClient = twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
-                    await twilioClient.messages.create({
-                        from: process.env.TWILIO_WHATSAPP_NUMBER,
-                        to: 'whatsapp:' + customerPhone,
-                        body: 'DelivaGH: Payment of GHS ' + amountPaid.toFixed(2) + ' received! Your order #' + orderId.substring(0, 8).toUpperCase() + ' is confirmed. We will start preparing it now!'
-                    });
-                } catch (e) {
-                    console.log('Twilio notify error:', e.message);
-                }
-
-                // Return success page
-                res.send(`
-                    <!DOCTYPE html>
-                    <html>
-                    <head>
-                        <title>Payment Successful</title>
-                        <meta name="viewport" content="width=device-width, initial-scale=1">
-                        <style>
-                            body { font-family: Arial, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #f8fafc; }
-                            .card { background: white; padding: 40px; border-radius: 20px; text-align: center; box-shadow: 0 4px 20px rgba(0,0,0,0.1); max-width: 400px; width: 90%; }
-                            .icon { font-size: 60px; margin-bottom: 16px; }
-                            h1 { color: #16a34a; margin: 0 0 8px; }
-                            p { color: #64748b; margin: 0 0 24px; }
-                            .amount { font-size: 32px; font-weight: 800; color: #0f172a; margin: 16px 0; }
-                            .order { background: #f1f5f9; padding: 12px 20px; border-radius: 10px; font-weight: 700; color: #374151; }
-                        </style>
-                    </head>
-                    <body>
-                        <div class="card">
-                            <h1>Payment Successful!</h1>
-                            <p>Your payment has been received</p>
-                            <div class="amount">GHS ${amountPaid.toFixed(2)}</div>
-                            <div class="order">Order #${orderId.substring(0, 8).toUpperCase()}</div>
-                            <p style="margin-top: 20px; font-size: 13px;">You will receive a WhatsApp confirmation shortly. You can close this page.</p>
-                        </div>
-                    </body>
-                    </html>
-                `);
             }
-        } else {
-            res.send(`
+
+            return res.send(`
                 <!DOCTYPE html>
                 <html>
                 <head>
-                    <title>Payment Failed</title>
+                    <title>Payment Successful</title>
+                    <meta name="viewport" content="width=device-width, initial-scale=1">
                     <style>
-                        body { font-family: Arial, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #f8fafc; }
-                        .card { background: white; padding: 40px; border-radius: 20px; text-align: center; box-shadow: 0 4px 20px rgba(0,0,0,0.1); }
-                        h1 { color: #dc2626; }
-                        p { color: #64748b; }
+                        * { box-sizing: border-box; margin: 0; padding: 0; }
+                        body { font-family: Arial, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; background: #f0fdf4; padding: 20px; }
+                        .card { background: white; padding: 48px 40px; border-radius: 24px; text-align: center; box-shadow: 0 8px 32px rgba(0,0,0,0.08); max-width: 400px; width: 100%; }
+                        .icon { font-size: 64px; margin-bottom: 20px; }
+                        h1 { color: #16a34a; font-size: 24px; margin-bottom: 8px; }
+                        .amount { font-size: 40px; font-weight: 800; color: #0f172a; margin: 20px 0; }
+                        .order-id { background: #f1f5f9; padding: 12px 20px; border-radius: 10px; font-weight: 700; color: #374151; display: inline-block; }
+                        .note { margin-top: 24px; font-size: 13px; color: #94a3b8; line-height: 1.6; }
                     </style>
                 </head>
                 <body>
                     <div class="card">
+                        <div class="icon">✅</div>
+                        <h1>Payment Successful!</h1>
+                        <div class="amount">GHS ${amountGHS}</div>
+                        <div class="order-id">Order #${orderId?.substring(0, 8).toUpperCase()}</div>
+                        <p class="note">Your payment has been received. You'll get a WhatsApp message shortly. You can close this page.</p>
+                    </div>
+                </body>
+                </html>
+            `);
+        } else {
+            return res.send(`
+                <!DOCTYPE html>
+                <html>
+                <head>
+                    <title>Payment Failed</title>
+                    <meta name="viewport" content="width=device-width, initial-scale=1">
+                    <style>
+                        * { box-sizing: border-box; margin: 0; padding: 0; }
+                        body { font-family: Arial, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; background: #fef2f2; padding: 20px; }
+                        .card { background: white; padding: 48px 40px; border-radius: 24px; text-align: center; box-shadow: 0 8px 32px rgba(0,0,0,0.08); max-width: 400px; width: 100%; }
+                        h1 { color: #dc2626; margin-bottom: 12px; }
+                        p { color: #64748b; line-height: 1.6; }
+                    </style>
+                </head>
+                <body>
+                    <div class="card">
+                        <div style="font-size:64px;margin-bottom:20px;">❌</div>
                         <h1>Payment Failed</h1>
-                        <p>Something went wrong. Please try again.</p>
+                        <p>Something went wrong with your payment.<br/>Please go back to WhatsApp and try again.</p>
                     </div>
                 </body>
                 </html>
@@ -103,40 +179,8 @@ router.get('/verify', async (req, res) => {
         }
     } catch (error) {
         console.log('Payment verify error:', error.message);
-        res.send('Error verifying payment');
+        return res.send(`<html><body style="text-align:center;padding:60px;"><h2>Something went wrong. Please try again.</h2></body></html>`);
     }
-});
-
-// Paystack webhook for real-time notifications
-router.post('/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
-    const crypto = require('crypto');
-    const hash = crypto
-        .createHmac('sha512', process.env.PAYSTACK_SECRET_KEY)
-        .update(JSON.stringify(req.body))
-        .digest('hex');
-
-    if (hash !== req.headers['x-paystack-signature']) {
-        return res.status(401).send('Invalid signature');
-    }
-
-    const event = req.body;
-
-    if (event.event === 'charge.success') {
-        const orderId = event.data.metadata?.order_id;
-        const customerPhone = event.data.metadata?.customer_phone;
-        const amountPaid = event.data.amount / 100;
-
-        if (orderId) {
-            await supabase
-                .from('orders')
-                .update({ payment_status: 'paid' })
-                .eq('id', orderId);
-
-            console.log('Payment confirmed for order:', orderId);
-        }
-    }
-
-    res.sendStatus(200);
 });
 
 module.exports = router;

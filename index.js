@@ -4,7 +4,8 @@ const cors = require('cors');
 const supabase = require('./services/supabase');
 
 const app = express();
-
+// Must be before express.json() — Paystack webhook needs raw body
+app.use('/payment/webhook', express.raw({ type: 'application/json' }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cors({
