@@ -403,7 +403,8 @@ async function notifyCustomer(req, res) {
     if (status === 'confirmed') {
         try {
             const { initializePayment } = require('../services/paystack');
-            const customerEmail = customerPhone.replace('+', '') + '@delivagh.com';
+            const customerEmail = customerPhone.replace('whatsapp:', '').replace('+', '').replace(/\D/g, '') + '@delivagh.com';
+            console.log('notifyCustomer:', { customerPhone, orderId, status, customerEmail });
 
             const { data: order } = await supabase
                 .from('orders')

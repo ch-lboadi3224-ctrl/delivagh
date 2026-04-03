@@ -37,7 +37,21 @@ client.on('disconnected', (reason) => {
 client.on('message', async (msg) => {
     if (msg.fromMe) return;
 
-    const fromNumber = 'whatsapp:' + msg.from.replace('@c.us', '');
+    // Get the real phone number, not the @lid format
+    let from = msg.from;
+
+    // If it's a @lid (linked device), get the actual number from the contact
+    if (from.includes('@lid')) {
+        try {
+            const contact = await msg.getContact();
+            from = contact.number + '@c.us';
+        } catch (e) {
+            console.log('Could not get contact number:', e.message);
+            return;
+        }
+    }
+
+    const fromNumber = 'whatsapp:+' + from.replace('@c.us', '').replace('@lid', '');
     const incomingMsg = msg.body;
 
     if (!incomingMsg) return;
@@ -65,16 +79,26 @@ client.on('message', async (msg) => {
 // Send message endpoint - called by main backend
 app.post('/send', async (req, res) => {
     const { to, message } = req.body;
+    console.log('Send request - to:', to);
 
     if (!clientReady) {
         return res.status(503).json({ success: false, error: 'WhatsApp not connected' });
     }
 
     try {
-        // to can be "+233XXXXXXXX" or "233XXXXXXXX"
-        const jid = to.replace('+', '') + '@c.us';
-        await client.sendMessage(jid, { text: message });
-        console.log('Message sent to ' + to);
+        const clean = to
+            .replace('whatsapp:', '')
+            .replace('+', '')
+            .replace('@c.us', '')
+            .replace('@lid', '')
+            .trim();
+        const jid = clean + '@c.us';
+        console.log('Sending to JID:', jid);
+
+        // Fix: pass message string directly, not as object
+        await client.sendMessage(jid, message);
+
+        console.log('Message sent successfully to ' + jid);
         res.json({ success: true });
     } catch (e) {
         console.log('Send error:', e.message);
