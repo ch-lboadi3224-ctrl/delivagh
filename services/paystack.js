@@ -5,27 +5,20 @@ const BASE_URL = 'https://api.paystack.co';
 
 async function initializePayment(email, amount, orderId, customerPhone) {
     try {
+        console.log('Paystack init:', { email, amount, orderId, customerPhone });
         const response = await axios.post(
             BASE_URL + '/transaction/initialize',
             {
                 email: email,
-                amount: Math.round(amount * 100), // Paystack uses pesewas
+                amount: Math.round(amount * 100),
                 currency: 'GHS',
-                reference: 'DELIVAGH_' + orderId + '_' + Date.now(),
+                reference: 'DELIVAGH_' + Date.now(), // simplified reference
                 metadata: {
                     order_id: orderId,
                     customer_phone: customerPhone,
                     custom_fields: [
-                        {
-                            display_name: 'Order ID',
-                            variable_name: 'order_id',
-                            value: orderId
-                        },
-                        {
-                            display_name: 'Customer Phone',
-                            variable_name: 'customer_phone',
-                            value: customerPhone
-                        }
+                        { display_name: 'Order ID', variable_name: 'order_id', value: String(orderId) },
+                        { display_name: 'Customer Phone', variable_name: 'customer_phone', value: String(customerPhone) }
                     ]
                 },
                 callback_url: 'https://web-production-a3a4.up.railway.app/payment/verify'
@@ -37,10 +30,9 @@ async function initializePayment(email, amount, orderId, customerPhone) {
                 }
             }
         );
-
         return response.data.data;
     } catch (error) {
-        console.log('Paystack init error:', error.message);
+        console.log('Paystack init error:', error.response?.data || error.message);
         return null;
     }
 }
