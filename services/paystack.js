@@ -5,7 +5,7 @@ const BASE_URL = 'https://api.paystack.co';
 
 async function initializePayment(email, amount, orderId, customerPhone) {
     try {
-        console.log('Paystack init:', { email, amount, orderId, customerPhone });
+        console.log('Paystack init:', { email, amount: Math.round(amount * 100), orderId });
         const response = await axios.post(
             BASE_URL + '/transaction/initialize',
             {
