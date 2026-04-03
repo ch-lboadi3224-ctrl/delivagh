@@ -408,11 +408,14 @@ async function notifyCustomer(req, res) {
 
             const { data: order } = await supabase
                 .from('orders')
-                .select('total_amount')
-                .eq('id', orderId)
+                .select('total_amount, id')
+                .or(`id.eq.${orderId},id.ilike.${orderId}%`)
                 .single();
 
+            console.log('Order found:', order);
+
             const totalAmount = order?.total_amount || 0;
+            console.log('Total amount:', totalAmount);
 
             if (totalAmount > 0) {
                 const payment = await initializePayment(customerEmail, totalAmount, orderId, customerPhone);
