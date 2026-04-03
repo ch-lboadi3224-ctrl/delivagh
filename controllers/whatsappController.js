@@ -409,7 +409,7 @@ async function notifyCustomer(req, res) {
             const { data: order } = await supabase
                 .from('orders')
                 .select('total_amount, id')
-                .ilike('id', orderId + '%')
+                .eq('id', orderId)
                 .single();
 
             console.log('Order found:', order);
