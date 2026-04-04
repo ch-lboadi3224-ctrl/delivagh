@@ -155,7 +155,13 @@ async function getBotReply(incomingMsg, fromNumber) {
         if (!isBusinessOpen(settings)) {
             const [closeH, closeM] = settings.close_time.split(':');
             const [openH, openM] = settings.open_time.split(':');
-            return matchedBiz.business_name + ' is currently closed 🔒\n\nOpening hours: ' + openH + ':' + openM + ' - ' + closeH + ':' + closeM + '\n\nPlease try again during opening hours!';
+            function fmt(h, m) {
+                const hour = parseInt(h);
+                const ampm = hour >= 12 ? 'PM' : 'AM';
+                const hour12 = hour % 12 === 0 ? 12 : hour % 12;
+                return hour12 + ':' + m + ' ' + ampm;
+            }
+            return matchedBiz.business_name + ' is currently closed 🔒\n\nOpening hours: ' + fmt(openH, openM) + ' - ' + fmt(closeH, closeM) + '\n\nPlease try again during opening hours!';
         }
 
         await supabase.from('customer_sessions').insert([{ customer_phone: fromNumber, business_name: matchedBiz.business_name }]);
