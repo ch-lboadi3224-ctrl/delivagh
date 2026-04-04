@@ -38,13 +38,24 @@ async function getBusinessSettings(businessName) {
 
 function isBusinessOpen(settings) {
     if (!settings.is_open) return false;
+
     const now = new Date();
     const ghanaTime = new Date(now.toLocaleString('en-US', { timeZone: 'Africa/Accra' }));
     const currentMinutes = ghanaTime.getHours() * 60 + ghanaTime.getMinutes();
+
     const [openH, openM] = settings.open_time.split(':').map(Number);
     const [closeH, closeM] = settings.close_time.split(':').map(Number);
     const openMinutes = openH * 60 + openM;
     const closeMinutes = closeH * 60 + closeM;
+
+    // If close time is past midnight (less than open time)
+    // e.g. opens 8:00 AM, closes 3:00 AM next day
+    if (closeMinutes < openMinutes) {
+        // Open if current time is AFTER opening OR BEFORE closing
+        return currentMinutes >= openMinutes || currentMinutes < closeMinutes;
+    }
+
+    // Normal same-day hours
     return currentMinutes >= openMinutes && currentMinutes < closeMinutes;
 }
 
