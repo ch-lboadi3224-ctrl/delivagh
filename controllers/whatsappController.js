@@ -8,15 +8,12 @@ const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
 const WHATSAPP_SERVICE_URL = process.env.WHATSAPP_SERVICE_URL || 'http://localhost:3001';
 
 async function sendWhatsApp(to, message) {
-    // Send via whatsapp-web.js (ngrok URL)
     try {
         await axios.post(WHATSAPP_SERVICE_URL + '/send', { to, message });
         console.log('WhatsApp web sent to ' + to);
     } catch (e) {
         console.log('WhatsApp web error:', e.message);
     }
-
-    // Send via Twilio as backup
     try {
         const twilioClient = twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
         await twilioClient.messages.create({
@@ -30,15 +27,33 @@ async function sendWhatsApp(to, message) {
     }
 }
 
+async function getBusinessSettings(businessName) {
+    const { data } = await supabase
+        .from('business_settings')
+        .select('*')
+        .eq('business_name', businessName)
+        .single();
+    return data || { auto_accept: false, is_open: true, open_time: '08:00', close_time: '22:00' };
+}
+
+function isBusinessOpen(settings) {
+    if (!settings.is_open) return false;
+    const now = new Date();
+    const ghanaTime = new Date(now.toLocaleString('en-US', { timeZone: 'Africa/Accra' }));
+    const currentMinutes = ghanaTime.getHours() * 60 + ghanaTime.getMinutes();
+    const [openH, openM] = settings.open_time.split(':').map(Number);
+    const [closeH, closeM] = settings.close_time.split(':').map(Number);
+    const openMinutes = openH * 60 + openM;
+    const closeMinutes = closeH * 60 + closeM;
+    return currentMinutes >= openMinutes && currentMinutes < closeMinutes;
+}
+
 async function handleIncomingMessage(req, res) {
     const incomingMsg = req.body.Body ? req.body.Body.trim() : '';
     const fromNumber = req.body.From;
-
     console.log('Message from ' + fromNumber + ': ' + incomingMsg);
-
     res.writeHead(200, { 'Content-Type': 'text/xml' });
     res.end('<Response></Response>');
-
     processInBackground(incomingMsg, fromNumber);
 }
 
@@ -66,7 +81,7 @@ async function getBotReply(incomingMsg, fromNumber) {
         .eq('customer_phone', fromNumber)
         .eq('business_name', selectedBusiness || '')
         .order('created_at', { ascending: true })
-        .limit(6);
+        .limit(10);
 
     const conversationHistory = history || [];
 
@@ -87,7 +102,7 @@ async function getBotReply(incomingMsg, fromNumber) {
         await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
         await supabase.from('carts').delete().eq('customer_phone', fromNumber);
 
-        let bizList = 'Welcome to DelivaGH!\n\nPlease select a business:\n\n';
+        let bizList = 'Welcome to DelivaGH! 🚀\n\nPlease select a business:\n\n';
         businesses.forEach((biz, index) => {
             bizList += (index + 1) + '. ' + biz.business_name + '\n';
             if (biz.description) bizList += '   ' + biz.description + '\n';
@@ -135,10 +150,18 @@ async function getBotReply(incomingMsg, fromNumber) {
             return bizList + 'Reply with the number or name of the business';
         }
 
+        // Check business hours before allowing selection
+        const settings = await getBusinessSettings(matchedBiz.business_name);
+        if (!isBusinessOpen(settings)) {
+            const [closeH, closeM] = settings.close_time.split(':');
+            const [openH, openM] = settings.open_time.split(':');
+            return matchedBiz.business_name + ' is currently closed 🔒\n\nOpening hours: ' + openH + ':' + openM + ' - ' + closeH + ':' + closeM + '\n\nPlease try again during opening hours!';
+        }
+
         await supabase.from('customer_sessions').insert([{ customer_phone: fromNumber, business_name: matchedBiz.business_name }]);
         await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
         await supabase.from('carts').delete().eq('customer_phone', fromNumber);
-        return 'You selected ' + matchedBiz.business_name + '!\n\nHow can I help you?\n- Ask to see our MENU\n- Place an order\n- Type BACK to choose a different business';
+        return 'You selected ' + matchedBiz.business_name + '! 🎉\n\nHow can I help you?\n- Ask to see our MENU\n- Place an order\n- Type BACK to choose a different business';
     }
 
     // AI handles the rest
@@ -149,7 +172,6 @@ async function getBotReply(incomingMsg, fromNumber) {
         .eq('available', true);
 
     const aiResponse = await processMessage(incomingMsg, selectedBusiness, menuItems || [], conversationHistory, currentCart);
-
     console.log('AI Response:', aiResponse);
 
     await supabase.from('conversation_history').insert([
@@ -179,27 +201,55 @@ async function getBotReply(incomingMsg, fromNumber) {
         .replace(/ORDER:\{[\s\S]*\}/g, '')
         .trim();
 
-    // Handle ORDER - just save it, NO payment link here
+    // Handle ORDER
     if (aiResponse.includes('ORDER:')) {
         const orderMatch = aiResponse.match(/ORDER:(\{[\s\S]*\})/);
         if (orderMatch) {
             try {
                 const order = JSON.parse(orderMatch[1]);
-                await supabase.from('orders').insert([{
+
+                // Resolve 'same' momo number to customer's phone
+                let momoNumber = order.momo_number || '';
+                if (momoNumber === 'same') {
+                    momoNumber = fromNumber.replace('whatsapp:', '').replace('+', '');
+                }
+
+                // Check auto-accept setting
+                const settings = await getBusinessSettings(selectedBusiness);
+                const initialStatus = settings.auto_accept ? 'confirmed' : 'pending';
+
+                const { data: savedOrder } = await supabase.from('orders').insert([{
                     customer_phone: fromNumber,
                     items: order.items,
-                    status: 'pending',
+                    status: initialStatus,
                     payment_status: 'unpaid',
                     delivery_type: order.delivery_type || 'pending_selection',
                     delivery_address: order.address || null,
                     business_name: selectedBusiness,
                     notes: order.notes || null,
-                    total_amount: parseFloat(order.total) || null
-                }]);
+                    total_amount: parseFloat(order.total) || null,
+                    payment_method: order.payment_method || 'cash',
+                    momo_number: momoNumber || null
+                }]).select();
 
                 await supabase.from('carts').delete()
                     .eq('customer_phone', fromNumber)
                     .eq('business_name', selectedBusiness);
+
+                // If auto-accept, send payment link immediately
+                if (settings.auto_accept && savedOrder && savedOrder.length > 0 && order.payment_method === 'momo') {
+                    try {
+                        const { initializePayment } = require('../services/paystack');
+                        const customerEmail = fromNumber.replace('whatsapp:', '').replace('+', '').replace(/\D/g, '') + '@delivagh.com';
+                        const totalAmount = parseFloat(order.total) || 0;
+                        if (totalAmount > 0) {
+                            const payment = await initializePayment(customerEmail, totalAmount, savedOrder[0].id, fromNumber.replace('whatsapp:', ''));
+                            if (payment && payment.authorization_url) {
+                                cleanResponse = cleanResponse + '\n\nYour order has been auto-confirmed! 🎉 Pay here:\n' + payment.authorization_url;
+                            }
+                        }
+                    } catch (e) { console.log('Auto-accept payment error:', e.message); }
+                }
 
             } catch (e) { console.log('Order save error:', e.message); }
         }
@@ -238,7 +288,7 @@ async function processInBackground(incomingMsg, fromNumber) {
             .eq('customer_phone', fromNumber)
             .eq('business_name', selectedBusiness || '')
             .order('created_at', { ascending: true })
-            .limit(6);
+            .limit(10);
 
         const conversationHistory = history || [];
 
@@ -259,7 +309,7 @@ async function processInBackground(incomingMsg, fromNumber) {
             await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
             await supabase.from('carts').delete().eq('customer_phone', fromNumber);
 
-            let bizList = 'Welcome to DelivaGH!\n\nPlease select a business:\n\n';
+            let bizList = 'Welcome to DelivaGH! 🚀\n\nPlease select a business:\n\n';
             businesses.forEach((biz, index) => {
                 bizList += (index + 1) + '. ' + biz.business_name + '\n';
                 if (biz.description) bizList += '   ' + biz.description + '\n';
@@ -302,10 +352,17 @@ async function processInBackground(incomingMsg, fromNumber) {
                 });
                 replyMessage = bizList + 'Reply with the number or name of the business';
             } else {
-                await supabase.from('customer_sessions').insert([{ customer_phone: fromNumber, business_name: matchedBiz.business_name }]);
-                await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
-                await supabase.from('carts').delete().eq('customer_phone', fromNumber);
-                replyMessage = 'You selected ' + matchedBiz.business_name + '!\n\nHow can I help you?\n- Ask to see our MENU\n- Place an order\n- Type BACK to choose a different business';
+                const settings = await getBusinessSettings(matchedBiz.business_name);
+                if (!isBusinessOpen(settings)) {
+                    const [closeH, closeM] = settings.close_time.split(':');
+                    const [openH, openM] = settings.open_time.split(':');
+                    replyMessage = matchedBiz.business_name + ' is currently closed 🔒\n\nOpening hours: ' + openH + ':' + openM + ' - ' + closeH + ':' + closeM + '\n\nPlease try again during opening hours!';
+                } else {
+                    await supabase.from('customer_sessions').insert([{ customer_phone: fromNumber, business_name: matchedBiz.business_name }]);
+                    await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
+                    await supabase.from('carts').delete().eq('customer_phone', fromNumber);
+                    replyMessage = 'You selected ' + matchedBiz.business_name + '! 🎉\n\nHow can I help you?\n- Ask to see our MENU\n- Place an order\n- Type BACK to choose a different business';
+                }
             }
         } else {
             const { data: menuItems } = await supabase
@@ -342,19 +399,27 @@ async function processInBackground(incomingMsg, fromNumber) {
                 if (orderMatch) {
                     try {
                         const order = JSON.parse(orderMatch[1]);
+                        let momoNumber = order.momo_number || '';
+                        if (momoNumber === 'same') {
+                            momoNumber = fromNumber.replace('whatsapp:', '').replace('+', '');
+                        }
+                        const settings = await getBusinessSettings(selectedBusiness);
+                        const initialStatus = settings.auto_accept ? 'confirmed' : 'pending';
                         await supabase.from('orders').insert([{
                             customer_phone: fromNumber,
                             items: order.items,
-                            status: 'pending',
+                            status: initialStatus,
                             payment_status: 'unpaid',
                             delivery_type: order.delivery_type || 'pending_selection',
                             delivery_address: order.address || null,
                             business_name: selectedBusiness,
                             notes: order.notes || null,
-                            total_amount: parseFloat(order.total) || null
+                            total_amount: parseFloat(order.total) || null,
+                            payment_method: order.payment_method || 'cash',
+                            momo_number: momoNumber || null
                         }]);
                         await supabase.from('carts').delete().eq('customer_phone', fromNumber).eq('business_name', selectedBusiness);
-                        console.log('Order saved successfully!');
+                        console.log('Order saved with status:', initialStatus);
                     } catch (e) { console.log('Order parse error:', e.message); }
                 }
             }
@@ -377,7 +442,6 @@ async function processInBackground(incomingMsg, fromNumber) {
             replyMessage = cleanResponse;
         }
 
-        // Send reply via Twilio (Twilio handles incoming message replies)
         try {
             const twilioClient = twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
             await twilioClient.messages.create({
@@ -404,23 +468,24 @@ async function notifyCustomer(req, res) {
         try {
             const { initializePayment } = require('../services/paystack');
             const customerEmail = customerPhone.replace('whatsapp:', '').replace('+', '').replace(/\D/g, '') + '@delivagh.com';
-            console.log('notifyCustomer:', { customerPhone, orderId, status, customerEmail });
 
             const { data: order } = await supabase
                 .from('orders')
-                .select('total_amount, id')
+                .select('total_amount, id, payment_method, momo_number')
                 .eq('id', orderId)
                 .single();
 
             const totalAmount = order?.total_amount || 0;
 
-            if (totalAmount > 0) {
+            if (totalAmount > 0 && order?.payment_method !== 'cash') {
                 const payment = await initializePayment(customerEmail, totalAmount, orderId, customerPhone);
                 if (payment && payment.authorization_url) {
-                    message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! Please pay here:\n' + payment.authorization_url;
+                    message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! 🎉\n\nPlease pay GHS ' + totalAmount.toFixed(2) + ' here:\n' + payment.authorization_url;
                 } else {
                     message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! We are now preparing your order.';
                 }
+            } else if (order?.payment_method === 'cash') {
+                message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! 🎉 Please have GHS ' + totalAmount.toFixed(2) + ' ready for payment on ' + (deliveryType === 'pickup' ? 'pickup.' : 'delivery.');
             } else {
                 message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! We are now preparing your order.';
             }
@@ -428,30 +493,95 @@ async function notifyCustomer(req, res) {
             console.log('Payment gen error:', e.message);
             message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! We are now preparing your order.';
         }
+    } else if (status === 'preparing') {
+        message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' is now being prepared! 👨‍🍳 Sit tight, it will be ready soon.';
     } else if (status === 'ready') {
         message = deliveryType === 'pickup'
-            ? 'DelivaGH: Your order #' + orderId + ' is READY for pickup! Please come collect your order.'
-            : 'DelivaGH: Your order #' + orderId + ' is on the way! Your rider is heading to you now.';
+            ? 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' is READY for pickup! 🎉 Please come collect your order.'
+            : 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' is on the way! 🛵 Your rider is heading to you now.';
     } else if (status === 'delivered') {
         message = deliveryType === 'pickup'
-            ? 'DelivaGH: Thank you for picking up order #' + orderId + '! We hope you enjoy it.'
-            : 'DelivaGH: Your order #' + orderId + ' has been delivered! Enjoy your meal.';
+            ? 'DelivaGH: Thank you for picking up order #' + orderId.substring(0, 8).toUpperCase() + '! 😊 We hope you enjoy it.'
+            : 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been delivered! 🎉 Enjoy your meal.';
     } else if (status === 'rejected') {
-        message = 'DelivaGH: Sorry, your order #' + orderId + ' could not be accepted at this time. Please try again or contact the business directly.';
+        message = 'DelivaGH: Sorry, your order #' + orderId.substring(0, 8).toUpperCase() + ' could not be accepted at this time. 😔 Please try again or contact the business directly.';
     }
 
-    // Send via both whatsapp-web.js and Twilio
     await sendWhatsApp(customerPhone, message);
-
     res.json({ success: true });
+}
+
+async function broadcastMessage(req, res) {
+    const { businessName, message } = req.body;
+
+    if (!businessName || !message) {
+        return res.status(400).json({ success: false, error: 'businessName and message required' });
+    }
+
+    try {
+        // Get all unique customers who have ordered from this business
+        const { data: orders } = await supabase
+            .from('orders')
+            .select('customer_phone')
+            .eq('business_name', businessName);
+
+        if (!orders || orders.length === 0) {
+            return res.json({ success: true, sent: 0 });
+        }
+
+        const uniquePhones = [...new Set(orders.map(o => o.customer_phone))];
+        const broadcastMsg = 'DelivaGH from ' + businessName + ':\n\n' + message;
+
+        let sent = 0;
+        for (const phone of uniquePhones) {
+            try {
+                await sendWhatsApp(phone, broadcastMsg);
+                sent++;
+                // Small delay to avoid rate limiting
+                await new Promise(r => setTimeout(r, 500));
+            } catch (e) {
+                console.log('Broadcast error for ' + phone + ':', e.message);
+            }
+        }
+
+        res.json({ success: true, sent, total: uniquePhones.length });
+    } catch (e) {
+        console.log('Broadcast error:', e.message);
+        res.status(500).json({ success: false, error: e.message });
+    }
+}
+
+async function updateSettings(req, res) {
+    const { businessName, auto_accept, is_open, open_time, close_time } = req.body;
+
+    try {
+        const { data: existing } = await supabase
+            .from('business_settings')
+            .select('id')
+            .eq('business_name', businessName)
+            .single();
+
+        if (existing) {
+            await supabase.from('business_settings').update({
+                auto_accept, is_open, open_time, close_time, updated_at: new Date().toISOString()
+            }).eq('business_name', businessName);
+        } else {
+            await supabase.from('business_settings').insert([{
+                business_name: businessName, auto_accept, is_open, open_time, close_time
+            }]);
+        }
+
+        res.json({ success: true });
+    } catch (e) {
+        console.log('Settings error:', e.message);
+        res.status(500).json({ success: false, error: e.message });
+    }
 }
 
 async function handleBaileysMessage(req, res) {
     const incomingMsg = req.body.Body ? req.body.Body.trim() : '';
     const fromNumber = req.body.From;
-
     console.log('Baileys message from ' + fromNumber + ': ' + incomingMsg);
-
     try {
         const reply = await getBotReply(incomingMsg, fromNumber);
         res.json({ reply });
@@ -461,4 +591,4 @@ async function handleBaileysMessage(req, res) {
     }
 }
 
-module.exports = { handleIncomingMessage, handleBaileysMessage, notifyCustomer };
+module.exports = { handleIncomingMessage, handleBaileysMessage, notifyCustomer, broadcastMessage, updateSettings };
