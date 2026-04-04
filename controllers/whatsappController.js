@@ -244,7 +244,25 @@ async function getBotReply(incomingMsg, fromNumber) {
                     delivery_address: order.address || null,
                     business_name: selectedBusiness,
                     notes: order.notes || null,
-                    total_amount: parseFloat(order.total) || null,
+                    total_amount: (() => {
+                        // Recalculate total from LIVE menu prices to handle price edits
+                        const priceMap = {};
+                        (menuItems || []).forEach(item => {
+                            priceMap[item.item_name.toLowerCase()] = parseFloat(item.item_price);
+                        });
+                        let liveTotal = 0;
+                        const matches = (order.items || '').match(/(\d+)x\s+([^,\n]+)/g) || [];
+                        matches.forEach(m => {
+                            const p = m.match(/(\d+)x\s+(.+)/);
+                            if (p) {
+                                const qty = parseInt(p[1]);
+                                const name = p[2].trim().replace(/\s*-\s*GHS.*/i, '').trim();
+                                const price = priceMap[name.toLowerCase()];
+                                if (price) liveTotal += qty * price;
+                            }
+                        });
+                        return liveTotal > 0 ? liveTotal : parseFloat(order.total) || null;
+                    })(),
                     payment_method: order.payment_method || 'cash',
                     momo_number: momoNumber || null
                 }]).select();
