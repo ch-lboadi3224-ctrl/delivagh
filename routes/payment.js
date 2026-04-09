@@ -4,39 +4,34 @@ const crypto = require('crypto');
 const axios = require('axios');
 const supabase = require('../services/supabase');
 const { verifyPayment } = require('../services/paystack');
-const twilio = require('twilio');
 
-// Helper to send WhatsApp via both channels
+const META_PHONE_NUMBER_ID = process.env.META_PHONE_NUMBER_ID;
+const META_ACCESS_TOKEN = process.env.META_ACCESS_TOKEN;
+
+// Send WhatsApp via Meta Cloud API
 async function sendWhatsApp(to, message) {
-    // Try whatsapp-web.js first
     try {
+        const cleanTo = to.replace('whatsapp:', '').replace('+', '').trim();
         await axios.post(
-            (process.env.WHATSAPP_SERVICE_URL || 'http://localhost:3001') + '/send',
-            { to, message }
+            `https://graph.facebook.com/v18.0/${META_PHONE_NUMBER_ID}/messages`,
+            {
+                messaging_product: 'whatsapp',
+                to: cleanTo,
+                type: 'text',
+                text: { body: message }
+            },
+            {
+                headers: {
+                    Authorization: `Bearer ${META_ACCESS_TOKEN}`,
+                    'Content-Type': 'application/json'
+                }
+            }
         );
-        console.log('WhatsApp web sent to:', to);
+        console.log('Meta API payment notification sent to:', cleanTo);
     } catch (e) {
-        console.log('WhatsApp web error:', e.message);
-    }
-
-    // Twilio as backup
-    try {
-        const twilioClient = twilio(
-            process.env.TWILIO_ACCOUNT_SID,
-            process.env.TWILIO_AUTH_TOKEN
-        );
-        await twilioClient.messages.create({
-            from: process.env.TWILIO_WHATSAPP_NUMBER,
-            to: to.startsWith('whatsapp:') ? to : 'whatsapp:' + to,
-            body: message
-        });
-        console.log('Twilio sent to:', to);
-    } catch (e) {
-        console.log('Twilio error:', e.message);
+        console.log('Meta API error:', e.response?.data || e.message);
     }
 }
-
-// Paystack webhook — fires automatically when customer pays
 router.post('/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
     // Verify signature using raw buffer (not stringified)
     const hash = crypto
