@@ -1,29 +1,33 @@
 const axios = require('axios');
 const supabase = require('../services/supabase');
-const twilio = require('twilio');
 const { processMessage } = require('../services/ai');
 const Groq = require('groq-sdk');
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
 
-const WHATSAPP_SERVICE_URL = process.env.WHATSAPP_SERVICE_URL || 'http://localhost:3001';
+const META_PHONE_NUMBER_ID = process.env.META_PHONE_NUMBER_ID;
+const META_ACCESS_TOKEN = process.env.META_ACCESS_TOKEN;
 
 async function sendWhatsApp(to, message) {
     try {
-        await axios.post(WHATSAPP_SERVICE_URL + '/send', { to, message });
-        console.log('WhatsApp web sent to ' + to);
+        const cleanTo = to.replace('whatsapp:', '').replace('+', '').trim();
+        await axios.post(
+            `https://graph.facebook.com/v18.0/${META_PHONE_NUMBER_ID}/messages`,
+            {
+                messaging_product: 'whatsapp',
+                to: cleanTo,
+                type: 'text',
+                text: { body: message }
+            },
+            {
+                headers: {
+                    Authorization: `Bearer ${META_ACCESS_TOKEN}`,
+                    'Content-Type': 'application/json'
+                }
+            }
+        );
+        console.log('Meta API message sent to ' + cleanTo);
     } catch (e) {
-        console.log('WhatsApp web error:', e.message);
-    }
-    try {
-        const twilioClient = twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
-        await twilioClient.messages.create({
-            from: process.env.TWILIO_WHATSAPP_NUMBER,
-            to: to.startsWith('whatsapp:') ? to : 'whatsapp:' + to,
-            body: message
-        });
-        console.log('Twilio sent to ' + to);
-    } catch (e) {
-        console.log('Twilio error:', e.message);
+        console.log('Meta API error:', e.response?.data || e.message);
     }
 }
 
@@ -626,4 +630,20 @@ async function handleBaileysMessage(req, res) {
     }
 }
 
-module.exports = { handleIncomingMessage, handleBaileysMessage, notifyCustomer, broadcastMessage, updateSettings };
+
+// ── META CLOUD API MESSAGE HANDLER ──
+async function handleMetaMessage(fromNumber, incomingMsg, returnReply = false) {
+    console.log('Meta message from ' + fromNumber + ': ' + incomingMsg);
+    try {
+        const reply = await getBotReply(incomingMsg, fromNumber);
+        if (returnReply) return reply;
+        // Send reply via Meta API
+        if (reply) await sendWhatsApp(fromNumber, reply);
+    } catch (error) {
+        console.log('Meta handler error:', error.message);
+        if (returnReply) return 'Sorry, something went wrong. Please try again.';
+        await sendWhatsApp(fromNumber, 'Sorry, something went wrong. Please try again.');
+    }
+}
+
+module.exports = { handleIncomingMessage, handleBaileysMessage, handleMetaMessage, notifyCustomer, broadcastMessage, updateSettings };
