@@ -617,6 +617,82 @@ async function updateSettings(req, res) {
     }
 }
 
+async function resyncBusinesses(req, res) {
+    try {
+        const { data: activeBusinesses, error: activeError } = await supabase
+            .from('businesses')
+            .select('name,bot_greeting,status')
+            .eq('status', 'active');
+
+        if (activeError) {
+            return res.status(500).json({ success: false, error: activeError.message });
+        }
+
+        const records = (activeBusinesses || [])
+            .filter(b => (b.name || '').trim().length > 0)
+            .map(b => ({
+                business_name: b.name.trim(),
+                description: b.bot_greeting || ''
+            }));
+
+        if (records.length === 0) {
+            return res.json({ success: true, synced: 0, totalActive: 0 });
+        }
+
+        let synced = 0;
+        const failures = [];
+
+        // Primary path: bulk upsert (requires unique index on business_name)
+        const { error: upsertError } = await supabase
+            .from('registered_businesses')
+            .upsert(records, { onConflict: 'business_name' });
+
+        if (!upsertError) {
+            synced = records.length;
+            return res.json({ success: true, synced, totalActive: records.length, mode: 'bulk_upsert' });
+        }
+
+        // Fallback path: per-record update/insert for broader compatibility
+        for (const record of records) {
+            const { data: existing, error: findError } = await supabase
+                .from('registered_businesses')
+                .select('business_name')
+                .eq('business_name', record.business_name)
+                .limit(1);
+
+            if (findError) {
+                failures.push({ business_name: record.business_name, error: findError.message });
+                continue;
+            }
+
+            if (existing && existing.length > 0) {
+                const { error: updateError } = await supabase
+                    .from('registered_businesses')
+                    .update({ description: record.description })
+                    .eq('business_name', record.business_name);
+                if (updateError) failures.push({ business_name: record.business_name, error: updateError.message });
+                else synced += 1;
+            } else {
+                const { error: insertError } = await supabase
+                    .from('registered_businesses')
+                    .insert([record]);
+                if (insertError) failures.push({ business_name: record.business_name, error: insertError.message });
+                else synced += 1;
+            }
+        }
+
+        return res.json({
+            success: failures.length === 0,
+            synced,
+            totalActive: records.length,
+            mode: 'fallback_per_record',
+            failures
+        });
+    } catch (e) {
+        return res.status(500).json({ success: false, error: e.message });
+    }
+}
+
 async function handleBaileysMessage(req, res) {
     const incomingMsg = req.body.Body ? req.body.Body.trim() : '';
     const fromNumber = req.body.From;
@@ -646,4 +722,4 @@ async function handleMetaMessage(fromNumber, incomingMsg, returnReply = false) {
     }
 }
 
-module.exports = { handleIncomingMessage, handleBaileysMessage, handleMetaMessage, notifyCustomer, broadcastMessage, updateSettings };
+module.exports = { handleIncomingMessage, handleBaileysMessage, handleMetaMessage, notifyCustomer, broadcastMessage, updateSettings, resyncBusinesses };

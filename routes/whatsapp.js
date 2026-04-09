@@ -1,6 +1,6 @@
 ﻿const express = require('express');
 const router = express.Router();
-const { handleMetaMessage, notifyCustomer, broadcastMessage, updateSettings } = require('../controllers/whatsappController');
+const { handleMetaMessage, notifyCustomer, broadcastMessage, updateSettings, resyncBusinesses } = require('../controllers/whatsappController');
 
 const WEBHOOK_VERIFY_TOKEN = process.env.META_WEBHOOK_VERIFY_TOKEN || 'delivagh_webhook_token';
 
@@ -57,6 +57,7 @@ router.post('/webhook', express.json(), async (req, res) => {
 router.post('/notify', notifyCustomer);
 router.post('/broadcast', broadcastMessage);
 router.post('/settings', updateSettings);
+router.post('/resync-businesses', resyncBusinesses);
 
 // Keep /baileys route for backward compat just in case
 router.post('/baileys', async (req, res) => {
