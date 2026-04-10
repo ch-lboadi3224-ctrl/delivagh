@@ -66,6 +66,74 @@ async function resolveCustomerNameForOrder(fromNumber, businessName, sessionName
     return null;
 }
 
+/** Remove "LABEL:{...}" with brace-balanced JSON (non-greedy regex breaks on nested items and leaks ]}). */
+function stripLabeledJsonObjects(text, label) {
+    const prefix = label + ':';
+    let result = text;
+    let idx = result.indexOf(prefix);
+    while (idx !== -1) {
+        let pos = idx + prefix.length;
+        while (pos < result.length && /\s/.test(result[pos])) pos++;
+        if (result[pos] !== '{') {
+            idx = result.indexOf(prefix, idx + 1);
+            continue;
+        }
+        let depth = 0;
+        let end = -1;
+        for (let j = pos; j < result.length; j++) {
+            const c = result[j];
+            if (c === '{') depth++;
+            else if (c === '}') {
+                depth--;
+                if (depth === 0) {
+                    end = j + 1;
+                    break;
+                }
+            }
+        }
+        if (end === -1) {
+            idx = result.indexOf(prefix, idx + 1);
+            continue;
+        }
+        result = result.slice(0, idx) + result.slice(end);
+        idx = result.indexOf(prefix);
+    }
+    return result;
+}
+
+/** Brace-balanced `{...}` after first "LABEL:" — same logic as strip, for JSON.parse. */
+function extractLabeledJsonPayload(text, label) {
+    const prefix = label + ':';
+    const idx = text.indexOf(prefix);
+    if (idx === -1) return null;
+    let pos = idx + prefix.length;
+    while (pos < text.length && /\s/.test(text[pos])) pos++;
+    if (text[pos] !== '{') return null;
+    let depth = 0;
+    for (let j = pos; j < text.length; j++) {
+        const c = text[j];
+        if (c === '{') depth++;
+        else if (c === '}') {
+            depth--;
+            if (depth === 0) return text.slice(pos, j + 1);
+        }
+    }
+    return null;
+}
+
+function cleanAiReplyForUser(aiResponse) {
+    let s = stripLabeledJsonObjects(aiResponse, 'CART_UPDATE');
+    s = stripLabeledJsonObjects(s, 'ORDER');
+    return s
+        .replace(/\{[\s\S]*?\}/g, '')
+        .replace(/\[[\s\S]*?\]/g, '')
+        .replace(/CUSTOMER'S CURRENT CART:[\s\S]*?(?=\n\n|\n[A-Z]|$)/g, '')
+        .replace(/MENU:[\s\S]*?(?=\n\n|\n[A-Z]|$)/g, '')
+        .replace(/Cart Total:.*$/gm, '')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+}
+
 function isBusinessOpen(settings) {
     if (!settings.is_open) return false;
 
@@ -281,10 +349,10 @@ async function getBotReply(incomingMsg, fromNumber) {
 
     // ── CART UPDATE ──
     if (aiResponse.includes('CART_UPDATE:')) {
-        const cartMatch = aiResponse.match(/CART_UPDATE:(\{[\s\S]*?\})\s*$/m);
-        if (cartMatch) {
+        const cartJson = extractLabeledJsonPayload(aiResponse, 'CART_UPDATE');
+        if (cartJson) {
             try {
-                const cartAction = JSON.parse(cartMatch[1]);
+                const cartAction = JSON.parse(cartJson);
                 const total = cartAction.items.reduce((sum, i) => sum + (i.price * i.qty), 0);
                 const { data: existingCart } = await supabase.from('carts').select('*').eq('customer_phone', fromNumber).eq('business_name', selectedBusiness).limit(1);
                 if (existingCart && existingCart.length > 0) {
@@ -296,23 +364,14 @@ async function getBotReply(incomingMsg, fromNumber) {
         }
     }
 
-    let cleanResponse = aiResponse
-        .replace(/CART_UPDATE:\{[\s\S]*?\}/g, '')
-        .replace(/ORDER:\{[\s\S]*?\}/g, '')
-        .replace(/\{[\s\S]*?\}/g, '')
-        .replace(/\[[\s\S]*?\]/g, '')
-        .replace(/CUSTOMER'S CURRENT CART:[\s\S]*?(?=\n\n|\n[A-Z]|$)/g, '')
-        .replace(/MENU:[\s\S]*?(?=\n\n|\n[A-Z]|$)/g, '')
-        .replace(/Cart Total:.*$/gm, '')
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
+    let cleanResponse = cleanAiReplyForUser(aiResponse);
 
     // ── ORDER ──
     if (aiResponse.includes('ORDER:')) {
-        const orderMatch = aiResponse.match(/ORDER:(\{[\s\S]*?\})/);
-        if (orderMatch) {
+        const orderJson = extractLabeledJsonPayload(aiResponse, 'ORDER');
+        if (orderJson) {
             try {
-                const order = JSON.parse(orderMatch[1]);
+                const order = JSON.parse(orderJson);
 
                 let momoNumber = order.momo_number || '';
                 if (momoNumber === 'same') {
@@ -374,7 +433,7 @@ async function getBotReply(incomingMsg, fromNumber) {
                     } catch (e) { console.log('Auto-accept payment error:', e.message); }
                 }
 
-                       } catch (e) { console.log('Order save error:', e.message); }
+            } catch (e) { console.log('Order save error:', e.message); }
         }
     }
 
@@ -550,10 +609,10 @@ async function processInBackground(incomingMsg, fromNumber) {
             ]);
 
             if (aiResponse.includes('CART_UPDATE:')) {
-                const cartMatch = aiResponse.match(/CART_UPDATE:(\{[\s\S]*?\})\s*$/m);
-                if (cartMatch) {
+                const cartJson = extractLabeledJsonPayload(aiResponse, 'CART_UPDATE');
+                if (cartJson) {
                     try {
-                        const cartAction = JSON.parse(cartMatch[1]);
+                        const cartAction = JSON.parse(cartJson);
                         const total = cartAction.items.reduce((sum, i) => sum + (i.price * i.qty), 0);
                         const { data: existingCart } = await supabase.from('carts').select('*').eq('customer_phone', fromNumber).eq('business_name', selectedBusiness).limit(1);
                         if (existingCart && existingCart.length > 0) {
@@ -565,22 +624,13 @@ async function processInBackground(incomingMsg, fromNumber) {
                 }
             }
 
-            let cleanResponse = aiResponse
-                .replace(/CART_UPDATE:\{[\s\S]*?\}/g, '')
-                .replace(/ORDER:\{[\s\S]*?\}/g, '')
-                .replace(/\{[\s\S]*?\}/g, '')
-                .replace(/\[[\s\S]*?\]/g, '')
-                .replace(/CUSTOMER'S CURRENT CART:[\s\S]*?(?=\n\n|\n[A-Z]|$)/g, '')
-                .replace(/MENU:[\s\S]*?(?=\n\n|\n[A-Z]|$)/g, '')
-                .replace(/Cart Total:.*$/gm, '')
-                .replace(/\n{3,}/g, '\n\n')
-                .trim();
+            let cleanResponse = cleanAiReplyForUser(aiResponse);
 
             if (aiResponse.includes('ORDER:')) {
-                const orderMatch = aiResponse.match(/ORDER:(\{[\s\S]*?\})/);
-                if (orderMatch) {
+                const orderJson = extractLabeledJsonPayload(aiResponse, 'ORDER');
+                if (orderJson) {
                     try {
-                        const order = JSON.parse(orderMatch[1]);
+                        const order = JSON.parse(orderJson);
                         let momoNumber = order.momo_number || '';
                         if (momoNumber === 'same') {
                             momoNumber = fromNumber.replace('whatsapp:', '').replace('+', '');
