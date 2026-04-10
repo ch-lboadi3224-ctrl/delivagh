@@ -40,6 +40,32 @@ async function getBusinessSettings(businessName) {
     return data || { auto_accept: false, is_open: true, open_time: '08:00', close_time: '22:00' };
 }
 
+/** Name from latest session row that has one, then prior orders, then hint (avoids null on dashboard). */
+async function resolveCustomerNameForOrder(fromNumber, businessName, sessionNameHint) {
+    const { data: sessRows } = await supabase
+        .from('customer_sessions')
+        .select('customer_name')
+        .eq('customer_phone', fromNumber)
+        .eq('business_name', businessName)
+        .not('customer_name', 'is', null)
+        .order('created_at', { ascending: false })
+        .limit(1);
+    const fromSession = sessRows?.[0]?.customer_name;
+    if (fromSession && String(fromSession).trim()) return String(fromSession).trim();
+    if (sessionNameHint && String(sessionNameHint).trim()) return String(sessionNameHint).trim();
+    const { data: ordRows } = await supabase
+        .from('orders')
+        .select('customer_name')
+        .eq('customer_phone', fromNumber)
+        .eq('business_name', businessName)
+        .not('customer_name', 'is', null)
+        .order('created_at', { ascending: false })
+        .limit(1);
+    const fromOrders = ordRows?.[0]?.customer_name;
+    if (fromOrders && String(fromOrders).trim()) return String(fromOrders).trim();
+    return null;
+}
+
 function isBusinessOpen(settings) {
     if (!settings.is_open) return false;
 
@@ -270,6 +296,17 @@ async function getBotReply(incomingMsg, fromNumber) {
         }
     }
 
+    let cleanResponse = aiResponse
+        .replace(/CART_UPDATE:\{[\s\S]*?\}/g, '')
+        .replace(/ORDER:\{[\s\S]*?\}/g, '')
+        .replace(/\{[\s\S]*?\}/g, '')
+        .replace(/\[[\s\S]*?\]/g, '')
+        .replace(/CUSTOMER'S CURRENT CART:[\s\S]*?(?=\n\n|\n[A-Z]|$)/g, '')
+        .replace(/MENU:[\s\S]*?(?=\n\n|\n[A-Z]|$)/g, '')
+        .replace(/Cart Total:.*$/gm, '')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+
     // ── ORDER ──
     if (aiResponse.includes('ORDER:')) {
         const orderMatch = aiResponse.match(/ORDER:(\{[\s\S]*?\})/);
@@ -284,10 +321,11 @@ async function getBotReply(incomingMsg, fromNumber) {
 
                 const settings = await getBusinessSettings(selectedBusiness);
                 const initialStatus = settings.auto_accept ? 'confirmed' : 'pending';
+                const orderCustomerName = await resolveCustomerNameForOrder(fromNumber, selectedBusiness, customerName);
 
                 const { data: savedOrder } = await supabase.from('orders').insert([{
                     customer_phone: fromNumber,
-                    customer_name: customerName || null,
+                    customer_name: orderCustomerName,
                     items: order.items,
                     status: initialStatus,
                     payment_status: 'unpaid',
@@ -336,21 +374,9 @@ async function getBotReply(incomingMsg, fromNumber) {
                     } catch (e) { console.log('Auto-accept payment error:', e.message); }
                 }
 
-            } catch (e) { console.log('Order save error:', e.message); }
+                       } catch (e) { console.log('Order save error:', e.message); }
         }
     }
-
-    // ── CLEAN RESPONSE ──
-    let cleanResponse = aiResponse
-        .replace(/CART_UPDATE:\{[\s\S]*?\}/g, '')
-        .replace(/ORDER:\{[\s\S]*?\}/g, '')
-        .replace(/\{[\s\S]*?\}/g, '')
-        .replace(/\[[\s\S]*?\]/g, '')
-        .replace(/CUSTOMER'S CURRENT CART:[\s\S]*?(?=\n\n|\n[A-Z]|$)/g, '')
-        .replace(/MENU:[\s\S]*?(?=\n\n|\n[A-Z]|$)/g, '')
-        .replace(/Cart Total:.*$/gm, '')
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
 
     await supabase.from('conversation_history').insert([
         { customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: cleanResponse }
@@ -539,6 +565,17 @@ async function processInBackground(incomingMsg, fromNumber) {
                 }
             }
 
+            let cleanResponse = aiResponse
+                .replace(/CART_UPDATE:\{[\s\S]*?\}/g, '')
+                .replace(/ORDER:\{[\s\S]*?\}/g, '')
+                .replace(/\{[\s\S]*?\}/g, '')
+                .replace(/\[[\s\S]*?\]/g, '')
+                .replace(/CUSTOMER'S CURRENT CART:[\s\S]*?(?=\n\n|\n[A-Z]|$)/g, '')
+                .replace(/MENU:[\s\S]*?(?=\n\n|\n[A-Z]|$)/g, '')
+                .replace(/Cart Total:.*$/gm, '')
+                .replace(/\n{3,}/g, '\n\n')
+                .trim();
+
             if (aiResponse.includes('ORDER:')) {
                 const orderMatch = aiResponse.match(/ORDER:(\{[\s\S]*?\})/);
                 if (orderMatch) {
@@ -550,9 +587,10 @@ async function processInBackground(incomingMsg, fromNumber) {
                         }
                         const settings = await getBusinessSettings(selectedBusiness);
                         const initialStatus = settings.auto_accept ? 'confirmed' : 'pending';
+                        const orderCustomerName = await resolveCustomerNameForOrder(fromNumber, selectedBusiness, customerName);
                         await supabase.from('orders').insert([{
                             customer_phone: fromNumber,
-                            customer_name: customerName || null,
+                            customer_name: orderCustomerName,
                             items: order.items,
                             status: initialStatus,
                             payment_status: 'unpaid',
@@ -569,17 +607,6 @@ async function processInBackground(incomingMsg, fromNumber) {
                     } catch (e) { console.log('Order parse error:', e.message); }
                 }
             }
-
-            let cleanResponse = aiResponse
-                .replace(/CART_UPDATE:\{[\s\S]*?\}/g, '')
-                .replace(/ORDER:\{[\s\S]*?\}/g, '')
-                .replace(/\{[\s\S]*?\}/g, '')
-                .replace(/\[[\s\S]*?\]/g, '')
-                .replace(/CUSTOMER'S CURRENT CART:[\s\S]*?(?=\n\n|\n[A-Z]|$)/g, '')
-                .replace(/MENU:[\s\S]*?(?=\n\n|\n[A-Z]|$)/g, '')
-                .replace(/Cart Total:.*$/gm, '')
-                .replace(/\n{3,}/g, '\n\n')
-                .trim();
 
             await supabase.from('conversation_history').insert([
                 { customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: cleanResponse }
