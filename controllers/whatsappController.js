@@ -66,6 +66,19 @@ async function resolveCustomerNameForOrder(fromNumber, businessName, sessionName
     return null;
 }
 
+/** Digits to use for vendor calls: same as WhatsApp or a number the customer provided. */
+function resolveContactPhoneForOrder(fromNumber, contactHint) {
+    const waDigits = fromNumber.replace('whatsapp:', '').replace('+', '').replace(/\D/g, '');
+    if (contactHint == null || contactHint === '') return waDigits;
+    const raw = String(contactHint).trim();
+    const lower = raw.toLowerCase();
+    if (lower === 'same' || lower === 'yes' || lower === 'y' || lower === 'this' || lower === 'whatsapp' || lower === 'ok') {
+        return waDigits;
+    }
+    const digits = raw.replace(/\D/g, '');
+    return digits || waDigits;
+}
+
 /** Remove "LABEL:{...}" with brace-balanced JSON (non-greedy regex breaks on nested items and leaks ]}). */
 function stripLabeledJsonObjects(text, label) {
     const prefix = label + ':';
@@ -381,10 +394,12 @@ async function getBotReply(incomingMsg, fromNumber) {
                 const settings = await getBusinessSettings(selectedBusiness);
                 const initialStatus = settings.auto_accept ? 'confirmed' : 'pending';
                 const orderCustomerName = await resolveCustomerNameForOrder(fromNumber, selectedBusiness, customerName);
+                const contactPhone = resolveContactPhoneForOrder(fromNumber, order.contact_phone);
 
                 const { data: savedOrder } = await supabase.from('orders').insert([{
                     customer_phone: fromNumber,
                     customer_name: orderCustomerName,
+                    contact_phone: contactPhone,
                     items: order.items,
                     status: initialStatus,
                     payment_status: 'unpaid',
@@ -638,9 +653,11 @@ async function processInBackground(incomingMsg, fromNumber) {
                         const settings = await getBusinessSettings(selectedBusiness);
                         const initialStatus = settings.auto_accept ? 'confirmed' : 'pending';
                         const orderCustomerName = await resolveCustomerNameForOrder(fromNumber, selectedBusiness, customerName);
+                        const contactPhone = resolveContactPhoneForOrder(fromNumber, order.contact_phone);
                         await supabase.from('orders').insert([{
                             customer_phone: fromNumber,
                             customer_name: orderCustomerName,
+                            contact_phone: contactPhone,
                             items: order.items,
                             status: initialStatus,
                             payment_status: 'unpaid',

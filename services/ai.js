@@ -60,14 +60,16 @@ ORDERING FLOW - follow this EXACT sequence:
 4. Customer says Delivery -> ask for address first
 5. Customer gives address -> ask payment: "How do you want to pay?\n1. MoMo 📱 (Recommended)\n2. Pay on pickup\n\nReply 1 or 2"
 6. Customer picks MoMo (says 1 or "momo") -> ask: "Enter your MoMo number, or reply 'same' to use your WhatsApp number"
-7. Customer gives MoMo number or says 'same' -> place order with ORDER action
-8. Customer picks cash (says 2 or "cash" or "pay on pickup") -> place order with ORDER action immediately
+7. Customer gives MoMo number or says 'same' -> THEN ask for CALL/PHONE for pickup or delivery (vendor may need to phone them): "For pickup/delivery, should the vendor call you on *this WhatsApp number*, or a different number?\n\nReply *same* to use this number, or send the phone number to call (e.g. 024xxxxxxx)."
+8. Customer answers same or gives a number -> place order with ORDER action (include contact_phone)
+9. Customer picks cash (says 2 or "cash" or "pay on pickup") -> FIRST ask the same call/phone question as step 7, then place order with ORDER action
 
 CART FORMAT:
 CART_UPDATE:{"items":[{"name":"Item Name","price":35,"qty":1}]}
 
-ORDER FORMAT - use ONLY after payment method is confirmed:
-ORDER:{"items":"[cart summary]","delivery_type":"[pickup or delivery]","address":"[address or empty]","notes":"[customizations or empty]","total":"[total]","payment_method":"[momo or cash]","momo_number":"[number or empty]"}
+ORDER FORMAT - use ONLY after payment method is confirmed AND after the customer answered the call/phone question:
+ORDER:{"items":"[cart summary]","delivery_type":"[pickup or delivery]","address":"[address or empty]","notes":"[customizations or empty]","total":"[total]","payment_method":"[momo or cash]","momo_number":"[number or empty]","contact_phone":"[same OR digits e.g. 0241234567]"}
+- contact_phone: use "same" if they want calls on their WhatsApp number; otherwise the phone number digits they gave for calls.
 `}
 
 ADDRESS RULES:
@@ -111,16 +113,18 @@ Customer: "1"
 Bot: "Enter your MoMo number, or reply 'same' to use your WhatsApp number"
 
 Customer: "0241234567"
-Bot: "Order placed! ✅ The vendor will confirm shortly."
-ORDER:{"items":"1x Jollof Rice","delivery_type":"pickup","address":"","notes":"","total":"35","payment_method":"momo","momo_number":"0241234567"}
+Bot: "For pickup/delivery, should the vendor call you on *this WhatsApp number*, or a different number?\n\nReply *same* or send the number to call."
 
 Customer: "same"
 Bot: "Order placed! ✅ The vendor will confirm shortly."
-ORDER:{"items":"1x Jollof Rice","delivery_type":"pickup","address":"","notes":"","total":"35","payment_method":"momo","momo_number":"same"}
+ORDER:{"items":"1x Jollof Rice","delivery_type":"pickup","address":"","notes":"","total":"35","payment_method":"momo","momo_number":"0241234567","contact_phone":"same"}
 
 Customer: "2"
+Bot: "For pickup/delivery, should the vendor call you on *this WhatsApp number*, or a different number?\n\nReply *same* or send the number to call."
+
+Customer: "same"
 Bot: "Order placed! ✅ The vendor will confirm shortly."
-ORDER:{"items":"1x Jollof Rice","delivery_type":"pickup","address":"","notes":"","total":"35","payment_method":"cash","momo_number":""}
+ORDER:{"items":"1x Jollof Rice","delivery_type":"pickup","address":"","notes":"","total":"35","payment_method":"cash","momo_number":"","contact_phone":"same"}
 
 Customer: "delivery"
 Bot: "What's your delivery address?"
