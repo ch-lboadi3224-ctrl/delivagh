@@ -56,10 +56,20 @@ app.post('/admin/approve', requireAdminKey, async (req, res) => {
 
     if (e1) return res.status(500).json({ error: e1.message });
 
+    // Fetch fresh from DB to avoid null phone issue
+    const { data: bizData } = await adminSupabase
+        .from('businesses')
+        .select('phone, bot_greeting')
+        .eq('id', id)
+        .single();
+
+    const ownerPhone = bizData?.phone || phone || '';
+    const description = bizData?.bot_greeting || botGreeting || '';
+
     const { error: e2 } = await adminSupabase
         .from('registered_businesses')
         .upsert(
-            [{ business_name: businessName.trim(), description: botGreeting || '', owner_phone: phone || '' }],
+            [{ business_name: businessName.trim(), description, owner_phone: ownerPhone }],
             { onConflict: 'business_name' }
         );
 
@@ -84,10 +94,20 @@ app.post('/admin/suspend', requireAdminKey, async (req, res) => {
             .delete()
             .eq('business_name', businessName.trim());
     } else {
+        // Fetch fresh from DB to avoid null phone issue
+        const { data: bizData } = await adminSupabase
+            .from('businesses')
+            .select('phone, bot_greeting')
+            .eq('id', id)
+            .single();
+
+        const ownerPhone = bizData?.phone || phone || '';
+        const description = bizData?.bot_greeting || botGreeting || '';
+
         await adminSupabase
             .from('registered_businesses')
             .upsert(
-                [{ business_name: businessName.trim(), description: botGreeting || '', owner_phone: phone || '' }],
+                [{ business_name: businessName.trim(), description, owner_phone: ownerPhone }],
                 { onConflict: 'business_name' }
             );
     }
