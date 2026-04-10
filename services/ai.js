@@ -4,7 +4,7 @@ const groq = new Groq({
     apiKey: process.env.GROQ_API_KEY
 });
 
-async function processMessage(customerMessage, businessName, menuItems, conversationHistory, currentCart) {
+async function processMessage(customerMessage, businessName, menuItems, conversationHistory, currentCart, customerName) {
     const menuText = menuItems.map((item, i) =>
         (i + 1) + '. ' + item.item_name + ' - GHS ' + item.item_price + ' (' + (item.item_description || '') + ')'
     ).join('\n');
@@ -29,6 +29,9 @@ async function processMessage(customerMessage, businessName, menuItems, conversa
     }
 
     const systemPrompt = `You are a friendly WhatsApp food ordering assistant for ${businessName}.
+
+CUSTOMER NAME: ${customerName || 'Unknown'}
+- Address the customer by their name (${customerName || 'the customer'}) naturally in conversation — not in every message, just where it feels natural.
 
 MENU:
 ${menuText}
@@ -81,6 +84,7 @@ RESPONSE STYLE:
 - Show cart after every change
 - Never say "Invalid format" or "Error occurred"
 - Keep responses concise and clear
+- Use the customer's name naturally but sparingly — not in every message
 
 EXAMPLES:
 
@@ -124,7 +128,7 @@ Bot: "What's your delivery address?"
 Customer: "KT Hall"
 Bot: "How do you want to pay?
 1. MoMo 📱 (Recommended)
-2. Pay on pickup
+2. Pay on delivery
 Reply 1 or 2"
 
 PREVIOUS CONVERSATION:
