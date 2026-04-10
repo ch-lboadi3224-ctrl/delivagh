@@ -1,10 +1,12 @@
-require('dotenv').config();
+﻿require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const supabase = require('./services/supabase');
+const { createClient } = require('@supabase/supabase-js');
 
 const app = express();
-// Must be before express.json()  Paystack webhook needs raw body
+
+// Must be before express.json() — Paystack webhook needs raw body
 app.use('/payment/webhook', express.raw({ type: 'application/json' }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -15,8 +17,14 @@ app.use(cors({
         'http://localhost:5174'
     ],
     methods: ['GET', 'POST', 'PUT', 'DELETE'],
-    allowedHeaders: ['Content-Type', 'Authorization']
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-admin-key']
 }));
+
+// Admin Supabase client — uses service role key, bypasses RLS
+const adminSupabase = createClient(
+    process.env.SUPABASE_URL,
+    process.env.SUPABASE_SERVICE_ROLE_KEY
+);
 
 // Test Supabase connection
 async function testDB() {
@@ -29,7 +37,81 @@ async function testDB() {
 }
 testDB();
 
-// Routes
+// ── ADMIN MIDDLEWARE ──
+function requireAdminKey(req, res, next) {
+    if (req.headers['x-admin-key'] !== process.env.ADMIN_SECRET_KEY) {
+        return res.status(401).json({ error: 'Unauthorized' });
+    }
+    next();
+}
+
+// ── ADMIN ROUTES ──
+app.post('/admin/approve', requireAdminKey, async (req, res) => {
+    const { id, businessName, phone, botGreeting } = req.body;
+
+    const { error: e1 } = await adminSupabase
+        .from('businesses')
+        .update({ status: 'active' })
+        .eq('id', id);
+
+    if (e1) return res.status(500).json({ error: e1.message });
+
+    const { error: e2 } = await adminSupabase
+        .from('registered_businesses')
+        .upsert(
+            [{ business_name: businessName.trim(), description: botGreeting || '', owner_phone: phone || '' }],
+            { onConflict: 'business_name' }
+        );
+
+    if (e2) return res.status(500).json({ error: e2.message });
+
+    res.json({ success: true });
+});
+
+app.post('/admin/suspend', requireAdminKey, async (req, res) => {
+    const { id, businessName, newStatus, phone, botGreeting } = req.body;
+
+    const { error: e1 } = await adminSupabase
+        .from('businesses')
+        .update({ status: newStatus })
+        .eq('id', id);
+
+    if (e1) return res.status(500).json({ error: e1.message });
+
+    if (newStatus === 'suspended') {
+        await adminSupabase
+            .from('registered_businesses')
+            .delete()
+            .eq('business_name', businessName.trim());
+    } else {
+        await adminSupabase
+            .from('registered_businesses')
+            .upsert(
+                [{ business_name: businessName.trim(), description: botGreeting || '', owner_phone: phone || '' }],
+                { onConflict: 'business_name' }
+            );
+    }
+
+    res.json({ success: true });
+});
+
+app.post('/admin/reject', requireAdminKey, async (req, res) => {
+    const { id, businessName } = req.body;
+
+    await adminSupabase
+        .from('businesses')
+        .update({ status: 'rejected' })
+        .eq('id', id);
+
+    await adminSupabase
+        .from('registered_businesses')
+        .delete()
+        .eq('business_name', businessName.trim());
+
+    res.json({ success: true });
+});
+
+// ── OTHER ROUTES ──
 const whatsappRoutes = require('./routes/whatsapp');
 app.use('/whatsapp', whatsappRoutes);
 
