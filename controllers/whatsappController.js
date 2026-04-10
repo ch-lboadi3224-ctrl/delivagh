@@ -1,6 +1,15 @@
 const axios = require('axios');
 const supabase = require('../services/supabase');
 const { processMessage } = require('../services/ai');
+const {
+    normalizeTypos,
+    extractDeliveryAddressText,
+    assistantAskedForDeliveryAddress,
+    assistantAskedForContactPhone,
+    sanitizeBotReply,
+    normalizeMoneyDisplay,
+    logBotIntent
+} = require('../services/botHelpers');
 const Groq = require('groq-sdk');
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
 
@@ -145,6 +154,25 @@ function cleanAiReplyForUser(aiResponse) {
         .replace(/Cart Total:.*$/gm, '')
         .replace(/\n{3,}/g, '\n\n')
         .trim();
+}
+
+async function persistCheckoutPhase(fromNumber, businessName, cleanAssistantText, rawAiResponse) {
+    try {
+        if (rawAiResponse.includes('ORDER:')) {
+            await supabase.from('customer_sessions').update({
+                checkout_phase: null,
+                draft_delivery_address: null
+            }).eq('customer_phone', fromNumber).eq('business_name', businessName);
+            return;
+        }
+        let phase = null;
+        if (assistantAskedForDeliveryAddress(cleanAssistantText)) phase = 'awaiting_delivery_address';
+        else if (assistantAskedForContactPhone(cleanAssistantText)) phase = 'awaiting_contact_phone';
+
+        await supabase.from('customer_sessions').update({ checkout_phase: phase }).eq('customer_phone', fromNumber).eq('business_name', businessName);
+    } catch (e) {
+        console.log('persistCheckoutPhase:', e.message);
+    }
 }
 
 function isBusinessOpen(settings) {
@@ -353,7 +381,48 @@ async function getBotReply(incomingMsg, fromNumber) {
         .eq('business_name', selectedBusiness)
         .eq('available', true);
 
-    const aiResponse = await processMessage(incomingMsg, selectedBusiness, menuItems || [], conversationHistory, currentCart, customerName);
+    const normalizedInput = normalizeTypos(incomingMsg);
+    let phaseHint = null;
+    let messageForAi = normalizedInput;
+    let addressOverride = null;
+
+    const lastAssistant = [...conversationHistory].reverse().find(h => h.role === 'assistant');
+    const lastBotText = lastAssistant ? lastAssistant.content : '';
+    const sessionPhase = activeSession && activeSession.checkout_phase;
+
+    const inferredContact =
+        !sessionPhase &&
+        lastBotText &&
+        assistantAskedForContactPhone(lastBotText);
+    const inferredAddress =
+        !sessionPhase &&
+        lastBotText &&
+        assistantAskedForDeliveryAddress(lastBotText);
+
+    if (sessionPhase === 'awaiting_contact_phone' || inferredContact) {
+        phaseHint = 'contact_phone';
+        logBotIntent({ intent: 'phase_contact_phone', fromNumber, business: selectedBusiness, inferred: !!inferredContact });
+    } else if (sessionPhase === 'awaiting_delivery_address' || inferredAddress) {
+        phaseHint = 'delivery_address';
+        addressOverride = extractDeliveryAddressText(incomingMsg);
+        messageForAi = addressOverride || normalizedInput;
+        try {
+            await supabase.from('customer_sessions').update({ draft_delivery_address: addressOverride }).eq('customer_phone', fromNumber).eq('business_name', selectedBusiness);
+        } catch (e) { /* column may not exist yet */ }
+        logBotIntent({ intent: 'phase_delivery_address', fromNumber, business: selectedBusiness, extracted: addressOverride, inferred: !!inferredAddress });
+    } else {
+        logBotIntent({ intent: 'open', fromNumber, business: selectedBusiness, normalized: messageForAi.slice(0, 80) });
+    }
+
+    const aiResponse = await processMessage(
+        messageForAi,
+        selectedBusiness,
+        menuItems || [],
+        conversationHistory,
+        currentCart,
+        customerName,
+        phaseHint ? { phaseHint } : {}
+    );
     console.log('AI Response:', aiResponse);
 
     await supabase.from('conversation_history').insert([
@@ -378,6 +447,8 @@ async function getBotReply(incomingMsg, fromNumber) {
     }
 
     let cleanResponse = cleanAiReplyForUser(aiResponse);
+    cleanResponse = sanitizeBotReply(cleanResponse);
+    cleanResponse = normalizeMoneyDisplay(cleanResponse);
 
     // ── ORDER ──
     if (aiResponse.includes('ORDER:')) {
@@ -404,7 +475,7 @@ async function getBotReply(incomingMsg, fromNumber) {
                     status: initialStatus,
                     payment_status: 'unpaid',
                     delivery_type: order.delivery_type || 'pending_selection',
-                    delivery_address: order.address || null,
+                    delivery_address: order.address || addressOverride || (activeSession && activeSession.draft_delivery_address) || null,
                     business_name: selectedBusiness,
                     notes: order.notes || null,
                     total_amount: (() => {
@@ -455,6 +526,8 @@ async function getBotReply(incomingMsg, fromNumber) {
     await supabase.from('conversation_history').insert([
         { customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: cleanResponse }
     ]);
+
+    await persistCheckoutPhase(fromNumber, selectedBusiness, cleanResponse, aiResponse);
 
     return cleanResponse;
 }
@@ -610,76 +683,7 @@ async function processInBackground(incomingMsg, fromNumber) {
 
             replyMessage = 'Nice to meet you, *' + resolvedName + '*! 👋\n\nHow can I help you today?\n- Ask to see our MENU\n- Place an order\n- Type BACK to choose a different business';
         } else {
-            const { data: menuItems } = await supabase
-                .from('menus')
-                .select('*')
-                .eq('business_name', selectedBusiness)
-                .eq('available', true);
-
-            const aiResponse = await processMessage(incomingMsg, selectedBusiness, menuItems || [], conversationHistory, currentCart, customerName);
-            console.log('AI Response:', aiResponse);
-
-            await supabase.from('conversation_history').insert([
-                { customer_phone: fromNumber, business_name: selectedBusiness, role: 'user', content: incomingMsg }
-            ]);
-
-            if (aiResponse.includes('CART_UPDATE:')) {
-                const cartJson = extractLabeledJsonPayload(aiResponse, 'CART_UPDATE');
-                if (cartJson) {
-                    try {
-                        const cartAction = JSON.parse(cartJson);
-                        const total = cartAction.items.reduce((sum, i) => sum + (i.price * i.qty), 0);
-                        const { data: existingCart } = await supabase.from('carts').select('*').eq('customer_phone', fromNumber).eq('business_name', selectedBusiness).limit(1);
-                        if (existingCart && existingCart.length > 0) {
-                            await supabase.from('carts').update({ items: cartAction.items, total, updated_at: new Date().toISOString() }).eq('id', existingCart[0].id);
-                        } else {
-                            await supabase.from('carts').insert([{ customer_phone: fromNumber, business_name: selectedBusiness, items: cartAction.items, total }]);
-                        }
-                    } catch (e) { console.log('Cart parse error:', e.message); }
-                }
-            }
-
-            let cleanResponse = cleanAiReplyForUser(aiResponse);
-
-            if (aiResponse.includes('ORDER:')) {
-                const orderJson = extractLabeledJsonPayload(aiResponse, 'ORDER');
-                if (orderJson) {
-                    try {
-                        const order = JSON.parse(orderJson);
-                        let momoNumber = order.momo_number || '';
-                        if (momoNumber === 'same') {
-                            momoNumber = fromNumber.replace('whatsapp:', '').replace('+', '');
-                        }
-                        const settings = await getBusinessSettings(selectedBusiness);
-                        const initialStatus = settings.auto_accept ? 'confirmed' : 'pending';
-                        const orderCustomerName = await resolveCustomerNameForOrder(fromNumber, selectedBusiness, customerName);
-                        const contactPhone = resolveContactPhoneForOrder(fromNumber, order.contact_phone);
-                        await supabase.from('orders').insert([{
-                            customer_phone: fromNumber,
-                            customer_name: orderCustomerName,
-                            contact_phone: contactPhone,
-                            items: order.items,
-                            status: initialStatus,
-                            payment_status: 'unpaid',
-                            delivery_type: order.delivery_type || 'pending_selection',
-                            delivery_address: order.address || null,
-                            business_name: selectedBusiness,
-                            notes: order.notes || null,
-                            total_amount: parseFloat(order.total) || null,
-                            payment_method: order.payment_method || 'cash',
-                            momo_number: momoNumber || null
-                        }]);
-                        await supabase.from('carts').delete().eq('customer_phone', fromNumber).eq('business_name', selectedBusiness);
-                        console.log('Order saved with status:', initialStatus);
-                    } catch (e) { console.log('Order parse error:', e.message); }
-                }
-            }
-
-            await supabase.from('conversation_history').insert([
-                { customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: cleanResponse }
-            ]);
-
-            replyMessage = cleanResponse;
+            replyMessage = await getBotReply(incomingMsg, fromNumber) || '';
         }
 
         try {

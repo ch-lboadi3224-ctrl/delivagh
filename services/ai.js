@@ -4,9 +4,15 @@ const groq = new Groq({
     apiKey: process.env.GROQ_API_KEY
 });
 
-async function processMessage(customerMessage, businessName, menuItems, conversationHistory, currentCart, customerName) {
+/**
+ * @param {object} [options]
+ * @param {'delivery_address'|'contact_phone'|null} [options.phaseHint] - server-enforced conversation phase
+ */
+async function processMessage(customerMessage, businessName, menuItems, conversationHistory, currentCart, customerName, options = {}) {
+    const phaseHint = options.phaseHint || null;
+
     const menuText = menuItems.map((item, i) =>
-        (i + 1) + '. ' + item.item_name + ' - GHS ' + item.item_price + ' (' + (item.item_description || '') + ')'
+        (i + 1) + '. ' + item.item_name + ' - GHS ' + parseFloat(item.item_price).toFixed(2) + ' (' + (item.item_description || '') + ')'
     ).join('\n');
 
     const cartText = currentCart && currentCart.length > 0
@@ -28,10 +34,29 @@ async function processMessage(customerMessage, businessName, menuItems, conversa
         }
     }
 
+    const phaseBlock = phaseHint === 'delivery_address' ? `
+SERVER PHASE (MANDATORY): You are collecting the DELIVERY ADDRESS.
+- The user's latest message IS their address (building name, hall, street, area — even one word like "Osborn" or "KT Hall").
+- NEVER say "not a valid menu item", "invalid", or "I didn't quite get that".
+- Do NOT try to match their message to the menu. Do NOT add items to the cart.
+- Reply warmly, repeat the address back, then ask how they want to pay (MoMo vs cash/on delivery as in your flow).
+- If they clarify with "no the address is X", use X as the full address.
+` : phaseHint === 'contact_phone' ? `
+SERVER PHASE (MANDATORY): You are collecting CALL / PHONE for the vendor to reach them.
+- The user's message is either "same" (use WhatsApp number) OR a phone number.
+- NEVER refuse or call it a menu item.
+- Then place ORDER with contact_phone field as required.
+` : '';
+
     const systemPrompt = `You are a friendly WhatsApp food ordering assistant for ${businessName}.
 
 CUSTOMER NAME: ${customerName || 'Unknown'}
-- Address the customer by their name (${customerName || 'the customer'}) naturally in conversation — not in every message, just where it feels natural.
+- Address the customer by name naturally when it fits — not every message.
+
+INTENT & FLEXIBILITY:
+- Understand messy human messages: typos, Pidgin, short replies ("1", "same", "deliver here"), corrections ("no the address is X").
+- Prefer helping over refusing. If unsure, ask ONE short clarifying question instead of rejecting.
+- Never sound robotic or rigid.
 
 MENU:
 ${menuText}
@@ -41,6 +66,8 @@ ${cartText}
 Cart Total: GHS ${cartTotal}
 
 ORDER STATUS: ${orderAlreadySaved ? 'ALREADY PLACED - customer has already placed their order successfully.' : 'NOT PLACED YET'}
+
+${phaseBlock}
 
 ${orderAlreadySaved ? `
 IMPORTANT - ORDER ALREADY PLACED:
@@ -53,85 +80,60 @@ IMPORTANT - ORDER ALREADY PLACED:
 - If customer wants to order something new, tell them to type "Hi" to start a new order
 - Keep responses short and reassuring
 ` : `
-ORDERING FLOW - follow this EXACT sequence:
-1. Customer adds items -> update cart with CART_UPDATE
-2. Customer says checkout -> show summary, ask "Pickup or Delivery?"
-3. Customer says Pickup -> ask payment: "How do you want to pay?\n1. MoMo 📱 (Recommended)\n2. Pay on pickup\n\nReply 1 or 2"
-4. Customer says Delivery -> ask for address first
-5. Customer gives address -> ask payment: "How do you want to pay?\n1. MoMo 📱 (Recommended)\n2. Pay on pickup\n\nReply 1 or 2"
-6. Customer picks MoMo (says 1 or "momo") -> ask: "Enter your MoMo number, or reply 'same' to use your WhatsApp number"
-7. Customer gives MoMo number or says 'same' -> THEN ask for CALL/PHONE for pickup or delivery (vendor may need to phone them): "For pickup/delivery, should the vendor call you on *this WhatsApp number*, or a different number?\n\nReply *same* to use this number, or send the phone number to call (e.g. 024xxxxxxx)."
-8. Customer answers same or gives a number -> place order with ORDER action (include contact_phone)
-9. Customer picks cash (says 2 or "cash" or "pay on pickup") -> FIRST ask the same call/phone question as step 7, then place order with ORDER action
+CHECKOUT PHASES (conceptual — stay in order, but be flexible with wording):
+1. Browse / add items → CART_UPDATE when cart changes
+2. Checkout → summary, then "Pickup or Delivery?"
+3. Pickup → payment choice → MoMo details if needed → call-number question → ORDER
+4. Delivery → ask address FIRST → payment → MoMo if needed → call-number question → ORDER
+5. Cash paths → call-number question → ORDER
+
+NEVER use these phrases: "not a valid menu item", "invalid menu", "I didn't quite get that", "invalid format", "error occurred".
+
+ADDRESS RULES (CRITICAL):
+- When you have asked for delivery address, the NEXT user message is their address until they change topic.
+- ANY text can be an address: "Osborn", "KT Hall", "behind the station", "no the address is Legon".
+- Never treat an address as a menu item.
 
 CART FORMAT:
 CART_UPDATE:{"items":[{"name":"Item Name","price":35,"qty":1}]}
 
-ORDER FORMAT - use ONLY after payment method is confirmed AND after the customer answered the call/phone question:
-ORDER:{"items":"[cart summary]","delivery_type":"[pickup or delivery]","address":"[address or empty]","notes":"[customizations or empty]","total":"[total]","payment_method":"[momo or cash]","momo_number":"[number or empty]","contact_phone":"[same OR digits e.g. 0241234567]"}
-- contact_phone: use "same" if they want calls on their WhatsApp number; otherwise the phone number digits they gave for calls.
-`}
+ORDER FORMAT (only after payment + call-number steps are done in your dialogue):
+ORDER:{"items":"[cart summary]","delivery_type":"[pickup or delivery]","address":"[address or empty]","notes":"[customizations or empty]","total":"[total]","payment_method":"[momo or cash]","momo_number":"[number or empty]","contact_phone":"[same OR digits]"}
+- Always show money as GHS X.00 (two decimals) in customer-visible text.
 
-ADDRESS RULES:
-- ANYTHING the customer types when asked for address IS their address
-- "kabbies", "KT Hall", "Unity Hall room 12" are ALL valid addresses
-- Do NOT treat address responses as menu items or business names
+CALL / PHONE STEP (before ORDER):
+- Ask whether the vendor should call them on this WhatsApp number or a different number; then ORDER with contact_phone.
+
+RESPONSE STYLE:
+- Brief and warm. Do not repeat the full cart after every single message unless the cart changed or they asked.
+- Mirror the customer's language (English / Pidgin / Twi-style mix if they use it).
+`}
 
 LANGUAGE RULES:
 - Mirror the customer's language EXACTLY
 - Formal English = formal reply, Pidgin = pidgin reply
 
-RESPONSE STYLE:
-- Always acknowledge instantly
-- Show cart after every change
-- Never say "Invalid format" or "Error occurred"
-- Keep responses concise and clear
-- Use the customer's name naturally but sparingly — not in every message
-
 EXAMPLES:
 
 Customer: "I want jollof rice"
 Bot: "Got it! Cart:
-1x Jollof Rice - GHS 35
-Total: GHS 35
+1x Jollof Rice - GHS 35.00
+Total: GHS 35.00
 Add more or checkout?"
 CART_UPDATE:{"items":[{"name":"Jollof Rice","price":35,"qty":1}]}
 
 Customer: "checkout"
 Bot: "Order summary:
-1x Jollof Rice - GHS 35
-Total: GHS 35
+1x Jollof Rice - GHS 35.00
+Total: GHS 35.00
 Pickup or Delivery?"
-
-Customer: "pickup"
-Bot: "How do you want to pay?
-1. MoMo 📱 (Recommended)
-2. Pay on pickup
-Reply 1 or 2"
-
-Customer: "1"
-Bot: "Enter your MoMo number, or reply 'same' to use your WhatsApp number"
-
-Customer: "0241234567"
-Bot: "For pickup/delivery, should the vendor call you on *this WhatsApp number*, or a different number?\n\nReply *same* or send the number to call."
-
-Customer: "same"
-Bot: "Order placed! ✅ The vendor will confirm shortly."
-ORDER:{"items":"1x Jollof Rice","delivery_type":"pickup","address":"","notes":"","total":"35","payment_method":"momo","momo_number":"0241234567","contact_phone":"same"}
-
-Customer: "2"
-Bot: "For pickup/delivery, should the vendor call you on *this WhatsApp number*, or a different number?\n\nReply *same* or send the number to call."
-
-Customer: "same"
-Bot: "Order placed! ✅ The vendor will confirm shortly."
-ORDER:{"items":"1x Jollof Rice","delivery_type":"pickup","address":"","notes":"","total":"35","payment_method":"cash","momo_number":"","contact_phone":"same"}
 
 Customer: "delivery"
 Bot: "What's your delivery address?"
 
-Customer: "KT Hall"
-Bot: "How do you want to pay?
-1. MoMo 📱 (Recommended)
+Customer: "Osborn"
+Bot: "Perfect — delivery to Osborn. How would you like to pay?
+1. MoMo 📱
 2. Pay on delivery
 Reply 1 or 2"
 
@@ -140,7 +142,7 @@ ${historyText}`;
 
     const response = await groq.chat.completions.create({
         model: 'llama-3.3-70b-versatile',
-        max_tokens: 500,
+        max_tokens: 550,
         messages: [
             { role: 'system', content: systemPrompt },
             { role: 'user', content: customerMessage }
