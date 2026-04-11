@@ -107,7 +107,9 @@ function sanitizeBotReply(text) {
 /** Normalize GHS amounts to two decimals in user-visible bot text (light touch). */
 function normalizeMoneyDisplay(text) {
     if (!text) return text;
-    return text.replace(/\bGHS\s*(\d+)(?!\.\d)/g, (_, n) => 'GHS ' + parseFloat(n).toFixed(2));
+    // (?!\.\d) is wrong: "GHS 15.00" can match as "GHS 1" + "5.00" → "GHS 1.005.00".
+    // (?![\d.]) ensures we only touch integer amounts (next char is not another digit or a decimal point).
+    return text.replace(/\bGHS\s*(\d+)(?![\d.])/g, (_, n) => 'GHS ' + parseFloat(n).toFixed(2));
 }
 
 function logBotIntent(payload) {
