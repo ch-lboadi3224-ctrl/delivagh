@@ -162,6 +162,29 @@ function botSoundedReadyToPlace(lastBotText) {
     );
 }
 
+function messageLooksLikePhoneNumber(text) {
+    const digits = String(text || '').replace(/\D/g, '');
+    return digits.length >= 9 && digits.length <= 15;
+}
+
+/**
+ * Model said it is placing / placed the order in this reply but often omits ORDER: JSON.
+ * Matches e.g. "I'll go ahead and place your order."
+ */
+function botCommittedToPlacingInThisResponse(rawAiText) {
+    if (!rawAiText) return false;
+    const t = rawAiText.toLowerCase();
+    return (
+        /\bi'?ll\s+go\s+ahead\s+and\s+place\b/.test(t) ||
+        /\bi'?ll\s+place\s+your\s+order\b/.test(t) ||
+        /\bi\s+will\s+place\s+your\s+order\b/.test(t) ||
+        /\bgo\s+ahead\s+and\s+place\s+your\s+order\b/.test(t) ||
+        /\bplacing\s+your\s+order\s+now\b/.test(t) ||
+        /\border\s+has\s+been\s+placed\b/.test(t) ||
+        /\bwe('?ve| have)\s+(successfully\s+)?placed\s+your\s+order\b/.test(t)
+    );
+}
+
 function isBusinessOpen(settings) {
     if (!settings.is_open) return false;
 
@@ -417,13 +440,22 @@ async function getBotReply(incomingMsg, fromNumber) {
 
     const cartNonEmpty = Array.isArray(currentCart) && currentCart.length > 0;
     const priorAssistantText = [...conversationHistory].reverse().find(h => h.role === 'assistant')?.content || '';
-    if (
+    const notAlreadyOrdered = !/\[ORDER_SAVED\]/i.test(priorAssistantText);
+    const noOrderInResponse = !aiResponse.includes('ORDER:');
+
+    const phoneReply =
+        messageLooksLikePhoneNumber(incomingMsg) &&
+        (phaseHint === 'contact_phone' || assistantAskedForContactPhone(priorAssistantText));
+
+    const shouldForceOrderCompletion =
         cartNonEmpty &&
-        isShortAffirmation(incomingMsg) &&
-        botSoundedReadyToPlace(priorAssistantText) &&
-        !/\[ORDER_SAVED\]/i.test(priorAssistantText) &&
-        !aiResponse.includes('ORDER:')
-    ) {
+        noOrderInResponse &&
+        notAlreadyOrdered &&
+        (phoneReply ||
+            (isShortAffirmation(incomingMsg) && botSoundedReadyToPlace(priorAssistantText)) ||
+            botCommittedToPlacingInThisResponse(aiResponse));
+
+    if (shouldForceOrderCompletion) {
         try {
             const forced = await forceOrderCompletionGroq({
                 businessName: selectedBusiness,
@@ -433,8 +465,9 @@ async function getBotReply(incomingMsg, fromNumber) {
                 customerName
             });
             if (forced && forced.includes('ORDER:')) {
-                aiResponse = forced;
-                console.log('Applied forceOrderCompletionGroq after short confirmation');
+                const f = forced.trim();
+                aiResponse = (aiResponse && aiResponse.trim().length > 0 ? aiResponse.replace(/\s*$/, '') + '\n\n' : '') + f;
+                console.log('Applied forceOrderCompletionGroq (phone/commit/affirm path)');
             }
         } catch (e) {
             console.log('forceOrderCompletionGroq error:', e.message);

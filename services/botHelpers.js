@@ -82,7 +82,10 @@ function assistantAskedForContactPhone(text) {
         /different number/.test(t) ||
         /phone number to call/.test(t) ||
         /reply \*same\*/.test(t) ||
-        /should the vendor call/.test(t)
+        /should the vendor call/.test(t) ||
+        /whatsapp number/.test(t) ||
+        /number (to|for) (call|reach)/.test(t) ||
+        /contact (phone|number)/.test(t)
     );
 }
 
