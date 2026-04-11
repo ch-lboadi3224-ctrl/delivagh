@@ -1,37 +1,9 @@
 ﻿const express = require('express');
 const router = express.Router();
 const crypto = require('crypto');
-const axios = require('axios');
 const supabase = require('../services/supabase');
 const { verifyPayment } = require('../services/paystack');
-
-const META_PHONE_NUMBER_ID = process.env.META_PHONE_NUMBER_ID;
-const META_ACCESS_TOKEN = process.env.META_ACCESS_TOKEN;
-
-// Send WhatsApp via Meta Cloud API
-async function sendWhatsApp(to, message) {
-    try {
-        const cleanTo = to.replace('whatsapp:', '').replace('+', '').trim();
-        await axios.post(
-            `https://graph.facebook.com/v18.0/${META_PHONE_NUMBER_ID}/messages`,
-            {
-                messaging_product: 'whatsapp',
-                to: cleanTo,
-                type: 'text',
-                text: { body: message }
-            },
-            {
-                headers: {
-                    Authorization: `Bearer ${META_ACCESS_TOKEN}`,
-                    'Content-Type': 'application/json'
-                }
-            }
-        );
-        console.log('Meta API payment notification sent to:', cleanTo);
-    } catch (e) {
-        console.log('Meta API error:', e.response?.data || e.message);
-    }
-}
+const { sendWhatsApp } = require('../services/whatsappSend');
 router.post('/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
     // Verify signature using raw buffer (not stringified)
     const hash = crypto

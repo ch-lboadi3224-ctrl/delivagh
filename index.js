@@ -138,6 +138,8 @@ app.use('/whatsapp', whatsappRoutes);
 const paymentRoutes = require('./routes/payment');
 app.use('/payment', paymentRoutes);
 
+const { startAutomationScheduler } = require('./services/automationJobs');
+
 app.get('/', (req, res) => {
     res.send('DelivaGH API is running!');
 });
@@ -145,4 +147,5 @@ app.get('/', (req, res) => {
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
     console.log('Server running on port ' + PORT);
+    startAutomationScheduler(120000);
 });

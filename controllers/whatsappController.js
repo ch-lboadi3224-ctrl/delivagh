@@ -1,6 +1,7 @@
-const axios = require('axios');
 const supabase = require('../services/supabase');
+const { sendWhatsApp } = require('../services/whatsappSend');
 const { processMessage } = require('../services/ai');
+const { tryProcessFeedbackMessage } = require('../services/feedbackHandler');
 const {
     normalizeTypos,
     extractDeliveryAddressText,
@@ -12,33 +13,6 @@ const {
 } = require('../services/botHelpers');
 const Groq = require('groq-sdk');
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
-
-const META_PHONE_NUMBER_ID = process.env.META_PHONE_NUMBER_ID;
-const META_ACCESS_TOKEN = process.env.META_ACCESS_TOKEN;
-
-async function sendWhatsApp(to, message) {
-    try {
-        const cleanTo = to.replace('whatsapp:', '').replace('+', '').trim();
-        await axios.post(
-            `https://graph.facebook.com/v18.0/${META_PHONE_NUMBER_ID}/messages`,
-            {
-                messaging_product: 'whatsapp',
-                to: cleanTo,
-                type: 'text',
-                text: { body: message }
-            },
-            {
-                headers: {
-                    Authorization: `Bearer ${META_ACCESS_TOKEN}`,
-                    'Content-Type': 'application/json'
-                }
-            }
-        );
-        console.log('Meta API message sent to ' + cleanTo);
-    } catch (e) {
-        console.log('Meta API error:', e.response?.data || e.message);
-    }
-}
 
 async function getBusinessSettings(businessName) {
     const { data } = await supabase
@@ -243,6 +217,9 @@ async function getBotReply(incomingMsg, fromNumber) {
     const currentCart = cartData && cartData.length > 0 ? cartData[0].items : [];
 
     if (!incomingMsg) return 'Welcome to DelivaGH! Send "Hi" to get started.';
+
+    const feedbackReply = await tryProcessFeedbackMessage(incomingMsg, fromNumber, selectedBusiness);
+    if (feedbackReply) return feedbackReply;
 
     // ── RESET ──
     if (msgLower === 'hi' || msgLower === 'hello' || msgLower === 'start') {
@@ -744,6 +721,10 @@ async function notifyCustomer(req, res) {
             ? 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' is READY for pickup! 🎉 Please come collect your order.'
             : 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' is on the way! 🛵 Your rider is heading to you now.';
     } else if (status === 'delivered') {
+        await supabase
+            .from('orders')
+            .update({ delivered_at: new Date().toISOString() })
+            .eq('id', orderId);
         message = deliveryType === 'pickup'
             ? 'DelivaGH: Thank you for picking up order #' + orderId.substring(0, 8).toUpperCase() + '! 😊 We hope you enjoy it.'
             : 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been delivered! 🎉 Enjoy your meal.';
@@ -921,4 +902,13 @@ async function handleMetaMessage(fromNumber, incomingMsg, returnReply = false) {
     }
 }
 
-module.exports = { handleIncomingMessage, handleBaileysMessage, handleMetaMessage, notifyCustomer, broadcastMessage, updateSettings, resyncBusinesses };
+module.exports = {
+    handleIncomingMessage,
+    handleBaileysMessage,
+    handleMetaMessage,
+    notifyCustomer,
+    broadcastMessage,
+    updateSettings,
+    resyncBusinesses,
+    sendWhatsApp
+};
