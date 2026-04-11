@@ -91,7 +91,12 @@ const BANNED_PHRASES = [
     { re: /invalid menu item/gi, rep: '' },
     { re: /i didn't quite get that/gi, rep: '' },
     { re: /didn't quite understand/gi, rep: '' },
-    { re: /invalid format/gi, rep: '' }
+    { re: /invalid format/gi, rep: '' },
+    { re: /got cut off/gi, rep: '' },
+    { re: /conversation (was )?cut off/gi, rep: '' },
+    { re: /to recap[,:\s]*/gi, rep: '' },
+    { re: /seems like we had a (previous )?conversation/gi, rep: '' },
+    { re: /looks like it got cut off/gi, rep: '' }
 ];
 
 function sanitizeBotReply(text) {

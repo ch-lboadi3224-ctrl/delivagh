@@ -1,6 +1,6 @@
 const supabase = require('../services/supabase');
 const { sendWhatsApp } = require('../services/whatsappSend');
-const { processMessage } = require('../services/ai');
+const { processMessage, forceOrderCompletionGroq } = require('../services/ai');
 const { tryProcessFeedbackMessage } = require('../services/feedbackHandler');
 const {
     normalizeTypos,
@@ -149,6 +149,19 @@ async function persistCheckoutPhase(fromNumber, businessName, cleanAssistantText
     }
 }
 
+function isShortAffirmation(text) {
+    const t = (text || '').trim();
+    return /^(okay|ok|k\.?|yes|yeah|yep|yup|sure|go ahead|fine|confirm|proceed|alright|all good|👍|✅)\.?$/i.test(t);
+}
+
+/** Last bot message sounded like checkout was ready to complete (but ORDER: may be missing). */
+function botSoundedReadyToPlace(lastBotText) {
+    if (!lastBotText) return false;
+    return /(i'?ll\s+place|i\s+will\s+place|finalize\s+your\s+order|plac(e|ing)\s+(the\s+)?order|order\s+summary|here'?s\s+the\s+order|submitted|successfully\s+(placed|submitted)|order\s+has\s+been\s+(placed|sent))/i.test(
+        lastBotText
+    );
+}
+
 function isBusinessOpen(settings) {
     if (!settings.is_open) return false;
 
@@ -202,7 +215,7 @@ async function getBotReply(incomingMsg, fromNumber) {
         .eq('customer_phone', fromNumber)
         .eq('business_name', selectedBusiness || '')
         .order('created_at', { ascending: true })
-        .limit(10);
+        .limit(28);
 
     const conversationHistory = history || [];
 
@@ -391,7 +404,7 @@ async function getBotReply(incomingMsg, fromNumber) {
         logBotIntent({ intent: 'open', fromNumber, business: selectedBusiness, normalized: messageForAi.slice(0, 80) });
     }
 
-    const aiResponse = await processMessage(
+    let aiResponse = await processMessage(
         messageForAi,
         selectedBusiness,
         menuItems || [],
@@ -401,6 +414,32 @@ async function getBotReply(incomingMsg, fromNumber) {
         phaseHint ? { phaseHint } : {}
     );
     console.log('AI Response:', aiResponse);
+
+    const cartNonEmpty = Array.isArray(currentCart) && currentCart.length > 0;
+    const priorAssistantText = [...conversationHistory].reverse().find(h => h.role === 'assistant')?.content || '';
+    if (
+        cartNonEmpty &&
+        isShortAffirmation(incomingMsg) &&
+        botSoundedReadyToPlace(priorAssistantText) &&
+        !/\[ORDER_SAVED\]/i.test(priorAssistantText) &&
+        !aiResponse.includes('ORDER:')
+    ) {
+        try {
+            const forced = await forceOrderCompletionGroq({
+                businessName: selectedBusiness,
+                menuItems: menuItems || [],
+                currentCart,
+                conversationHistory,
+                customerName
+            });
+            if (forced && forced.includes('ORDER:')) {
+                aiResponse = forced;
+                console.log('Applied forceOrderCompletionGroq after short confirmation');
+            }
+        } catch (e) {
+            console.log('forceOrderCompletionGroq error:', e.message);
+        }
+    }
 
     await supabase.from('conversation_history').insert([
         { customer_phone: fromNumber, business_name: selectedBusiness, role: 'user', content: incomingMsg }
@@ -427,6 +466,8 @@ async function getBotReply(incomingMsg, fromNumber) {
     cleanResponse = sanitizeBotReply(cleanResponse);
     cleanResponse = normalizeMoneyDisplay(cleanResponse);
 
+    let orderSavedOk = false;
+
     // ── ORDER ──
     if (aiResponse.includes('ORDER:')) {
         const orderJson = extractLabeledJsonPayload(aiResponse, 'ORDER');
@@ -444,7 +485,7 @@ async function getBotReply(incomingMsg, fromNumber) {
                 const orderCustomerName = await resolveCustomerNameForOrder(fromNumber, selectedBusiness, customerName);
                 const contactPhone = resolveContactPhoneForOrder(fromNumber, order.contact_phone);
 
-                const { data: savedOrder } = await supabase.from('orders').insert([{
+                const { data: savedOrder, error: orderInsertError } = await supabase.from('orders').insert([{
                     customer_phone: fromNumber,
                     customer_name: orderCustomerName,
                     contact_phone: contactPhone,
@@ -477,9 +518,17 @@ async function getBotReply(incomingMsg, fromNumber) {
                     momo_number: momoNumber || null
                 }]).select();
 
-                await supabase.from('carts').delete()
-                    .eq('customer_phone', fromNumber)
-                    .eq('business_name', selectedBusiness);
+                if (orderInsertError) {
+                    console.log('Order insert error:', orderInsertError.message);
+                } else if (savedOrder && savedOrder.length > 0) {
+                    orderSavedOk = true;
+                }
+
+                if (orderSavedOk) {
+                    await supabase.from('carts').delete()
+                        .eq('customer_phone', fromNumber)
+                        .eq('business_name', selectedBusiness);
+                }
 
                 // If auto-accept, send payment link immediately
                 if (settings.auto_accept && savedOrder && savedOrder.length > 0 && order.payment_method === 'momo') {
@@ -500,8 +549,16 @@ async function getBotReply(incomingMsg, fromNumber) {
         }
     }
 
+    if (orderSavedOk && !cleanResponse.toLowerCase().includes('order received') && !cleanResponse.toLowerCase().includes('placed')) {
+        cleanResponse =
+            cleanResponse +
+            '\n\n✅ *Order received!* The vendor will see it on their dashboard. You\'ll get updates here.';
+    }
+
+    const assistantStore = orderSavedOk ? cleanResponse + '\n[ORDER_SAVED]' : cleanResponse;
+
     await supabase.from('conversation_history').insert([
-        { customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: cleanResponse }
+        { customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: assistantStore }
     ]);
 
     await persistCheckoutPhase(fromNumber, selectedBusiness, cleanResponse, aiResponse);
@@ -536,7 +593,7 @@ async function processInBackground(incomingMsg, fromNumber) {
             .eq('customer_phone', fromNumber)
             .eq('business_name', selectedBusiness || '')
             .order('created_at', { ascending: true })
-            .limit(10);
+            .limit(28);
 
         const conversationHistory = history || [];
 

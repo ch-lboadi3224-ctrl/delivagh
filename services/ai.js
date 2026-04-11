@@ -23,8 +23,9 @@ async function processMessage(customerMessage, businessName, menuItems, conversa
         ? currentCart.reduce((sum, i) => sum + (i.price * i.qty), 0).toFixed(2)
         : '0.00';
 
-    const historyText = conversationHistory.length > 0
-        ? conversationHistory.map(h => (h.role === 'user' ? 'Customer: ' : 'Bot: ') + h.content).join('\n')
+    const historyTail = conversationHistory.slice(-24);
+    const historyText = historyTail.length > 0
+        ? historyTail.map(h => (h.role === 'user' ? 'Customer: ' : 'Bot: ') + h.content).join('\n')
         : 'No previous messages';
 
     let orderAlreadySaved = false;
@@ -87,12 +88,12 @@ CHECKOUT PHASES (conceptual — stay in order, but be flexible with wording):
 4. Delivery → ask address FIRST → payment → MoMo if needed → call-number question → ORDER
 5. Cash paths → call-number question → ORDER
 
-SPECIAL REQUESTS (before ORDER — required when cart is set and customer is going through checkout):
-- Ask clearly once before placing the order: e.g. "Any special requests for the kitchen? (no pepper on the jollof, no stew/salad, extra spicy, allergies) — or say *none*."
-- Put ALL food customizations, exclusions, and allergy notes into the ORDER JSON "notes" field (kitchen sees this on the dashboard). If they say none/skip/nah, use empty string for notes.
-- If they already stated preferences earlier in the chat, merge those into "notes" so nothing is lost.
+SPECIAL REQUESTS (kitchen notes in ORDER JSON "notes"):
+- If the customer ALREADY mentioned exclusions or preferences earlier (no shito, no pepper, no salad, allergies, extra spicy, etc.), DO NOT ask again — merge all of that into "notes" and continue checkout.
+- Only if they have said NOTHING about food preferences yet, ask ONCE briefly before the call-number step: e.g. "Any special requests for the kitchen, or *none*?"
+- NEVER re-ask for special requests after they already answered. NEVER pretend the chat "cut off" or start a "recap".
 
-NEVER use these phrases: "not a valid menu item", "invalid menu", "I didn't quite get that", "invalid format", "error occurred".
+NEVER use these phrases: "not a valid menu item", "invalid menu", "I didn't quite get that", "invalid format", "error occurred", "got cut off", "conversation cut off", "to recap", "seems like we had", "looks like it got cut off".
 
 ADDRESS RULES (CRITICAL):
 - When you have asked for delivery address, the NEXT user message is their address until they change topic.
@@ -106,6 +107,12 @@ ORDER FORMAT (only after payment + call-number steps are done in your dialogue):
 ORDER:{"items":"[cart summary]","delivery_type":"[pickup or delivery]","address":"[address or empty]","notes":"[kitchen special requests: pepper level, no stew/salad, extras, allergies — empty if none]","total":"[total]","payment_method":"[momo or cash]","momo_number":"[number or empty]","contact_phone":"[same OR digits]"}
 - Always show money as GHS X.00 (two decimals) in customer-visible text.
 - The "notes" field is shown to the vendor as "Special instructions" — keep it concise and actionable.
+
+CRITICAL — YOU MUST ACTUALLY PLACE THE ORDER ON THE SERVER:
+- When pickup/delivery, payment, and contact phone are decided, output the ORDER: line in the SAME assistant turn as your confirmation message (customer-visible text first, then ORDER: on its own at the end).
+- If you said you will "place", "finalize", or "submit" the order and the customer replies with okay/yes/sure/go ahead — output ORDER: immediately in that turn. Do NOT ask more questions. Do NOT restart checkout.
+- The dashboard ONLY creates the order when your reply contains a valid ORDER:{...} line. Without it, the customer gets nothing — so never skip ORDER.
+- "items" must be a string listing each line like: "1x Waakye - GHS 12.00" using CURRENT CART names and prices.
 
 CALL / PHONE STEP (before ORDER):
 - Ask whether the vendor should call them on this WhatsApp number or a different number; then ORDER with contact_phone.
@@ -148,7 +155,7 @@ ${historyText}`;
 
     const response = await groq.chat.completions.create({
         model: 'llama-3.3-70b-versatile',
-        max_tokens: 550,
+        max_tokens: 1024,
         messages: [
             { role: 'system', content: systemPrompt },
             { role: 'user', content: customerMessage }
@@ -158,4 +165,48 @@ ${historyText}`;
     return response.choices[0].message.content;
 }
 
-module.exports = { processMessage };
+/**
+ * Second pass when the model chatted instead of emitting ORDER after the customer confirmed.
+ */
+async function forceOrderCompletionGroq({ businessName, menuItems, currentCart, conversationHistory, customerName }) {
+    const historyTail = conversationHistory.slice(-18);
+    const historyText = historyTail.length > 0
+        ? historyTail.map(h => (h.role === 'user' ? 'Customer: ' : 'Bot: ') + h.content).join('\n')
+        : '';
+
+    const menuPrices = (menuItems || []).map(m => `${m.item_name}: ${parseFloat(m.item_price).toFixed(2)}`).join(', ');
+    const cartJson = JSON.stringify(currentCart || []);
+
+    const systemPrompt = `Business: ${businessName}. Customer name hint: ${customerName || 'unknown'}.
+
+You output ONLY one line of text: ORDER:{valid JSON}. No markdown fences, no other words before or after.
+
+The JSON object MUST have these keys:
+- "items": string, human-readable order lines separated by commas or newlines, each like "1x ItemName - GHS X.XX" using exact item names from the cart below and correct totals (qty * unit price).
+- "delivery_type": "pickup" or "delivery"
+- "address": string, delivery address or "" if pickup
+- "notes": string, ALL kitchen special requests mentioned in the conversation (no shito, no pepper, etc.) or ""
+- "total": number, total GHS (sum of lines)
+- "payment_method": "momo" or "cash"
+- "momo_number": string, digits if MoMo else ""
+- "contact_phone": Ghana phone digits from the conversation, or "same" if they want WhatsApp
+
+Cart JSON (source of truth for names, qty, unit price): ${cartJson}
+Menu unit prices for reference: ${menuPrices}
+
+Conversation:
+${historyText}`;
+
+    const response = await groq.chat.completions.create({
+        model: 'llama-3.3-70b-versatile',
+        max_tokens: 600,
+        messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: 'The customer just confirmed with a short reply. Output the ORDER line now so the server can save the order.' }
+        ]
+    });
+
+    return response.choices[0].message.content;
+}
+
+module.exports = { processMessage, forceOrderCompletionGroq };
