@@ -574,22 +574,22 @@ async function getBotReply(incomingMsg, fromNumber) {
             if (aiResponse.includes('ORDER:')) {
                 let orderJson = extractLabeledJsonPayload(aiResponse, 'ORDER');
 
-                // Fallback: try regex if brace-balanced extractor fails
                 if (!orderJson) {
                     const fallbackMatch = aiResponse.match(/ORDER:\s*(\{[\s\S]*?\})\s*(?:\n|$)/);
                     if (fallbackMatch) {
                         orderJson = fallbackMatch[1];
-                        console.log('Used fallback ORDER regex extraction');
                     }
                 }
 
                 if (orderJson) {
                     try {
-            // ... rest of existing order saving code
-        } else {
-            console.log('ORDER: tag found but JSON extraction failed. Raw aiResponse snippet:', aiResponse.slice(0, 300));
-        }
-    }
+                        const order = JSON.parse(orderJson);
+                        // ... order saving code ...
+                    } catch (e) { console.log('Order save error:', e.message); }
+                } else {
+                    console.log('ORDER: tag found but JSON extraction failed.');
+                }
+            }
 
     if (orderSavedOk && !cleanResponse.toLowerCase().includes('order received') && !cleanResponse.toLowerCase().includes('placed')) {
         cleanResponse = cleanResponse + '\n\n✅ *Order received!* The vendor will see it on their dashboard. You\'ll get updates here.';
