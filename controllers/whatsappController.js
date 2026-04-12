@@ -78,16 +78,10 @@ function stripLabeledJsonObjects(text, label) {
             if (c === '{') depth++;
             else if (c === '}') {
                 depth--;
-                if (depth === 0) {
-                    end = j + 1;
-                    break;
-                }
+                if (depth === 0) { end = j + 1; break; }
             }
         }
-        if (end === -1) {
-            idx = result.indexOf(prefix, idx + 1);
-            continue;
-        }
+        if (end === -1) { idx = result.indexOf(prefix, idx + 1); continue; }
         result = result.slice(0, idx) + result.slice(end);
         idx = result.indexOf(prefix);
     }
@@ -138,8 +132,12 @@ async function persistCheckoutPhase(fromNumber, businessName, cleanAssistantText
         let phase = null;
         if (assistantAskedForDeliveryAddress(cleanAssistantText)) phase = 'awaiting_delivery_address';
         else if (assistantAskedForContactPhone(cleanAssistantText)) phase = 'awaiting_contact_phone';
+        else if (/reply 1 or 2/i.test(cleanAssistantText) && /momo|cash|pay on/i.test(cleanAssistantText)) phase = 'awaiting_payment_method';
 
-        await supabase.from('customer_sessions').update({ checkout_phase: phase }).eq('customer_phone', fromNumber).eq('business_name', businessName);
+        await supabase.from('customer_sessions')
+            .update({ checkout_phase: phase })
+            .eq('customer_phone', fromNumber)
+            .eq('business_name', businessName);
     } catch (e) {
         console.log('persistCheckoutPhase:', e.message);
     }
@@ -152,9 +150,7 @@ function isShortAffirmation(text) {
 
 function botSoundedReadyToPlace(lastBotText) {
     if (!lastBotText) return false;
-    return /(i'?ll\s+place|i\s+will\s+place|finalize\s+your\s+order|plac(e|ing)\s+(the\s+)?order|order\s+summary|here'?s\s+the\s+order|submitted|successfully\s+(placed|submitted)|order\s+has\s+been\s+(placed|sent)|we'?ll\s+use\s+this\s+whatsapp|use\s+this\s+whatsapp\s+number)/i.test(
-        lastBotText
-    );
+    return /(i'?ll\s+place|i\s+will\s+place|finalize\s+your\s+order|plac(e|ing)\s+(the\s+)?order|order\s+summary|here'?s\s+the\s+order|submitted|successfully\s+(placed|submitted)|order\s+has\s+been\s+(placed|sent)|we'?ll\s+use\s+this\s+whatsapp|use\s+this\s+whatsapp\s+number)/i.test(lastBotText);
 }
 
 function messageLooksLikePhoneNumber(text) {
@@ -173,32 +169,29 @@ function botCommittedToPlacingInThisResponse(rawAiText) {
         /\bplacing\s+your\s+order\s+now\b/.test(t) ||
         /\border\s+has\s+been\s+placed\b/.test(t) ||
         /\bwe('?ve| have)\s+(successfully\s+)?placed\s+your\s+order\b/.test(t) ||
+        /\bwe'?ll\s+use\s+this\s+number\s+to\s+reach\b/.test(t) ||
         /\bwe'?ll\s+use\s+this\s+whatsapp\s+number\b/.test(t) ||
         /\buse\s+this\s+whatsapp\s+number\s+for\s+any\s+updates\b/.test(t) ||
+        /\buse\s+.{0,30}\s+as\s+your\s+contact\s+number\b/.test(t) ||
         /\bi'?ll\s+go\s+ahead\s+and\s+finalize\b/.test(t) ||
         /\bfinali[sz]ing\s+your\s+order\b/.test(t) ||
         /\bsubmitting\s+your\s+order\b/.test(t) ||
         /\border\s+is\s+being\s+(placed|submitted|processed)\b/.test(t) ||
-        /\byour\s+order\s+is\s+now\s+(being\s+)?placed\b/.test(t)
+        /\byour\s+order\s+is\s+now\s+(being\s+)?placed\b/.test(t) ||
+        /\bi'?ll\s+go\s+ahead\s+and\s+place\s+it\b/.test(t)
     );
 }
 
 function isBusinessOpen(settings) {
     if (!settings.is_open) return false;
-
     const now = new Date();
     const ghanaTime = new Date(now.toLocaleString('en-US', { timeZone: 'Africa/Accra' }));
     const currentMinutes = ghanaTime.getHours() * 60 + ghanaTime.getMinutes();
-
     const [openH, openM] = settings.open_time.split(':').map(Number);
     const [closeH, closeM] = settings.close_time.split(':').map(Number);
     const openMinutes = openH * 60 + openM;
     const closeMinutes = closeH * 60 + closeM;
-
-    if (closeMinutes < openMinutes) {
-        return currentMinutes >= openMinutes || currentMinutes < closeMinutes;
-    }
-
+    if (closeMinutes < openMinutes) return currentMinutes >= openMinutes || currentMinutes < closeMinutes;
     return currentMinutes >= openMinutes && currentMinutes < closeMinutes;
 }
 
@@ -260,15 +253,13 @@ async function getBotReply(incomingMsg, fromNumber) {
         await supabase.from('customer_sessions').delete().eq('customer_phone', fromNumber);
         await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
         await supabase.from('carts').delete().eq('customer_phone', fromNumber);
-
         let bizList = 'Welcome to DelivaGH! 🚀\n\nPlease select a business:\n\n';
         businesses.forEach((biz, index) => {
             bizList += (index + 1) + '. ' + biz.business_name + '\n';
             if (biz.description) bizList += '   ' + biz.description + '\n';
             bizList += '\n';
         });
-        bizList += 'Reply with the number or name of the business';
-        return bizList;
+        return bizList + 'Reply with the number or name of the business';
     }
 
     // ── BACK ──
@@ -276,7 +267,6 @@ async function getBotReply(incomingMsg, fromNumber) {
         await supabase.from('customer_sessions').delete().eq('customer_phone', fromNumber);
         await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
         await supabase.from('carts').delete().eq('customer_phone', fromNumber);
-
         let bizList = 'Please select a business:\n\n';
         businesses.forEach((biz, index) => {
             bizList += (index + 1) + '. ' + biz.business_name + '\n';
@@ -297,7 +287,6 @@ async function getBotReply(incomingMsg, fromNumber) {
                 { role: 'user', content: incomingMsg }
             ]
         });
-
         const chosenBiz = response.choices[0].message.content.trim();
         const matchedBiz = businesses.find(b => b.business_name.toLowerCase() === chosenBiz.toLowerCase());
 
@@ -345,7 +334,6 @@ async function getBotReply(incomingMsg, fromNumber) {
             const prevName = prevOrders[0].customer_name;
             return 'You selected ' + matchedBiz.business_name + '! 🎉\n\nWelcome back! Are you still *' + prevName + '*?\n\nReply *Yes* to confirm or send your name if it\'s different.';
         }
-
         return 'You selected ' + matchedBiz.business_name + '! 🎉\n\nWhat\'s your name? 😊';
     }
 
@@ -361,7 +349,6 @@ async function getBotReply(incomingMsg, fromNumber) {
             .limit(1);
 
         let resolvedName = null;
-
         if (prevOrders && prevOrders.length > 0 && prevOrders[0].customer_name) {
             const prevName = prevOrders[0].customer_name;
             if (msgLower === 'yes' || msgLower === 'yeah' || msgLower === 'yep' || msgLower === 'yh' || msgLower === 'y') {
@@ -397,14 +384,9 @@ async function getBotReply(incomingMsg, fromNumber) {
     const lastBotText = lastAssistant ? lastAssistant.content : '';
     const sessionPhase = activeSession && activeSession.checkout_phase;
 
-    const inferredContact =
-        !sessionPhase &&
-        lastBotText &&
-        assistantAskedForContactPhone(lastBotText);
-    const inferredAddress =
-        !sessionPhase &&
-        lastBotText &&
-        assistantAskedForDeliveryAddress(lastBotText);
+    const inferredContact = !sessionPhase && lastBotText && assistantAskedForContactPhone(lastBotText);
+    const inferredAddress = !sessionPhase && lastBotText && assistantAskedForDeliveryAddress(lastBotText);
+    const inferredPayment = !sessionPhase && lastBotText && /reply 1 or 2/i.test(lastBotText) && /momo|cash|pay on/i.test(lastBotText);
 
     if (sessionPhase === 'awaiting_contact_phone' || inferredContact) {
         phaseHint = 'contact_phone';
@@ -414,9 +396,15 @@ async function getBotReply(incomingMsg, fromNumber) {
         addressOverride = extractDeliveryAddressText(incomingMsg);
         messageForAi = addressOverride || normalizedInput;
         try {
-            await supabase.from('customer_sessions').update({ draft_delivery_address: addressOverride }).eq('customer_phone', fromNumber).eq('business_name', selectedBusiness);
+            await supabase.from('customer_sessions')
+                .update({ draft_delivery_address: addressOverride })
+                .eq('customer_phone', fromNumber)
+                .eq('business_name', selectedBusiness);
         } catch (e) { /* column may not exist yet */ }
         logBotIntent({ intent: 'phase_delivery_address', fromNumber, business: selectedBusiness, extracted: addressOverride, inferred: !!inferredAddress });
+    } else if (sessionPhase === 'awaiting_payment_method' || inferredPayment) {
+        phaseHint = 'payment_method';
+        logBotIntent({ intent: 'phase_payment_method', fromNumber, business: selectedBusiness });
     } else {
         logBotIntent({ intent: 'open', fromNumber, business: selectedBusiness, normalized: messageForAi.slice(0, 80) });
     }
@@ -450,18 +438,28 @@ async function getBotReply(incomingMsg, fromNumber) {
             botCommittedToPlacingInThisResponse(aiResponse));
 
     if (shouldForceOrderCompletion) {
+        console.log('Forcing order completion — reason: phoneReply=' + phoneReply + ' affirmation=' + isShortAffirmation(incomingMsg) + ' committed=' + botCommittedToPlacingInThisResponse(aiResponse));
         try {
             const forced = await forceOrderCompletionGroq({
                 businessName: selectedBusiness,
                 menuItems: menuItems || [],
                 currentCart,
-                conversationHistory,
+                conversationHistory: [
+                    ...conversationHistory,
+                    { role: 'user', content: incomingMsg },
+                    { role: 'assistant', content: aiResponse }
+                ],
                 customerName
             });
+            console.log('forceOrderCompletionGroq returned:', forced);
             if (forced && forced.includes('ORDER:')) {
-                const f = forced.trim();
-                aiResponse = (aiResponse && aiResponse.trim().length > 0 ? aiResponse.replace(/\s*$/, '') + '\n\n' : '') + f;
-                console.log('Applied forceOrderCompletionGroq (phone/commit/affirm path)');
+                const orderLineMatch = forced.match(/ORDER:\{[\s\S]*\}/);
+                if (orderLineMatch) {
+                    aiResponse = (aiResponse && aiResponse.trim().length > 0
+                        ? aiResponse.replace(/\s*$/, '') + '\n\n'
+                        : '') + orderLineMatch[0];
+                    console.log('Injected forced ORDER into aiResponse');
+                }
             }
         } catch (e) {
             console.log('forceOrderCompletionGroq error:', e.message);
@@ -549,6 +547,7 @@ async function getBotReply(incomingMsg, fromNumber) {
                     console.log('Order insert error:', orderInsertError.message);
                 } else if (savedOrder && savedOrder.length > 0) {
                     orderSavedOk = true;
+                    console.log('Order saved successfully:', savedOrder[0].id);
                 }
 
                 if (orderSavedOk) {
@@ -572,13 +571,13 @@ async function getBotReply(incomingMsg, fromNumber) {
                 }
 
             } catch (e) { console.log('Order save error:', e.message); }
+        } else {
+            console.log('ORDER: tag found but JSON extraction failed. Raw aiResponse snippet:', aiResponse.slice(0, 300));
         }
     }
 
     if (orderSavedOk && !cleanResponse.toLowerCase().includes('order received') && !cleanResponse.toLowerCase().includes('placed')) {
-        cleanResponse =
-            cleanResponse +
-            '\n\n✅ *Order received!* The vendor will see it on their dashboard. You\'ll get updates here.';
+        cleanResponse = cleanResponse + '\n\n✅ *Order received!* The vendor will see it on their dashboard. You\'ll get updates here.';
     }
 
     const assistantStore = orderSavedOk ? cleanResponse + '\n[ORDER_SAVED]' : cleanResponse;
@@ -639,20 +638,17 @@ async function processInBackground(incomingMsg, fromNumber) {
             await supabase.from('customer_sessions').delete().eq('customer_phone', fromNumber);
             await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
             await supabase.from('carts').delete().eq('customer_phone', fromNumber);
-
             let bizList = 'Welcome to DelivaGH! 🚀\n\nPlease select a business:\n\n';
             businesses.forEach((biz, index) => {
                 bizList += (index + 1) + '. ' + biz.business_name + '\n';
                 if (biz.description) bizList += '   ' + biz.description + '\n';
                 bizList += '\n';
             });
-            bizList += 'Reply with the number or name of the business';
-            replyMessage = bizList;
+            replyMessage = bizList + 'Reply with the number or name of the business';
         } else if (msgLower === 'back') {
             await supabase.from('customer_sessions').delete().eq('customer_phone', fromNumber);
             await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
             await supabase.from('carts').delete().eq('customer_phone', fromNumber);
-
             let bizList = 'Please select a business:\n\n';
             businesses.forEach((biz, index) => {
                 bizList += (index + 1) + '. ' + biz.business_name + '\n';
@@ -670,7 +666,6 @@ async function processInBackground(incomingMsg, fromNumber) {
                     { role: 'user', content: incomingMsg }
                 ]
             });
-
             const chosenBiz = response.choices[0].message.content.trim();
             const matchedBiz = businesses.find(b => b.business_name.toLowerCase() === chosenBiz.toLowerCase());
 
@@ -698,8 +693,7 @@ async function processInBackground(incomingMsg, fromNumber) {
                     await supabase.from('carts').delete().eq('customer_phone', fromNumber);
 
                     const { data: prevOrders } = await supabase
-                        .from('orders')
-                        .select('customer_name')
+                        .from('orders').select('customer_name')
                         .eq('customer_phone', fromNumber)
                         .eq('business_name', matchedBiz.business_name)
                         .not('customer_name', 'is', null)
@@ -716,8 +710,7 @@ async function processInBackground(incomingMsg, fromNumber) {
             }
         } else if (!customerName) {
             const { data: prevOrders } = await supabase
-                .from('orders')
-                .select('customer_name')
+                .from('orders').select('customer_name')
                 .eq('customer_phone', fromNumber)
                 .eq('business_name', selectedBusiness)
                 .not('customer_name', 'is', null)
@@ -765,20 +758,13 @@ async function processInBackground(incomingMsg, fromNumber) {
 
 async function notifyCustomer(req, res) {
     const { customerPhone, orderId, status, deliveryType } = req.body;
-
     let message = '';
 
     if (status === 'confirmed') {
         try {
             const { initializePayment } = require('../services/paystack');
             const customerEmail = customerPhone.replace('whatsapp:', '').replace('+', '').replace(/\D/g, '') + '@delivagh.com';
-
-            const { data: order } = await supabase
-                .from('orders')
-                .select('total_amount, id, payment_method, momo_number')
-                .eq('id', orderId)
-                .single();
-
+            const { data: order } = await supabase.from('orders').select('total_amount, id, payment_method, momo_number').eq('id', orderId).single();
             const totalAmount = order?.total_amount || 0;
 
             if (totalAmount > 0 && order?.payment_method !== 'cash') {
@@ -804,10 +790,7 @@ async function notifyCustomer(req, res) {
             ? 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' is READY for pickup! 🎉 Please come collect your order.'
             : 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' is on the way! 🛵 Your rider is heading to you now.';
     } else if (status === 'delivered') {
-        await supabase
-            .from('orders')
-            .update({ delivered_at: new Date().toISOString() })
-            .eq('id', orderId);
+        await supabase.from('orders').update({ delivered_at: new Date().toISOString() }).eq('id', orderId);
         message = deliveryType === 'pickup'
             ? 'DelivaGH: Thank you for picking up order #' + orderId.substring(0, 8).toUpperCase() + '! 😊 We hope you enjoy it.'
             : 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been delivered! 🎉 Enjoy your meal.';
@@ -821,35 +804,22 @@ async function notifyCustomer(req, res) {
 
 async function broadcastMessage(req, res) {
     const { businessName, message } = req.body;
-
-    if (!businessName || !message) {
-        return res.status(400).json({ success: false, error: 'businessName and message required' });
-    }
+    if (!businessName || !message) return res.status(400).json({ success: false, error: 'businessName and message required' });
 
     try {
-        const { data: orders } = await supabase
-            .from('orders')
-            .select('customer_phone')
-            .eq('business_name', businessName);
-
-        if (!orders || orders.length === 0) {
-            return res.json({ success: true, sent: 0 });
-        }
+        const { data: orders } = await supabase.from('orders').select('customer_phone').eq('business_name', businessName);
+        if (!orders || orders.length === 0) return res.json({ success: true, sent: 0 });
 
         const uniquePhones = [...new Set(orders.map(o => o.customer_phone))];
         const broadcastMsg = 'DelivaGH from ' + businessName + ':\n\n' + message;
-
         let sent = 0;
         for (const phone of uniquePhones) {
             try {
                 await sendWhatsApp(phone, broadcastMsg);
                 sent++;
                 await new Promise(r => setTimeout(r, 500));
-            } catch (e) {
-                console.log('Broadcast error for ' + phone + ':', e.message);
-            }
+            } catch (e) { console.log('Broadcast error for ' + phone + ':', e.message); }
         }
-
         res.json({ success: true, sent, total: uniquePhones.length });
     } catch (e) {
         console.log('Broadcast error:', e.message);
@@ -859,24 +829,13 @@ async function broadcastMessage(req, res) {
 
 async function updateSettings(req, res) {
     const { businessName, auto_accept, is_open, open_time, close_time } = req.body;
-
     try {
-        const { data: existing } = await supabase
-            .from('business_settings')
-            .select('id')
-            .eq('business_name', businessName)
-            .single();
-
+        const { data: existing } = await supabase.from('business_settings').select('id').eq('business_name', businessName).single();
         if (existing) {
-            await supabase.from('business_settings').update({
-                auto_accept, is_open, open_time, close_time, updated_at: new Date().toISOString()
-            }).eq('business_name', businessName);
+            await supabase.from('business_settings').update({ auto_accept, is_open, open_time, close_time, updated_at: new Date().toISOString() }).eq('business_name', businessName);
         } else {
-            await supabase.from('business_settings').insert([{
-                business_name: businessName, auto_accept, is_open, open_time, close_time
-            }]);
+            await supabase.from('business_settings').insert([{ business_name: businessName, auto_accept, is_open, open_time, close_time }]);
         }
-
         res.json({ success: true });
     } catch (e) {
         console.log('Settings error:', e.message);
@@ -886,73 +845,39 @@ async function updateSettings(req, res) {
 
 async function resyncBusinesses(req, res) {
     try {
-        const { data: activeBusinesses, error: activeError } = await supabase
-            .from('businesses')
-            .select('name,bot_greeting,status')
-            .eq('status', 'active');
-
-        if (activeError) {
-            return res.status(500).json({ success: false, error: activeError.message });
-        }
+        const { data: activeBusinesses, error: activeError } = await supabase.from('businesses').select('name,bot_greeting,status').eq('status', 'active');
+        if (activeError) return res.status(500).json({ success: false, error: activeError.message });
 
         const records = (activeBusinesses || [])
             .filter(b => (b.name || '').trim().length > 0)
-            .map(b => ({
-                business_name: b.name.trim(),
-                description: b.bot_greeting || ''
-            }));
+            .map(b => ({ business_name: b.name.trim(), description: b.bot_greeting || '' }));
 
-        if (records.length === 0) {
-            return res.json({ success: true, synced: 0, totalActive: 0 });
-        }
+        if (records.length === 0) return res.json({ success: true, synced: 0, totalActive: 0 });
 
         let synced = 0;
         const failures = [];
 
-        const { error: upsertError } = await supabase
-            .from('registered_businesses')
-            .upsert(records, { onConflict: 'business_name' });
-
+        const { error: upsertError } = await supabase.from('registered_businesses').upsert(records, { onConflict: 'business_name' });
         if (!upsertError) {
             synced = records.length;
             return res.json({ success: true, synced, totalActive: records.length, mode: 'bulk_upsert' });
         }
 
         for (const record of records) {
-            const { data: existing, error: findError } = await supabase
-                .from('registered_businesses')
-                .select('business_name')
-                .eq('business_name', record.business_name)
-                .limit(1);
-
-            if (findError) {
-                failures.push({ business_name: record.business_name, error: findError.message });
-                continue;
-            }
-
+            const { data: existing, error: findError } = await supabase.from('registered_businesses').select('business_name').eq('business_name', record.business_name).limit(1);
+            if (findError) { failures.push({ business_name: record.business_name, error: findError.message }); continue; }
             if (existing && existing.length > 0) {
-                const { error: updateError } = await supabase
-                    .from('registered_businesses')
-                    .update({ description: record.description })
-                    .eq('business_name', record.business_name);
+                const { error: updateError } = await supabase.from('registered_businesses').update({ description: record.description }).eq('business_name', record.business_name);
                 if (updateError) failures.push({ business_name: record.business_name, error: updateError.message });
                 else synced += 1;
             } else {
-                const { error: insertError } = await supabase
-                    .from('registered_businesses')
-                    .insert([record]);
+                const { error: insertError } = await supabase.from('registered_businesses').insert([record]);
                 if (insertError) failures.push({ business_name: record.business_name, error: insertError.message });
                 else synced += 1;
             }
         }
 
-        return res.json({
-            success: failures.length === 0,
-            synced,
-            totalActive: records.length,
-            mode: 'fallback_per_record',
-            failures
-        });
+        return res.json({ success: failures.length === 0, synced, totalActive: records.length, mode: 'fallback_per_record', failures });
     } catch (e) {
         return res.status(500).json({ success: false, error: e.message });
     }
@@ -961,7 +886,6 @@ async function resyncBusinesses(req, res) {
 async function handleBaileysMessage(req, res) {
     const incomingMsg = req.body.Body ? req.body.Body.trim() : '';
     const fromNumber = req.body.From;
-    console.log('Baileys message from ' + fromNumber + ': ' + incomingMsg);
     try {
         const reply = await getBotReply(incomingMsg, fromNumber);
         res.json({ reply });
@@ -971,7 +895,6 @@ async function handleBaileysMessage(req, res) {
     }
 }
 
-// ── META CLOUD API MESSAGE HANDLER ──
 async function handleMetaMessage(fromNumber, incomingMsg, returnReply = false) {
     console.log('Meta message from ' + fromNumber + ': ' + incomingMsg);
     try {
