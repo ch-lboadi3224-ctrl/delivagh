@@ -56,7 +56,6 @@ app.post('/admin/approve', requireAdminKey, async (req, res) => {
 
     if (e1) return res.status(500).json({ error: e1.message });
 
-    // Fetch fresh from DB to avoid null phone issue
     const { data: bizData } = await adminSupabase
         .from('businesses')
         .select('phone, bot_greeting')
@@ -94,7 +93,6 @@ app.post('/admin/suspend', requireAdminKey, async (req, res) => {
             .delete()
             .eq('business_name', businessName.trim());
     } else {
-        // Fetch fresh from DB to avoid null phone issue
         const { data: bizData } = await adminSupabase
             .from('businesses')
             .select('phone, bot_greeting')
@@ -129,6 +127,52 @@ app.post('/admin/reject', requireAdminKey, async (req, res) => {
         .eq('business_name', businessName.trim());
 
     res.json({ success: true });
+});
+
+// ── DEBUG ROUTE ──
+app.post('/debug/test-order', async (req, res) => {
+    const { fromNumber, businessName } = req.body;
+
+    const { data: sessionData } = await adminSupabase
+        .from('customer_sessions')
+        .select('*')
+        .eq('customer_phone', fromNumber)
+        .order('created_at', { ascending: false })
+        .limit(1);
+
+    const { data: history } = await adminSupabase
+        .from('conversation_history')
+        .select('*')
+        .eq('customer_phone', fromNumber)
+        .eq('business_name', businessName)
+        .order('created_at', { ascending: true })
+        .limit(28);
+
+    const { data: cartData } = await adminSupabase
+        .from('carts')
+        .select('*')
+        .eq('customer_phone', fromNumber)
+        .eq('business_name', businessName)
+        .limit(1);
+
+    const { data: recentOrders } = await adminSupabase
+        .from('orders')
+        .select('id, created_at, status, items, total_amount, customer_name')
+        .eq('customer_phone', fromNumber)
+        .eq('business_name', businessName)
+        .order('created_at', { ascending: false })
+        .limit(3);
+
+    res.json({
+        session: sessionData?.[0] || null,
+        historyCount: history?.length || 0,
+        lastFewMessages: (history || []).slice(-8).map(h => ({
+            role: h.role,
+            content: h.content.slice(0, 200)
+        })),
+        cart: cartData?.[0] || null,
+        recentOrders: recentOrders || []
+    });
 });
 
 // ── OTHER ROUTES ──
