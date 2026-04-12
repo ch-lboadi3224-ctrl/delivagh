@@ -571,6 +571,21 @@ async function getBotReply(incomingMsg, fromNumber) {
                 }
 
             } catch (e) { console.log('Order save error:', e.message); }
+            if (aiResponse.includes('ORDER:')) {
+                let orderJson = extractLabeledJsonPayload(aiResponse, 'ORDER');
+
+                // Fallback: try regex if brace-balanced extractor fails
+                if (!orderJson) {
+                    const fallbackMatch = aiResponse.match(/ORDER:\s*(\{[\s\S]*?\})\s*(?:\n|$)/);
+                    if (fallbackMatch) {
+                        orderJson = fallbackMatch[1];
+                        console.log('Used fallback ORDER regex extraction');
+                    }
+                }
+
+                if (orderJson) {
+                    try {
+            // ... rest of existing order saving code
         } else {
             console.log('ORDER: tag found but JSON extraction failed. Raw aiResponse snippet:', aiResponse.slice(0, 300));
         }

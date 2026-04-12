@@ -85,7 +85,13 @@ function assistantAskedForContactPhone(text) {
         /should the vendor call/.test(t) ||
         /whatsapp number/.test(t) ||
         /number (to|for) (call|reach)/.test(t) ||
-        /contact (phone|number)/.test(t)
+        /contact (phone|number)/.test(t) ||
+        /reach you on/.test(t) ||
+        /number should we (use|call|reach)/.test(t) ||
+        /what'?s the different/.test(t) ||
+        /share.*number/.test(t) ||
+        /like us to reach you/.test(t) ||
+        /should we (use|reach|call) you/.test(t)
     );
 }
 
@@ -112,11 +118,8 @@ function sanitizeBotReply(text) {
     return s;
 }
 
-/** Normalize GHS amounts to two decimals in user-visible bot text (light touch). */
 function normalizeMoneyDisplay(text) {
     if (!text) return text;
-    // (?!\.\d) is wrong: "GHS 15.00" can match as "GHS 1" + "5.00" → "GHS 1.005.00".
-    // (?![\d.]) ensures we only touch integer amounts (next char is not another digit or a decimal point).
     return text.replace(/\bGHS\s*(\d+)(?![\d.])/g, (_, n) => 'GHS ' + parseFloat(n).toFixed(2));
 }
 
