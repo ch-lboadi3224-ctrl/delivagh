@@ -113,6 +113,8 @@ CRITICAL — YOU MUST ACTUALLY PLACE THE ORDER ON THE SERVER:
 - If you said you will "place", "finalize", or "submit" the order and the customer replies with okay/yes/sure/go ahead — output ORDER: immediately in that turn. Do NOT ask more questions. Do NOT restart checkout.
 - The dashboard ONLY creates the order when your reply contains a valid ORDER:{...} line. Without it, the customer gets nothing — so never skip ORDER.
 - "items" must be a string listing each line like: "1x Waakye - GHS 12.00" using CURRENT CART names and prices.
+- NEVER say "We'll use this WhatsApp number for any updates" or "I'll go ahead and place your order" without outputting ORDER:{...} immediately after in the same reply. These phrases MUST always be accompanied by the ORDER tag.
+- NEVER describe placing an order without actually doing it. Saying you will place an order is NOT the same as placing it.
 
 CALL / PHONE STEP (before ORDER):
 - Ask whether the vendor should call them on this WhatsApp number or a different number; then ORDER with contact_phone.
@@ -149,6 +151,10 @@ Bot: "Perfect — delivery to Osborn. How would you like to pay?
 1. MoMo 📱
 2. Pay on delivery
 Reply 1 or 2"
+
+Customer: "same"
+Bot: "Got it! Placing your order now. ✅
+ORDER:{"items":"1x Jollof Rice - GHS 35.00","delivery_type":"delivery","address":"Osborn","notes":"","total":"35","payment_method":"momo","momo_number":"same","contact_phone":"same"}"
 
 PREVIOUS CONVERSATION:
 ${historyText}`;

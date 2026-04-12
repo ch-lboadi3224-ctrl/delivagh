@@ -23,7 +23,6 @@ async function getBusinessSettings(businessName) {
     return data || { auto_accept: false, is_open: true, open_time: '08:00', close_time: '22:00' };
 }
 
-/** Name from latest session row that has one, then prior orders, then hint (avoids null on dashboard). */
 async function resolveCustomerNameForOrder(fromNumber, businessName, sessionNameHint) {
     const { data: sessRows } = await supabase
         .from('customer_sessions')
@@ -49,7 +48,6 @@ async function resolveCustomerNameForOrder(fromNumber, businessName, sessionName
     return null;
 }
 
-/** Digits to use for vendor calls: same as WhatsApp or a number the customer provided. */
 function resolveContactPhoneForOrder(fromNumber, contactHint) {
     const waDigits = fromNumber.replace('whatsapp:', '').replace('+', '').replace(/\D/g, '');
     if (contactHint == null || contactHint === '') return waDigits;
@@ -62,7 +60,6 @@ function resolveContactPhoneForOrder(fromNumber, contactHint) {
     return digits || waDigits;
 }
 
-/** Remove "LABEL:{...}" with brace-balanced JSON (non-greedy regex breaks on nested items and leaks ]}). */
 function stripLabeledJsonObjects(text, label) {
     const prefix = label + ':';
     let result = text;
@@ -97,7 +94,6 @@ function stripLabeledJsonObjects(text, label) {
     return result;
 }
 
-/** Brace-balanced `{...}` after first "LABEL:" — same logic as strip, for JSON.parse. */
 function extractLabeledJsonPayload(text, label) {
     const prefix = label + ':';
     const idx = text.indexOf(prefix);
@@ -154,10 +150,9 @@ function isShortAffirmation(text) {
     return /^(okay|ok|k\.?|yes|yeah|yep|yup|sure|go ahead|fine|confirm|proceed|alright|all good|👍|✅)\.?$/i.test(t);
 }
 
-/** Last bot message sounded like checkout was ready to complete (but ORDER: may be missing). */
 function botSoundedReadyToPlace(lastBotText) {
     if (!lastBotText) return false;
-    return /(i'?ll\s+place|i\s+will\s+place|finalize\s+your\s+order|plac(e|ing)\s+(the\s+)?order|order\s+summary|here'?s\s+the\s+order|submitted|successfully\s+(placed|submitted)|order\s+has\s+been\s+(placed|sent))/i.test(
+    return /(i'?ll\s+place|i\s+will\s+place|finalize\s+your\s+order|plac(e|ing)\s+(the\s+)?order|order\s+summary|here'?s\s+the\s+order|submitted|successfully\s+(placed|submitted)|order\s+has\s+been\s+(placed|sent)|we'?ll\s+use\s+this\s+whatsapp|use\s+this\s+whatsapp\s+number)/i.test(
         lastBotText
     );
 }
@@ -167,10 +162,6 @@ function messageLooksLikePhoneNumber(text) {
     return digits.length >= 9 && digits.length <= 15;
 }
 
-/**
- * Model said it is placing / placed the order in this reply but often omits ORDER: JSON.
- * Matches e.g. "I'll go ahead and place your order."
- */
 function botCommittedToPlacingInThisResponse(rawAiText) {
     if (!rawAiText) return false;
     const t = rawAiText.toLowerCase();
@@ -181,7 +172,14 @@ function botCommittedToPlacingInThisResponse(rawAiText) {
         /\bgo\s+ahead\s+and\s+place\s+your\s+order\b/.test(t) ||
         /\bplacing\s+your\s+order\s+now\b/.test(t) ||
         /\border\s+has\s+been\s+placed\b/.test(t) ||
-        /\bwe('?ve| have)\s+(successfully\s+)?placed\s+your\s+order\b/.test(t)
+        /\bwe('?ve| have)\s+(successfully\s+)?placed\s+your\s+order\b/.test(t) ||
+        /\bwe'?ll\s+use\s+this\s+whatsapp\s+number\b/.test(t) ||
+        /\buse\s+this\s+whatsapp\s+number\s+for\s+any\s+updates\b/.test(t) ||
+        /\bi'?ll\s+go\s+ahead\s+and\s+finalize\b/.test(t) ||
+        /\bfinali[sz]ing\s+your\s+order\b/.test(t) ||
+        /\bsubmitting\s+your\s+order\b/.test(t) ||
+        /\border\s+is\s+being\s+(placed|submitted|processed)\b/.test(t) ||
+        /\byour\s+order\s+is\s+now\s+(being\s+)?placed\b/.test(t)
     );
 }
 
@@ -313,7 +311,6 @@ async function getBotReply(incomingMsg, fromNumber) {
             return bizList + 'Reply with the number or name of the business';
         }
 
-        // Check business hours
         const settings = await getBusinessSettings(matchedBiz.business_name);
         if (!isBusinessOpen(settings)) {
             const [closeH, closeM] = settings.close_time.split(':');
@@ -327,7 +324,6 @@ async function getBotReply(incomingMsg, fromNumber) {
             return matchedBiz.business_name + ' is currently closed 🔒\n\nOpening hours: ' + fmt(openH, openM) + ' - ' + fmt(closeH, closeM) + '\n\nPlease try again during opening hours!';
         }
 
-        // Create session — name collected next
         await supabase.from('customer_sessions').insert([{
             customer_phone: fromNumber,
             business_name: matchedBiz.business_name,
@@ -336,7 +332,6 @@ async function getBotReply(incomingMsg, fromNumber) {
         await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
         await supabase.from('carts').delete().eq('customer_phone', fromNumber);
 
-        // Check if customer has ordered from this business before
         const { data: prevOrders } = await supabase
             .from('orders')
             .select('customer_name')
@@ -378,7 +373,6 @@ async function getBotReply(incomingMsg, fromNumber) {
             resolvedName = incomingMsg.trim();
         }
 
-        // Save name to session
         await supabase.from('customer_sessions')
             .update({ customer_name: resolvedName })
             .eq('customer_phone', fromNumber)
@@ -563,7 +557,6 @@ async function getBotReply(incomingMsg, fromNumber) {
                         .eq('business_name', selectedBusiness);
                 }
 
-                // If auto-accept, send payment link immediately
                 if (settings.auto_accept && savedOrder && savedOrder.length > 0 && order.payment_method === 'momo') {
                     try {
                         const { initializePayment } = require('../services/paystack');
