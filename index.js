@@ -182,6 +182,52 @@ app.use('/whatsapp', whatsappRoutes);
 const paymentRoutes = require('./routes/payment');
 app.use('/payment', paymentRoutes);
 
+// Backward-compatible Meta webhook endpoints.
+// Some deployments still point Meta to /webhook instead of /whatsapp/webhook.
+const { handleMetaMessage } = require('./controllers/whatsappController');
+const WEBHOOK_VERIFY_TOKEN = process.env.META_WEBHOOK_VERIFY_TOKEN || 'delivagh_webhook_token';
+
+app.get('/webhook', (req, res) => {
+    const mode = req.query['hub.mode'];
+    const token = req.query['hub.verify_token'];
+    const challenge = req.query['hub.challenge'];
+
+    if (mode === 'subscribe' && token === WEBHOOK_VERIFY_TOKEN) {
+        console.log('Root webhook verified successfully!');
+        return res.status(200).send(challenge);
+    }
+    console.log('Root webhook verification failed. Token mismatch.');
+    return res.status(403).send('Forbidden');
+});
+
+app.post('/webhook', async (req, res) => {
+    res.status(200).send('OK');
+    try {
+        const body = req.body;
+        if (body?.object !== 'whatsapp_business_account') return;
+
+        const entries = body.entry || [];
+        for (const entry of entries) {
+            const changes = entry?.changes || [];
+            for (const change of changes) {
+                const messages = change?.value?.messages || [];
+                for (const message of messages) {
+                    if (message?.type !== 'text') continue;
+                    const fromNumber = 'whatsapp:+' + message.from;
+                    const incomingMsg = message.text?.body;
+                    if (!incomingMsg) continue;
+                    console.log('Root webhook meta message from ' + fromNumber + ': ' + incomingMsg);
+                    handleMetaMessage(fromNumber, incomingMsg).catch(e => {
+                        console.error('Root webhook message processing error:', e.message, e.stack);
+                    });
+                }
+            }
+        }
+    } catch (e) {
+        console.error('Root webhook processing error:', e.message, e.stack);
+    }
+});
+
 const { startAutomationScheduler } = require('./services/automationJobs');
 
 app.get('/', (req, res) => {
