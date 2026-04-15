@@ -934,20 +934,6 @@ async function handleMetaMessage(fromNumber, incomingMsg, returnReply = false) {
         console.log('handleMetaMessage getBotReply completed for ' + fromNumber + ' with reply length: ' + (reply ? reply.length : 0));
         if (returnReply) return reply;
         if (reply) {
-<<<<<<< HEAD
-            console.log('handleMetaMessage attempting sendWhatsApp to ' + fromNumber);
-            await sendWhatsApp(fromNumber, reply);
-        }
-    } catch (error) {
-        console.log('Meta handler error for ' + fromNumber + ':', error.message);
-        if (error.stack) console.log(error.stack);
-        if (returnReply) return 'Sorry, something went wrong. Please try again.';
-        try {
-            await sendWhatsApp(fromNumber, 'Sorry, something went wrong. Please try again.');
-        } catch (sendError) {
-            console.log('Meta fallback send error for ' + fromNumber + ':', sendError.message);
-            if (sendError.stack) console.log(sendError.stack);
-=======
             try {
                 await sendWhatsApp(fromNumber, reply);
                 console.log('Reply sent successfully to ' + fromNumber);
@@ -963,7 +949,6 @@ async function handleMetaMessage(fromNumber, incomingMsg, returnReply = false) {
             await sendWhatsApp(fromNumber, 'Sorry, something went wrong. Please try again.');
         } catch (fallbackError) {
             console.error('Failed to send error message to ' + fromNumber + ':', fallbackError.message);
->>>>>>> 31b0a78 (order Fix)
         }
     }
 }
