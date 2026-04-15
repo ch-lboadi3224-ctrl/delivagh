@@ -3,9 +3,25 @@ const axios = require('axios');
 const META_PHONE_NUMBER_ID = process.env.META_PHONE_NUMBER_ID;
 const META_ACCESS_TOKEN = process.env.META_ACCESS_TOKEN;
 
+function normalizePhoneNumber(to) {
+    const rawTo = String(to || '').trim();
+    const withoutPrefix = rawTo.replace(/^whatsapp:\+?/i, '');
+    const cleanTo = withoutPrefix.replace(/\D/g, '');
+    return { rawTo, cleanTo };
+}
+
 async function sendWhatsApp(to, message) {
+    const { rawTo, cleanTo } = normalizePhoneNumber(to);
+    if (!cleanTo) {
+        const error = new Error('Invalid WhatsApp recipient number');
+        error.details = { rawTo };
+        throw error;
+    }
+
     try {
-        const cleanTo = to.replace('whatsapp:', '').replace('+', '').trim();
+        if (rawTo !== cleanTo) {
+            console.log('sendWhatsApp recipient normalized from "' + rawTo + '" to "' + cleanTo + '"');
+        }
         await axios.post(
             `https://graph.facebook.com/v18.0/${META_PHONE_NUMBER_ID}/messages`,
             {
@@ -23,7 +39,12 @@ async function sendWhatsApp(to, message) {
         );
         console.log('Meta API message sent to ' + cleanTo);
     } catch (e) {
-        console.log('Meta API error:', e.response?.data || e.message);
+        if (e.response?.data) {
+            console.log('Meta API error for ' + cleanTo + ':', JSON.stringify(e.response.data));
+        } else {
+            console.log('Meta API request failure for ' + cleanTo + ':', e.message);
+        }
+        throw e;
     }
 }
 

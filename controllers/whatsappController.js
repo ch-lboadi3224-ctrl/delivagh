@@ -201,7 +201,7 @@ async function handleIncomingMessage(req, res) {
     console.log('Message from ' + fromNumber + ': ' + incomingMsg);
     res.writeHead(200, { 'Content-Type': 'text/xml' });
     res.end('<Response></Response>');
-    processInBackground(incomingMsg, fromNumber);
+    await processInBackground(incomingMsg, fromNumber);
 }
 
 async function getBotReply(incomingMsg, fromNumber) {
@@ -619,6 +619,7 @@ async function getBotReply(incomingMsg, fromNumber) {
 
 async function processInBackground(incomingMsg, fromNumber) {
     try {
+        console.log('processInBackground started for ' + fromNumber + ' with message: ' + incomingMsg);
         const msgLower = incomingMsg.toLowerCase();
         let replyMessage = '';
 
@@ -762,18 +763,27 @@ async function processInBackground(incomingMsg, fromNumber) {
 
             replyMessage = 'Nice to meet you, *' + resolvedName + '*! 👋\n\nHow can I help you today?\n- Ask to see our MENU\n- Place an order\n- Type BACK to choose a different business';
         } else {
+            console.log('Calling getBotReply for ' + fromNumber);
             replyMessage = await getBotReply(incomingMsg, fromNumber) || '';
+            console.log('getBotReply completed for ' + fromNumber + ' with reply length: ' + replyMessage.length);
         }
 
         try {
+            console.log('Attempting sendWhatsApp to ' + fromNumber);
             await sendWhatsApp(fromNumber, replyMessage);
             console.log('Reply sent to ' + fromNumber);
         } catch (e) {
-            console.log('Send reply error:', e.message);
+            if (e.response?.data) {
+                console.log('Send reply API error for ' + fromNumber + ':', JSON.stringify(e.response.data));
+            } else {
+                console.log('Send reply transport/internal error for ' + fromNumber + ':', e.message);
+            }
+            if (e.stack) console.log(e.stack);
         }
 
     } catch (error) {
-        console.log('Background error:', error.message);
+        console.log('Background error for ' + fromNumber + ':', error.message);
+        if (error.stack) console.log(error.stack);
     }
 }
 
@@ -919,13 +929,24 @@ async function handleBaileysMessage(req, res) {
 async function handleMetaMessage(fromNumber, incomingMsg, returnReply = false) {
     console.log('Meta message from ' + fromNumber + ': ' + incomingMsg);
     try {
+        console.log('handleMetaMessage calling getBotReply for ' + fromNumber);
         const reply = await getBotReply(incomingMsg, fromNumber);
+        console.log('handleMetaMessage getBotReply completed for ' + fromNumber + ' with reply length: ' + (reply ? reply.length : 0));
         if (returnReply) return reply;
-        if (reply) await sendWhatsApp(fromNumber, reply);
+        if (reply) {
+            console.log('handleMetaMessage attempting sendWhatsApp to ' + fromNumber);
+            await sendWhatsApp(fromNumber, reply);
+        }
     } catch (error) {
-        console.log('Meta handler error:', error.message);
+        console.log('Meta handler error for ' + fromNumber + ':', error.message);
+        if (error.stack) console.log(error.stack);
         if (returnReply) return 'Sorry, something went wrong. Please try again.';
-        await sendWhatsApp(fromNumber, 'Sorry, something went wrong. Please try again.');
+        try {
+            await sendWhatsApp(fromNumber, 'Sorry, something went wrong. Please try again.');
+        } catch (sendError) {
+            console.log('Meta fallback send error for ' + fromNumber + ':', sendError.message);
+            if (sendError.stack) console.log(sendError.stack);
+        }
     }
 }
 
