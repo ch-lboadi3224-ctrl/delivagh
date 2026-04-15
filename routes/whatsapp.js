@@ -45,11 +45,14 @@ router.post('/webhook', express.json(), async (req, res) => {
 
                 console.log('Meta message from ' + fromNumber + ': ' + incomingMsg);
 
-                await handleMetaMessage(fromNumber, incomingMsg);
+                // Process message in background
+                handleMetaMessage(fromNumber, incomingMsg).catch(e => {
+                    console.error('Webhook message processing error:', e.message, e.stack);
+                });
             }
         }
     } catch (e) {
-        console.log('Webhook processing error:', e.message);
+        console.error('Webhook processing error:', e.message, e.stack);
     }
 });
 
@@ -68,6 +71,7 @@ router.post('/baileys', async (req, res) => {
         const reply = await handleMetaMessage(fromNumber, incomingMsg, true);
         res.json({ reply });
     } catch (e) {
+        console.error('Baileys route error:', e.message, e.stack);
         res.json({ reply: 'Sorry, something went wrong.' });
     }
 });
