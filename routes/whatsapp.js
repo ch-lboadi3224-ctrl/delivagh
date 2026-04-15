@@ -1,6 +1,6 @@
 ﻿const express = require('express');
 const router = express.Router();
-const { handleMetaMessage, dispatchMetaIncomingMessage, notifyCustomer, broadcastMessage, updateSettings, resyncBusinesses } = require('../controllers/whatsappController');
+const { handleMetaMessage, dispatchMetaIncomingMessage, collectWhatsAppTextMessagesFromPayload, notifyCustomer, broadcastMessage, updateSettings, resyncBusinesses } = require('../controllers/whatsappController');
 
 const WEBHOOK_VERIFY_TOKEN = process.env.META_WEBHOOK_VERIFY_TOKEN || 'delivagh_webhook_token';
 
@@ -26,33 +26,17 @@ router.post('/webhook', express.json(), async (req, res) => {
     res.status(200).send('OK');
 
     try {
-        const body = req.body;
-        if (body.object !== 'whatsapp_business_account') return;
-
-        const entry = body.entry?.[0];
-        const changes = entry?.changes?.[0];
-        const value = changes?.value;
-
-        // Handle incoming messages
-        if (value?.messages) {
-            for (const message of value.messages) {
-                if (message.type !== 'text') continue;
-
-                const fromNumber = 'whatsapp:+' + message.from;
-                const incomingMsg = message.text?.body;
-
-                if (!incomingMsg) continue;
-
-                console.log('Meta message from ' + fromNumber + ': ' + incomingMsg);
-
-                dispatchMetaIncomingMessage({
-                    fromNumber,
-                    incomingMsg,
-                    messageId: message.id
-                }).catch(e => {
-                    console.error('Webhook message processing error:', e.message, e.stack);
-                });
-            }
+        const items = collectWhatsAppTextMessagesFromPayload(req.body);
+        for (const item of items) {
+            console.log('Meta message from ' + item.fromNumber + ': ' + item.incomingMsg);
+            dispatchMetaIncomingMessage({
+                fromNumber: item.fromNumber,
+                incomingMsg: item.incomingMsg,
+                messageId: item.messageId,
+                timestampSec: item.timestampSec
+            }).catch(e => {
+                console.error('Webhook message processing error:', e.message, e.stack);
+            });
         }
     } catch (e) {
         console.error('Webhook processing error:', e.message, e.stack);

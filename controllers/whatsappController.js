@@ -18,6 +18,9 @@ const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
 // and produce two conflicting replies (e.g. welcome list + name confirmation).
 const metaMessageTail = new Map();
 const seenMetaMessageIds = new Set();
+// Latest WhatsApp message timestamp (seconds) we finished processing per user — drops delayed older events
+// (e.g. backlog "hi" arriving after a fresh "menu" when the server was down).
+const lastProcessedMetaTimestamp = new Map();
 
 function shouldProcessMetaMessageId(messageId) {
     if (!messageId) return true;
@@ -37,12 +40,93 @@ function enqueueMetaMessage(fromNumber, job) {
     return next;
 }
 
-function dispatchMetaIncomingMessage({ fromNumber, incomingMsg, messageId }) {
+function parseMetaTimestampSec(timestampRaw) {
+    if (timestampRaw == null || timestampRaw === '') return null;
+    const n = Number(timestampRaw);
+    return Number.isFinite(n) ? n : null;
+}
+
+function isMetaMessageTooOldForBacklog(timestampSec) {
+    const raw = process.env.META_MAX_MESSAGE_AGE_SECONDS;
+    if (raw === undefined || raw === '' || raw === '0') return false;
+    const maxAge = parseInt(raw, 10);
+    if (!Number.isFinite(maxAge) || maxAge <= 0) return false;
+    if (timestampSec == null) return false;
+    const nowSec = Date.now() / 1000;
+    return nowSec - timestampSec > maxAge;
+}
+
+function shouldSkipOlderThanLastProcessed(fromNumber, timestampSec) {
+    if (timestampSec == null) return false;
+    const last = lastProcessedMetaTimestamp.get(fromNumber);
+    if (last == null) return false;
+    return timestampSec < last;
+}
+
+function recordProcessedMetaTimestamp(fromNumber, timestampSec) {
+    if (timestampSec == null) return;
+    const prev = lastProcessedMetaTimestamp.get(fromNumber);
+    const next = prev == null ? timestampSec : Math.max(prev, timestampSec);
+    lastProcessedMetaTimestamp.set(fromNumber, next);
+}
+
+function dispatchMetaIncomingMessage({ fromNumber, incomingMsg, messageId, timestampSec: timestampRaw }) {
+    const metaTs = parseMetaTimestampSec(timestampRaw);
+    const orderingSec = metaTs != null ? metaTs : Date.now() / 1000;
+
+    if (metaTs != null && isMetaMessageTooOldForBacklog(metaTs)) {
+        console.log('Meta skip backlog message (older than META_MAX_MESSAGE_AGE_SECONDS):', {
+            messageId,
+            metaTs,
+            preview: String(incomingMsg || '').slice(0, 40)
+        });
+        return Promise.resolve();
+    }
+
+    if (shouldSkipOlderThanLastProcessed(fromNumber, orderingSec)) {
+        console.log('Meta skip out-of-order message (WhatsApp time before last processed for this user):', {
+            messageId,
+            orderingSec,
+            last: lastProcessedMetaTimestamp.get(fromNumber),
+            preview: String(incomingMsg || '').slice(0, 40)
+        });
+        return Promise.resolve();
+    }
+
     if (!shouldProcessMetaMessageId(messageId)) {
         console.log('Meta skip duplicate message id:', messageId);
         return Promise.resolve();
     }
-    return enqueueMetaMessage(fromNumber, () => handleMetaMessage(fromNumber, incomingMsg));
+
+    return enqueueMetaMessage(fromNumber, async () => {
+        try {
+            await handleMetaMessage(fromNumber, incomingMsg);
+        } finally {
+            recordProcessedMetaTimestamp(fromNumber, orderingSec);
+        }
+    });
+}
+
+function collectWhatsAppTextMessagesFromPayload(body) {
+    const out = [];
+    if (body?.object !== 'whatsapp_business_account') return out;
+    for (const entry of body.entry || []) {
+        for (const change of entry.changes || []) {
+            for (const message of change.value?.messages || []) {
+                if (message.type !== 'text') continue;
+                const incomingMsg = message.text?.body;
+                if (!incomingMsg) continue;
+                out.push({
+                    fromNumber: 'whatsapp:+' + message.from,
+                    incomingMsg,
+                    messageId: message.id,
+                    timestampSec: message.timestamp
+                });
+            }
+        }
+    }
+    out.sort((a, b) => Number(a.timestampSec || 0) - Number(b.timestampSec || 0));
+    return out;
 }
 
 function isExplicitMenuKeyword(msgLower) {
@@ -1066,6 +1150,7 @@ module.exports = {
     handleBaileysMessage,
     handleMetaMessage,
     dispatchMetaIncomingMessage,
+    collectWhatsAppTextMessagesFromPayload,
     notifyCustomer,
     broadcastMessage,
     updateSettings,

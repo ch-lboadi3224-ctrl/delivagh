@@ -184,7 +184,7 @@ app.use('/payment', paymentRoutes);
 
 // Backward-compatible Meta webhook endpoints.
 // Some deployments still point Meta to /webhook instead of /whatsapp/webhook.
-const { dispatchMetaIncomingMessage } = require('./controllers/whatsappController');
+const { dispatchMetaIncomingMessage, collectWhatsAppTextMessagesFromPayload } = require('./controllers/whatsappController');
 const WEBHOOK_VERIFY_TOKEN = process.env.META_WEBHOOK_VERIFY_TOKEN || 'delivagh_webhook_token';
 
 app.get('/webhook', (req, res) => {
@@ -203,29 +203,17 @@ app.get('/webhook', (req, res) => {
 app.post('/webhook', async (req, res) => {
     res.status(200).send('OK');
     try {
-        const body = req.body;
-        if (body?.object !== 'whatsapp_business_account') return;
-
-        const entries = body.entry || [];
-        for (const entry of entries) {
-            const changes = entry?.changes || [];
-            for (const change of changes) {
-                const messages = change?.value?.messages || [];
-                for (const message of messages) {
-                    if (message?.type !== 'text') continue;
-                    const fromNumber = 'whatsapp:+' + message.from;
-                    const incomingMsg = message.text?.body;
-                    if (!incomingMsg) continue;
-                    console.log('Root webhook meta message from ' + fromNumber + ': ' + incomingMsg);
-                    dispatchMetaIncomingMessage({
-                        fromNumber,
-                        incomingMsg,
-                        messageId: message.id
-                    }).catch(e => {
-                        console.error('Root webhook message processing error:', e.message, e.stack);
-                    });
-                }
-            }
+        const items = collectWhatsAppTextMessagesFromPayload(req.body);
+        for (const item of items) {
+            console.log('Root webhook meta message from ' + item.fromNumber + ': ' + item.incomingMsg);
+            dispatchMetaIncomingMessage({
+                fromNumber: item.fromNumber,
+                incomingMsg: item.incomingMsg,
+                messageId: item.messageId,
+                timestampSec: item.timestampSec
+            }).catch(e => {
+                console.error('Root webhook message processing error:', e.message, e.stack);
+            });
         }
     } catch (e) {
         console.error('Root webhook processing error:', e.message, e.stack);
