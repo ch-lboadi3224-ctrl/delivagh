@@ -510,7 +510,7 @@ async function getBotReply(incomingMsg, fromNumber) {
                 const orderCustomerName = await resolveCustomerNameForOrder(fromNumber, selectedBusiness, customerName);
                 const contactPhone = resolveContactPhoneForOrder(fromNumber, order.contact_phone);
 
-                const { data: savedOrder, error: orderInsertError } = await supabase.from('orders').insert([{
+                const orderPayload = {
                     customer_phone: fromNumber,
                     customer_name: orderCustomerName,
                     contact_phone: contactPhone,
@@ -541,7 +541,24 @@ async function getBotReply(incomingMsg, fromNumber) {
                     })(),
                     payment_method: order.payment_method || 'cash',
                     momo_number: momoNumber || null
-                }]).select();
+                };
+
+                let savedOrder = null;
+                let orderInsertError = null;
+
+                ({ data: savedOrder, error: orderInsertError } = await supabase
+                    .from('orders')
+                    .insert([orderPayload])
+                    .select());
+
+                if (orderInsertError && /contact_phone/i.test(orderInsertError.message || '')) {
+                    console.log('orders.contact_phone not found; retrying order insert without contact_phone');
+                    const { contact_phone, ...legacyPayload } = orderPayload;
+                    ({ data: savedOrder, error: orderInsertError } = await supabase
+                        .from('orders')
+                        .insert([legacyPayload])
+                        .select());
+                }
 
                 if (orderInsertError) {
                     console.log('Order insert error:', orderInsertError.message);
@@ -591,7 +608,9 @@ async function getBotReply(incomingMsg, fromNumber) {
                 }
             }
 
-            if (orderSavedOk && !cleanResponse.toLowerCase().includes('order received') && !cleanResponse.toLowerCase().includes('placed')) {
+            if (!orderSavedOk) {
+                cleanResponse = 'Sorry, I could not place your order right now due to a temporary issue. Please reply *Place order* and I will retry.';
+            } else if (!cleanResponse.toLowerCase().includes('order received') && !cleanResponse.toLowerCase().includes('placed')) {
                 cleanResponse = cleanResponse + '\n\n✅ *Order received!* The vendor will see it on their dashboard. You\'ll get updates here.';
             }
 
