@@ -14,6 +14,65 @@ const {
 const Groq = require('groq-sdk');
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
 
+// Serialize Meta messages per WhatsApp user so "hi" + "yes" (or parallel webhooks) cannot race
+// and produce two conflicting replies (e.g. welcome list + name confirmation).
+const metaMessageTail = new Map();
+const seenMetaMessageIds = new Set();
+
+function shouldProcessMetaMessageId(messageId) {
+    if (!messageId) return true;
+    if (seenMetaMessageIds.has(messageId)) return false;
+    seenMetaMessageIds.add(messageId);
+    setTimeout(() => seenMetaMessageIds.delete(messageId), 5 * 60 * 1000);
+    return true;
+}
+
+function enqueueMetaMessage(fromNumber, job) {
+    const key = String(fromNumber || 'unknown');
+    const prev = metaMessageTail.get(key) || Promise.resolve();
+    const next = prev
+        .then(() => job())
+        .catch((e) => console.error('enqueueMetaMessage:', e.message, e.stack));
+    metaMessageTail.set(key, next);
+    return next;
+}
+
+function dispatchMetaIncomingMessage({ fromNumber, incomingMsg, messageId }) {
+    if (!shouldProcessMetaMessageId(messageId)) {
+        console.log('Meta skip duplicate message id:', messageId);
+        return Promise.resolve();
+    }
+    return enqueueMetaMessage(fromNumber, () => handleMetaMessage(fromNumber, incomingMsg));
+}
+
+function isExplicitMenuKeyword(msgLower) {
+    const t = (msgLower || '').trim().toLowerCase();
+    if (!t) return false;
+    if (t === 'menu' || t === 'food menu' || t === 'show menu' || t === 'see menu') return true;
+    if (/^(what'?s? (on )?the menu|list menu|items|catalogue|catalog)$/i.test(t)) return true;
+    if (/^(show|see|view)\s+(the\s+)?(food\s+)?menu$/i.test(t)) return true;
+    return false;
+}
+
+async function buildMenuReplyForBusiness(businessName) {
+    const { data: menuItems } = await supabase
+        .from('menus')
+        .select('*')
+        .eq('business_name', businessName)
+        .eq('available', true);
+    if (!menuItems || menuItems.length === 0) {
+        return 'No menu items are available for *' + businessName + '* yet. Please try again later or type *BACK* to choose another business.';
+    }
+    let out = '📋 *' + businessName + ' — Menu*\n\n';
+    menuItems.forEach((item, i) => {
+        out += (i + 1) + '. ' + item.item_name + ' — GHS ' + parseFloat(item.item_price).toFixed(2);
+        if (item.item_description) out += '\n   ' + item.item_description;
+        out += '\n';
+    });
+    out += '\nTell me what you\'d like to order!';
+    return out;
+}
+
 async function getBusinessSettings(businessName) {
     const { data } = await supabase
         .from('business_settings')
@@ -278,6 +337,15 @@ async function getBotReply(incomingMsg, fromNumber) {
 
     // ── BUSINESS SELECTION ──
     if (!selectedBusiness) {
+        if (isExplicitMenuKeyword(msgLower)) {
+            let bizList = '*To see a food menu, choose a business first:*\n\n';
+            businesses.forEach((biz, index) => {
+                bizList += (index + 1) + '. ' + biz.business_name + '\n';
+                if (biz.description) bizList += '   ' + biz.description + '\n';
+                bizList += '\n';
+            });
+            return bizList + 'Reply with the number or name of the business';
+        }
         const bizNames = businesses.map((b, i) => (i + 1) + '. ' + b.business_name).join('\n');
         const response = await groq.chat.completions.create({
             model: 'llama-3.3-70b-versatile',
@@ -339,6 +407,9 @@ async function getBotReply(incomingMsg, fromNumber) {
 
     // ── NAME COLLECTION ──
     if (!customerName) {
+        if (isExplicitMenuKeyword(msgLower)) {
+            return await buildMenuReplyForBusiness(selectedBusiness);
+        }
         const { data: prevOrders } = await supabase
             .from('orders')
             .select('customer_name')
@@ -366,6 +437,10 @@ async function getBotReply(incomingMsg, fromNumber) {
             .eq('business_name', selectedBusiness);
 
         return 'Nice to meet you, *' + resolvedName + '*! 👋\n\nHow can I help you today?\n- Ask to see our MENU\n- Place an order\n- Type BACK to choose a different business';
+    }
+
+    if (isExplicitMenuKeyword(msgLower)) {
+        return await buildMenuReplyForBusiness(selectedBusiness);
     }
 
     // ── AI HANDLES THE REST ──
@@ -639,7 +714,7 @@ async function getBotReply(incomingMsg, fromNumber) {
 async function processInBackground(incomingMsg, fromNumber) {
     try {
         console.log('processInBackground started for ' + fromNumber + ' with message: ' + incomingMsg);
-        const msgLower = incomingMsg.toLowerCase();
+        const msgLower = incomingMsg.toLowerCase().trim();
         let replyMessage = '';
 
         const { data: businesses } = await supabase
@@ -703,20 +778,8 @@ async function processInBackground(incomingMsg, fromNumber) {
             });
             replyMessage = bizList + 'Reply with the number or name of the business';
         } else if (!selectedBusiness) {
-            const bizNames = businesses.map((b, i) => (i + 1) + '. ' + b.business_name).join('\n');
-            const response = await groq.chat.completions.create({
-                model: 'llama-3.3-70b-versatile',
-                max_tokens: 50,
-                messages: [
-                    { role: 'system', content: 'You help identify which business a customer wants from this list:\n' + bizNames + '\n\nRespond with ONLY the exact business name. If unclear respond with "UNKNOWN".' },
-                    { role: 'user', content: incomingMsg }
-                ]
-            });
-            const chosenBiz = response.choices[0].message.content.trim();
-            const matchedBiz = businesses.find(b => b.business_name.toLowerCase() === chosenBiz.toLowerCase());
-
-            if (!matchedBiz || chosenBiz === 'UNKNOWN') {
-                let bizList = 'Please select a business:\n\n';
+            if (isExplicitMenuKeyword(msgLower)) {
+                let bizList = '*To see a food menu, choose a business first:*\n\n';
                 businesses.forEach((biz, index) => {
                     bizList += (index + 1) + '. ' + biz.business_name + '\n';
                     if (biz.description) bizList += '   ' + biz.description + '\n';
@@ -724,63 +787,89 @@ async function processInBackground(incomingMsg, fromNumber) {
                 });
                 replyMessage = bizList + 'Reply with the number or name of the business';
             } else {
-                const settings = await getBusinessSettings(matchedBiz.business_name);
-                if (!isBusinessOpen(settings)) {
-                    const [closeH, closeM] = settings.close_time.split(':');
-                    const [openH, openM] = settings.open_time.split(':');
-                    replyMessage = matchedBiz.business_name + ' is currently closed 🔒\n\nOpening hours: ' + openH + ':' + openM + ' - ' + closeH + ':' + closeM + '\n\nPlease try again during opening hours!';
+                const bizNames = businesses.map((b, i) => (i + 1) + '. ' + b.business_name).join('\n');
+                const response = await groq.chat.completions.create({
+                    model: 'llama-3.3-70b-versatile',
+                    max_tokens: 50,
+                    messages: [
+                        { role: 'system', content: 'You help identify which business a customer wants from this list:\n' + bizNames + '\n\nRespond with ONLY the exact business name. If unclear respond with "UNKNOWN".' },
+                        { role: 'user', content: incomingMsg }
+                    ]
+                });
+                const chosenBiz = response.choices[0].message.content.trim();
+                const matchedBiz = businesses.find(b => b.business_name.toLowerCase() === chosenBiz.toLowerCase());
+
+                if (!matchedBiz || chosenBiz === 'UNKNOWN') {
+                    let bizList = 'Please select a business:\n\n';
+                    businesses.forEach((biz, index) => {
+                        bizList += (index + 1) + '. ' + biz.business_name + '\n';
+                        if (biz.description) bizList += '   ' + biz.description + '\n';
+                        bizList += '\n';
+                    });
+                    replyMessage = bizList + 'Reply with the number or name of the business';
                 } else {
-                    await supabase.from('customer_sessions').insert([{
-                        customer_phone: fromNumber,
-                        business_name: matchedBiz.business_name,
-                        customer_name: null
-                    }]);
-                    await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
-                    await supabase.from('carts').delete().eq('customer_phone', fromNumber);
-
-                    const { data: prevOrders } = await supabase
-                        .from('orders').select('customer_name')
-                        .eq('customer_phone', fromNumber)
-                        .eq('business_name', matchedBiz.business_name)
-                        .not('customer_name', 'is', null)
-                        .order('created_at', { ascending: false })
-                        .limit(1);
-
-                    if (prevOrders && prevOrders.length > 0 && prevOrders[0].customer_name) {
-                        const prevName = prevOrders[0].customer_name;
-                        replyMessage = 'You selected ' + matchedBiz.business_name + '! 🎉\n\nWelcome back! Are you still *' + prevName + '*?\n\nReply *Yes* to confirm or send your name if it\'s different.';
+                    const settings = await getBusinessSettings(matchedBiz.business_name);
+                    if (!isBusinessOpen(settings)) {
+                        const [closeH, closeM] = settings.close_time.split(':');
+                        const [openH, openM] = settings.open_time.split(':');
+                        replyMessage = matchedBiz.business_name + ' is currently closed 🔒\n\nOpening hours: ' + openH + ':' + openM + ' - ' + closeH + ':' + closeM + '\n\nPlease try again during opening hours!';
                     } else {
-                        replyMessage = 'You selected ' + matchedBiz.business_name + '! 🎉\n\nWhat\'s your name? 😊';
+                        await supabase.from('customer_sessions').insert([{
+                            customer_phone: fromNumber,
+                            business_name: matchedBiz.business_name,
+                            customer_name: null
+                        }]);
+                        await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
+                        await supabase.from('carts').delete().eq('customer_phone', fromNumber);
+
+                        const { data: prevOrders } = await supabase
+                            .from('orders').select('customer_name')
+                            .eq('customer_phone', fromNumber)
+                            .eq('business_name', matchedBiz.business_name)
+                            .not('customer_name', 'is', null)
+                            .order('created_at', { ascending: false })
+                            .limit(1);
+
+                        if (prevOrders && prevOrders.length > 0 && prevOrders[0].customer_name) {
+                            const prevName = prevOrders[0].customer_name;
+                            replyMessage = 'You selected ' + matchedBiz.business_name + '! 🎉\n\nWelcome back! Are you still *' + prevName + '*?\n\nReply *Yes* to confirm or send your name if it\'s different.';
+                        } else {
+                            replyMessage = 'You selected ' + matchedBiz.business_name + '! 🎉\n\nWhat\'s your name? 😊';
+                        }
                     }
                 }
             }
         } else if (!customerName) {
-            const { data: prevOrders } = await supabase
-                .from('orders').select('customer_name')
-                .eq('customer_phone', fromNumber)
-                .eq('business_name', selectedBusiness)
-                .not('customer_name', 'is', null)
-                .order('created_at', { ascending: false })
-                .limit(1);
+            if (isExplicitMenuKeyword(msgLower)) {
+                replyMessage = await buildMenuReplyForBusiness(selectedBusiness);
+            } else {
+                const { data: prevOrders } = await supabase
+                    .from('orders').select('customer_name')
+                    .eq('customer_phone', fromNumber)
+                    .eq('business_name', selectedBusiness)
+                    .not('customer_name', 'is', null)
+                    .order('created_at', { ascending: false })
+                    .limit(1);
 
-            let resolvedName = null;
-            if (prevOrders && prevOrders.length > 0 && prevOrders[0].customer_name) {
-                const prevName = prevOrders[0].customer_name;
-                if (msgLower === 'yes' || msgLower === 'yeah' || msgLower === 'yep' || msgLower === 'yh' || msgLower === 'y') {
-                    resolvedName = prevName;
+                let resolvedName = null;
+                if (prevOrders && prevOrders.length > 0 && prevOrders[0].customer_name) {
+                    const prevName = prevOrders[0].customer_name;
+                    if (msgLower === 'yes' || msgLower === 'yeah' || msgLower === 'yep' || msgLower === 'yh' || msgLower === 'y') {
+                        resolvedName = prevName;
+                    } else {
+                        resolvedName = incomingMsg.trim();
+                    }
                 } else {
                     resolvedName = incomingMsg.trim();
                 }
-            } else {
-                resolvedName = incomingMsg.trim();
+
+                await supabase.from('customer_sessions')
+                    .update({ customer_name: resolvedName })
+                    .eq('customer_phone', fromNumber)
+                    .eq('business_name', selectedBusiness);
+
+                replyMessage = 'Nice to meet you, *' + resolvedName + '*! 👋\n\nHow can I help you today?\n- Ask to see our MENU\n- Place an order\n- Type BACK to choose a different business';
             }
-
-            await supabase.from('customer_sessions')
-                .update({ customer_name: resolvedName })
-                .eq('customer_phone', fromNumber)
-                .eq('business_name', selectedBusiness);
-
-            replyMessage = 'Nice to meet you, *' + resolvedName + '*! 👋\n\nHow can I help you today?\n- Ask to see our MENU\n- Place an order\n- Type BACK to choose a different business';
         } else {
             console.log('Calling getBotReply for ' + fromNumber);
             replyMessage = await getBotReply(incomingMsg, fromNumber) || '';
@@ -976,6 +1065,7 @@ module.exports = {
     handleIncomingMessage,
     handleBaileysMessage,
     handleMetaMessage,
+    dispatchMetaIncomingMessage,
     notifyCustomer,
     broadcastMessage,
     updateSettings,

@@ -184,7 +184,7 @@ app.use('/payment', paymentRoutes);
 
 // Backward-compatible Meta webhook endpoints.
 // Some deployments still point Meta to /webhook instead of /whatsapp/webhook.
-const { handleMetaMessage } = require('./controllers/whatsappController');
+const { dispatchMetaIncomingMessage } = require('./controllers/whatsappController');
 const WEBHOOK_VERIFY_TOKEN = process.env.META_WEBHOOK_VERIFY_TOKEN || 'delivagh_webhook_token';
 
 app.get('/webhook', (req, res) => {
@@ -217,7 +217,11 @@ app.post('/webhook', async (req, res) => {
                     const incomingMsg = message.text?.body;
                     if (!incomingMsg) continue;
                     console.log('Root webhook meta message from ' + fromNumber + ': ' + incomingMsg);
-                    handleMetaMessage(fromNumber, incomingMsg).catch(e => {
+                    dispatchMetaIncomingMessage({
+                        fromNumber,
+                        incomingMsg,
+                        messageId: message.id
+                    }).catch(e => {
                         console.error('Root webhook message processing error:', e.message, e.stack);
                     });
                 }
