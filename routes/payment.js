@@ -64,7 +64,7 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
 
 // Paystack redirects customer here after paying on their page
 router.get('/verify', async (req, res) => {
-    const { reference } = req.query;
+    const reference = req.query.reference || req.query.trxref;
 
     if (!reference) {
         return res.send(`

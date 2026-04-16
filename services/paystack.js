@@ -2,6 +2,8 @@ const axios = require('axios');
 
 const PAYSTACK_SECRET = process.env.PAYSTACK_SECRET_KEY;
 const BASE_URL = 'https://api.paystack.co';
+const defaultCallbackUrl = 'https://web-production-a167.up.railway.app/payment/verify';
+const CALLBACK_URL = process.env.PAYSTACK_CALLBACK_URL || defaultCallbackUrl;
 
 async function initializePayment(email, amount, orderId, customerPhone) {
     try {
@@ -21,7 +23,7 @@ async function initializePayment(email, amount, orderId, customerPhone) {
                         { display_name: 'Customer Phone', variable_name: 'customer_phone', value: String(customerPhone) }
                     ]
                 },
-                callback_url: 'https://web-production-a3a4.up.railway.app/payment/verify'
+                callback_url: CALLBACK_URL
             },
             {
                 headers: {
@@ -42,9 +44,8 @@ async function verifyPayment(reference) {
         const response = await axios.get(
             BASE_URL + '/transaction/verify/' + reference,
             {
-                headers: {
-                    Authorization: 'Bearer ' + PAYSTACK_SECRET
-                }
+                headers: { Authorization: 'Bearer ' + PAYSTACK_SECRET },
+                timeout: 10000
             }
         );
         return response.data.data;
