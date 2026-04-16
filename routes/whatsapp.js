@@ -43,6 +43,11 @@ router.post('/webhook', express.json(), async (req, res) => {
     }
 });
 
+// Simple health check for deployments (useful after moving Railway accounts).
+router.get('/health', async (_req, res) => {
+    res.json({ ok: true });
+});
+
 // ── OTHER ROUTES (unchanged) ──
 router.post('/notify', notifyCustomer);
 router.post('/broadcast', broadcastMessage);

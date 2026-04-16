@@ -1021,8 +1021,19 @@ async function notifyCustomer(req, res) {
         message = 'DelivaGH: Sorry, your order #' + orderId.substring(0, 8).toUpperCase() + ' could not be accepted at this time. 😔 Please try again or contact the business directly.';
     }
 
-    await sendWhatsApp(customerPhone, message);
-    res.json({ success: true });
+    try {
+        await sendWhatsApp(customerPhone, message);
+        res.json({ success: true });
+    } catch (e) {
+        console.log('notifyCustomer sendWhatsApp error:', {
+            status,
+            orderId,
+            deliveryType,
+            customerPhone,
+            error: e?.message || e
+        });
+        res.status(500).json({ success: false, error: e?.message || 'sendWhatsApp failed' });
+    }
 }
 
 async function broadcastMessage(req, res) {
