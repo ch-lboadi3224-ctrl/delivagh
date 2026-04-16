@@ -982,6 +982,7 @@ async function processInBackground(incomingMsg, fromNumber) {
 async function notifyCustomer(req, res) {
     const { customerPhone, orderId, status, deliveryType } = req.body;
     let message = '';
+    console.log('notifyCustomer called:', { customerPhone, orderId, status, deliveryType });
 
     if (status === 'confirmed') {
         try {

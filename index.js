@@ -11,12 +11,10 @@ app.use('/payment/webhook', express.raw({ type: 'application/json' }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cors({
-    origin: [
-        'https://delivagh-dashboard-pi.vercel.app',
-        'http://localhost:5173',
-        'http://localhost:5174'
-    ],
-    methods: ['GET', 'POST', 'PUT', 'DELETE'],
+    // Allow the dashboard to call our API even after moving Vercel accounts/domains.
+    // This avoids broken notify buttons due to browser CORS blocking.
+    origin: true,
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'x-admin-key']
 }));
 
