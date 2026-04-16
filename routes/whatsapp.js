@@ -1,4 +1,4 @@
-﻿const express = require('express');
+const express = require('express');
 const router = express.Router();
 const { handleMetaMessage, dispatchMetaIncomingMessage, collectWhatsAppTextMessagesFromPayload, notifyCustomer, broadcastMessage, updateSettings, resyncBusinesses } = require('../controllers/whatsappController');
 
@@ -45,7 +45,13 @@ router.post('/webhook', express.json(), async (req, res) => {
 
 // Simple health check for deployments (useful after moving Railway accounts).
 router.get('/health', async (_req, res) => {
-    res.json({ ok: true });
+    res.json({
+        ok: true,
+        meta: {
+            META_PHONE_NUMBER_ID_configured: !!process.env.META_PHONE_NUMBER_ID,
+            META_ACCESS_TOKEN_configured: !!process.env.META_ACCESS_TOKEN
+        }
+    });
 });
 
 // ── OTHER ROUTES (unchanged) ──

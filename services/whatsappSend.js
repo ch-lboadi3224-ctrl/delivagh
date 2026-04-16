@@ -44,12 +44,13 @@ async function sendWhatsApp(to, message) {
         console.log('Meta API message sent to ' + cleanTo + ' - Response ID:', response.data?.messages?.[0]?.id);
         return response.data;
     } catch (e) {
-        if (e.response?.data) {
-            console.log('Meta API error for ' + cleanTo + ':', JSON.stringify(e.response.data));
-        } else {
-            console.log('Meta API request failure for ' + cleanTo + ':', e.message);
+        const metaData = e?.response?.data;
+        if (metaData) {
+            const metaMsg = metaData?.error?.message || metaData?.error?.error_user_msg || metaData?.message;
+            console.log('Meta API error for ' + cleanTo + ':', JSON.stringify(metaData));
+            throw new Error(metaMsg ? ('Meta API: ' + metaMsg) : ('Meta API failed with status ' + (e?.response?.status || '?')));
         }
-        throw e;
+        throw new Error(e?.message || 'sendWhatsApp failed');
     }
 }
 
