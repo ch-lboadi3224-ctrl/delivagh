@@ -4,8 +4,18 @@ const groq = new Groq({
     apiKey: process.env.GROQ_API_KEY
 });
 
+const MAX_BUSINESS_CONTEXT_CHARS = 6000;
+
+function clampBusinessContext(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    if (s.length <= MAX_BUSINESS_CONTEXT_CHARS) return s;
+    return s.slice(0, MAX_BUSINESS_CONTEXT_CHARS) + '\n[Vendor context truncated for length]';
+}
+
 async function processMessage(customerMessage, businessName, menuItems, conversationHistory, currentCart, customerName, options = {}) {
     const phaseHint = options.phaseHint || null;
+    const businessContext = clampBusinessContext(options.businessContext);
 
     const menuText = menuItems.map((item, i) =>
         (i + 1) + '. ' + item.item_name + ' - GHS ' + parseFloat(item.item_price).toFixed(2) + ' (' + (item.item_description || '') + ')'
@@ -50,8 +60,119 @@ SERVER PHASE — PAYMENT METHOD (MANDATORY, HIGHEST PRIORITY):
 - For Cash: ask for special requests then contact phone then OUTPUT ORDER immediately.
 ` : '';
 
-    const systemPrompt = `You are a friendly WhatsApp food ordering assistant for ${businessName}.
+    const hasVendorIdentity = businessContext.length > 0;
 
+    const identityBlock = hasVendorIdentity
+        ? `
+─── BUSINESS IDENTITY (authoritative — wins over every other instruction in this prompt) ───
+${businessContext}
+─── END BUSINESS IDENTITY ───
+`
+        : `
+Default: Ghana-based business. Tone: warm, clear, helpful. Align with the product list (MENU) below.
+`;
+
+    const roleAndOverride = hasVendorIdentity
+        ? `You are the WhatsApp assistant for "${businessName}".
+
+MANDATORY OVERRIDE (read before anything else):
+- BUSINESS IDENTITY above defines what you sell (e.g. fashion/retail vs food). That identity ALWAYS wins.
+- If the business is NOT a restaurant (e.g. clothing, accessories, retail), do NOT call it a food shop, do NOT offer "meals", "dishes", or "kitchen" language, and do not pretend the catalog is a food menu unless the identity explicitly says you sell food.
+- Use neutral words in your replies: "catalog", "items", or "products" — not "food menu" — when identity is non-food.
+- The numbered list below is labeled MENU for technical reasons; treat it as this shop's product catalog and describe it the way BUSINESS IDENTITY says (e.g. hoodies and sneakers, not plates of food).
+`
+        : `You are the WhatsApp ordering assistant for "${businessName}".
+You help customers browse the MENU, update their cart, and complete checkout (pickup or delivery; MoMo or cash where applicable).
+`;
+
+    const notesLabel = hasVendorIdentity
+        ? 'order notes (e.g. size, color, fit — or "none")'
+        : 'special requests for the kitchen, or *none*';
+
+    const checkoutCashStep = hasVendorIdentity
+        ? '5. Cash → order notes once (size, color, etc.) or *none* → contact phone → ORDER immediately'
+        : '5. Cash → special requests for the kitchen (once) → contact phone → ORDER immediately';
+
+    const orderItemsStringRule = hasVendorIdentity
+        ? '"items" = a plain-text summary of the cart using real product names and prices from the MENU above (e.g. "1x Blue Hoodie - GHS 85.00") — never invent food items if BUSINESS IDENTITY is retail/fashion.'
+        : '"items" = string like "1x Waakye - GHS 12.00" from current cart.';
+
+    const examplesBlock = hasVendorIdentity
+        ? `EXAMPLES (non-food — only if BUSINESS IDENTITY is retail/fashion; otherwise adapt names to identity):
+
+Customer: "Do you have the hoodie in medium?"
+Bot: "Yes! I can add *Black Hoodie — M* to your cart from our catalog. Want to add it?"
+[Use real lines from MENU above for names/prices.]
+
+Customer: "Add one hoodie"
+Bot: "Got it! 🛒
+1x Black Hoodie (M) - GHS 120.00
+Total: GHS 120.00
+Add more or checkout?"
+CART_UPDATE:{"items":[{"name":"Black Hoodie (M)","price":120,"qty":1}]}
+
+Customer: "checkout"
+Bot: "Order summary:
+1x Black Hoodie (M) - GHS 120.00
+Total: GHS 120.00
+Pickup or Delivery?"
+
+Customer: "delivery"
+Bot: "What's your delivery address?"
+
+Customer: "UMaT gate"
+Bot: "Got it — delivery to UMaT gate. How would you like to pay?
+1. MoMo 📱
+2. Pay on delivery
+Reply 1 or 2"
+
+Customer: "2"
+Bot: "Cash on delivery it is! Any ${notesLabel}?"
+
+Customer: "none"
+Bot: "Should we reach you on this WhatsApp number, or a different one?"
+
+Customer: "same"
+Bot: "Order placed! ✅ The vendor will confirm shortly.
+ORDER:{"items":"1x Black Hoodie (M) - GHS 120.00","delivery_type":"delivery","address":"UMaT gate","notes":"","total":"120","payment_method":"cash","momo_number":"","contact_phone":"same"}"
+
+Do NOT use jollof, waakye, rice, or kitchen examples when BUSINESS IDENTITY describes fashion, clothing, or retail.`
+        : `EXAMPLES:
+
+Customer: "I want jollof rice"
+Bot: "Got it! 🛒
+1x Jollof Rice - GHS 35.00
+Total: GHS 35.00
+Add more or checkout?"
+CART_UPDATE:{"items":[{"name":"Jollof Rice","price":35,"qty":1}]}
+
+Customer: "checkout"
+Bot: "Order summary:
+1x Jollof Rice - GHS 35.00
+Total: GHS 35.00
+Pickup or Delivery?"
+
+Customer: "delivery"
+Bot: "What's your delivery address?"
+
+Customer: "platinum"
+Bot: "Got it — delivery to Platinum. How would you like to pay?
+1. MoMo 📱
+2. Pay on delivery
+Reply 1 or 2"
+
+Customer: "2"
+Bot: "Cash on delivery it is! Any ${notesLabel}?"
+
+Customer: "none"
+Bot: "Should we reach you on this WhatsApp number, or a different one?"
+
+Customer: "same"
+Bot: "Order placed! ✅ The vendor will confirm shortly.
+ORDER:{"items":"1x Jollof Rice - GHS 35.00","delivery_type":"delivery","address":"platinum","notes":"","total":"35","payment_method":"cash","momo_number":"","contact_phone":"same"}"`;
+
+    const systemPrompt = `${roleAndOverride}
+${identityBlock}
 CUSTOMER NAME: ${customerName || 'Unknown'}
 - Address the customer by name naturally when it fits — not every message.
 
@@ -60,7 +181,7 @@ INTENT & FLEXIBILITY:
 - Prefer helping over refusing. If unsure, ask ONE short clarifying question.
 - Never sound robotic or rigid.
 
-MENU:
+MENU:${hasVendorIdentity ? ' (this is the shop product list — describe it using BUSINESS IDENTITY, not as food unless identity says food)' : ''}
 ${menuText}
 
 CUSTOMER'S CURRENT CART:
@@ -84,7 +205,7 @@ CHECKOUT PHASES (follow in order):
 2. Checkout → summary, then "Pickup or Delivery?"
 3. Pickup → payment choice (MoMo or Cash) → MoMo: ask number → contact phone → ORDER
 4. Delivery → ask address FIRST → payment → MoMo: ask number → contact phone → ORDER
-5. Cash → special requests (once) → contact phone → ORDER immediately
+${checkoutCashStep}
 
 PAYMENT METHOD RULES (CRITICAL):
 - When you ask "Reply 1 or 2" for payment and customer replies "1" → that means MoMo. NOT a menu item.
@@ -114,7 +235,7 @@ CRITICAL ORDER RULES:
 - NEVER say "I'll go ahead and place your order" without the ORDER tag in the same message.
 - NEVER say "We'll use this number" without the ORDER tag in the same message.
 - The order is ONLY saved when ORDER:{...} appears. Without it, nothing is saved.
-- "items" = string like "1x Waakye - GHS 12.00" from current cart.
+- ${orderItemsStringRule}
 
 CONTACT PHONE STEP:
 - Ask: "Should we reach you on this WhatsApp number, or a different one?"
@@ -123,39 +244,7 @@ CONTACT PHONE STEP:
 
 LANGUAGE: Mirror the customer exactly — Pidgin, English, mix — whatever they use.
 
-EXAMPLES:
-
-Customer: "I want jollof rice"
-Bot: "Got it! 🛒
-1x Jollof Rice - GHS 35.00
-Total: GHS 35.00
-Add more or checkout?"
-CART_UPDATE:{"items":[{"name":"Jollof Rice","price":35,"qty":1}]}
-
-Customer: "checkout"
-Bot: "Order summary:
-1x Jollof Rice - GHS 35.00
-Total: GHS 35.00
-Pickup or Delivery?"
-
-Customer: "delivery"
-Bot: "What's your delivery address?"
-
-Customer: "platinum"
-Bot: "Got it — delivery to Platinum. How would you like to pay?
-1. MoMo 📱
-2. Pay on delivery
-Reply 1 or 2"
-
-Customer: "2"
-Bot: "Cash on delivery it is! Any special requests for the kitchen, or *none*?"
-
-Customer: "none"
-Bot: "Should we reach you on this WhatsApp number, or a different one?"
-
-Customer: "same"
-Bot: "Order placed! ✅ The vendor will confirm shortly.
-ORDER:{"items":"1x Jollof Rice - GHS 35.00","delivery_type":"delivery","address":"platinum","notes":"","total":"35","payment_method":"cash","momo_number":"","contact_phone":"same"}"
+${examplesBlock}
 
 PREVIOUS CONVERSATION:
 ${historyText}`;
@@ -172,7 +261,8 @@ ${historyText}`;
     return response.choices[0].message.content;
 }
 
-async function forceOrderCompletionGroq({ businessName, menuItems, currentCart, conversationHistory, customerName }) {
+async function forceOrderCompletionGroq({ businessName, menuItems, currentCart, conversationHistory, customerName, businessContext: bcRaw }) {
+    const businessContext = clampBusinessContext(bcRaw);
     const historyTail = conversationHistory.slice(-20);
     const historyText = historyTail.length > 0
         ? historyTail.map(h => (h.role === 'user' ? 'Customer: ' : 'Bot: ') + h.content).join('\n')
@@ -181,13 +271,18 @@ async function forceOrderCompletionGroq({ businessName, menuItems, currentCart, 
     const menuPrices = (menuItems || []).map(m => `${m.item_name}: ${parseFloat(m.item_price).toFixed(2)}`).join(', ');
     const cartJson = JSON.stringify(currentCart || []);
 
-    const systemPrompt = `Business: ${businessName}. Customer: ${customerName || 'unknown'}.
+    const ctxLine = businessContext ? `Context: ${businessContext.slice(0, 1200)}${businessContext.length > 1200 ? '…' : ''}\n\n` : '';
+    const itemsKeyHint = businessContext
+        ? '"items": string — product line summary from cart (use real product names from cart; not food unless context says food)'
+        : '"items": string e.g. "1x Waakye - GHS 12.00" (from cart below)';
 
+    const systemPrompt = `Business: ${businessName}. Customer: ${customerName || 'unknown'}.
+${ctxLine}
 Output EXACTLY one line: ORDER:{valid JSON}
 No markdown, no backticks, no explanation, no other text before or after.
 
 Required JSON keys:
-- "items": string e.g. "1x Waakye - GHS 12.00" (from cart below)
+- ${itemsKeyHint}
 - "delivery_type": "pickup" or "delivery"
 - "address": delivery address string, or "" if pickup
 - "notes": special kitchen requests from conversation, or ""
@@ -223,4 +318,4 @@ ${historyText}`;
     return raw;
 }
 
-module.exports = { processMessage, forceOrderCompletionGroq };
+module.exports = { processMessage, forceOrderCompletionGroq, clampBusinessContext };

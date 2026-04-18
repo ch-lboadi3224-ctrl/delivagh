@@ -1,4 +1,5 @@
 const supabase = require('../services/supabase');
+const { logWebhookInbound, resolveSessionBusinessName } = require('../services/webhookInboundLog');
 const { sendWhatsApp } = require('../services/whatsappSend');
 const { processMessage, forceOrderCompletionGroq } = require('../services/ai');
 const { tryProcessFeedbackMessage } = require('../services/feedbackHandler');
@@ -80,6 +81,16 @@ function dispatchMetaIncomingMessage({ fromNumber, incomingMsg, messageId, times
             metaTs,
             preview: String(incomingMsg || '').slice(0, 40)
         });
+        logWebhookInbound({
+            source: 'meta',
+            customer_phone: fromNumber,
+            message_id: messageId || null,
+            body: incomingMsg || '',
+            business_name: null,
+            outcome: 'skipped',
+            skip_reason: 'backlog_too_old',
+            meta_timestamp: new Date(metaTs * 1000).toISOString(),
+        }).catch(() => {});
         return Promise.resolve();
     }
 
@@ -90,17 +101,37 @@ function dispatchMetaIncomingMessage({ fromNumber, incomingMsg, messageId, times
             last: lastProcessedMetaTimestamp.get(fromNumber),
             preview: String(incomingMsg || '').slice(0, 40)
         });
+        logWebhookInbound({
+            source: 'meta',
+            customer_phone: fromNumber,
+            message_id: messageId || null,
+            body: incomingMsg || '',
+            business_name: null,
+            outcome: 'skipped',
+            skip_reason: 'out_of_order',
+            meta_timestamp: metaTs != null ? new Date(metaTs * 1000).toISOString() : null,
+        }).catch(() => {});
         return Promise.resolve();
     }
 
     if (!shouldProcessMetaMessageId(messageId)) {
         console.log('Meta skip duplicate message id:', messageId);
+        logWebhookInbound({
+            source: 'meta',
+            customer_phone: fromNumber,
+            message_id: messageId || null,
+            body: incomingMsg || '',
+            business_name: null,
+            outcome: 'skipped',
+            skip_reason: 'duplicate_message_id',
+            meta_timestamp: metaTs != null ? new Date(metaTs * 1000).toISOString() : null,
+        }).catch(() => {});
         return Promise.resolve();
     }
 
     return enqueueMetaMessage(fromNumber, async () => {
         try {
-            await handleMetaMessage(fromNumber, incomingMsg);
+            await handleMetaMessage(fromNumber, incomingMsg, false, { messageId, timestampSec: metaTs });
         } finally {
             recordProcessedMetaTimestamp(fromNumber, orderingSec);
         }
@@ -164,6 +195,38 @@ async function getBusinessSettings(businessName) {
         .eq('business_name', businessName)
         .single();
     return data || { auto_accept: false, is_open: true, open_time: '08:00', close_time: '22:00' };
+}
+
+/** Vendor-defined AI persona + optional fallback from legacy columns. */
+async function getBusinessAiContext(businessName) {
+    const name = String(businessName || '').trim();
+    if (!name) return '';
+    let { data, error } = await supabase
+        .from('businesses')
+        .select('business_context, bot_greeting, delivery_zones')
+        .eq('name', name)
+        .limit(1);
+    if ((!data || !data.length) && !error) {
+        const r2 = await supabase
+            .from('businesses')
+            .select('business_context, bot_greeting, delivery_zones')
+            .ilike('name', name)
+            .limit(1);
+        data = r2.data;
+        error = r2.error;
+    }
+    if (error || !data || !data.length) return '';
+    const row = data[0];
+    const primary = (row.business_context && String(row.business_context).trim()) || '';
+    if (primary) return primary;
+    const bits = [];
+    if (row.bot_greeting && String(row.bot_greeting).trim()) {
+        bits.push('Welcome / style: ' + String(row.bot_greeting).trim());
+    }
+    if (row.delivery_zones && String(row.delivery_zones).trim()) {
+        bits.push('Areas we mention for delivery or pickup: ' + String(row.delivery_zones).trim());
+    }
+    return bits.join('\n');
 }
 
 async function resolveCustomerNameForOrder(fromNumber, businessName, sessionNameHint) {
@@ -568,6 +631,10 @@ async function getBotReply(incomingMsg, fromNumber) {
         logBotIntent({ intent: 'open', fromNumber, business: selectedBusiness, normalized: messageForAi.slice(0, 80) });
     }
 
+    const businessContext = await getBusinessAiContext(selectedBusiness);
+    const aiOptions = { businessContext };
+    if (phaseHint) aiOptions.phaseHint = phaseHint;
+
     let aiResponse = await processMessage(
         messageForAi,
         selectedBusiness,
@@ -575,7 +642,7 @@ async function getBotReply(incomingMsg, fromNumber) {
         conversationHistory,
         currentCart,
         customerName,
-        phaseHint ? { phaseHint } : {}
+        aiOptions
     );
     console.log('AI Response:', aiResponse);
 
@@ -608,7 +675,8 @@ async function getBotReply(incomingMsg, fromNumber) {
                     { role: 'user', content: incomingMsg },
                     { role: 'assistant', content: aiResponse }
                 ],
-                customerName
+                customerName,
+                businessContext
             });
             console.log('forceOrderCompletionGroq returned:', forced);
             if (forced && forced.includes('ORDER:')) {
@@ -796,10 +864,13 @@ async function getBotReply(incomingMsg, fromNumber) {
 }
 
 async function processInBackground(incomingMsg, fromNumber) {
+    let replyMessage = '';
+    let outcome = 'replied';
+    let errorMessage = null;
+    let sendOk = true;
     try {
         console.log('processInBackground started for ' + fromNumber + ' with message: ' + incomingMsg);
         const msgLower = incomingMsg.toLowerCase().trim();
-        let replyMessage = '';
 
         const { data: businesses } = await supabase
             .from('registered_businesses')
@@ -965,6 +1036,8 @@ async function processInBackground(incomingMsg, fromNumber) {
             await sendWhatsApp(fromNumber, replyMessage);
             console.log('Reply sent to ' + fromNumber);
         } catch (e) {
+            sendOk = false;
+            errorMessage = e.message || String(e);
             if (e.response?.data) {
                 console.log('Send reply API error for ' + fromNumber + ':', JSON.stringify(e.response.data));
             } else {
@@ -973,9 +1046,31 @@ async function processInBackground(incomingMsg, fromNumber) {
             if (e.stack) console.log(e.stack);
         }
 
+        if (!replyMessage || !String(replyMessage).trim()) outcome = 'no_reply';
+        else if (!sendOk) outcome = 'send_failed';
+
     } catch (error) {
+        outcome = 'error';
+        errorMessage = error.message || String(error);
         console.log('Background error for ' + fromNumber + ':', error.message);
         if (error.stack) console.log(error.stack);
+    } finally {
+        try {
+            const business_name = await resolveSessionBusinessName(fromNumber);
+            await logWebhookInbound({
+                source: 'twilio',
+                customer_phone: fromNumber,
+                message_id: null,
+                body: incomingMsg || '',
+                business_name,
+                outcome,
+                reply_preview: replyMessage && replyMessage.trim() ? replyMessage : null,
+                error_message: errorMessage,
+                meta_timestamp: null,
+            });
+        } catch (e) {
+            console.warn('[webhook log twilio]', e.message);
+        }
     }
 }
 
@@ -1130,29 +1225,68 @@ async function handleBaileysMessage(req, res) {
     }
 }
 
-async function handleMetaMessage(fromNumber, incomingMsg, returnReply = false) {
+async function handleMetaMessage(fromNumber, incomingMsg, returnReply = false, meta = {}) {
+    const messageId = meta.messageId || null;
+    const metaTimestampIso =
+        meta.timestampSec != null && meta.timestampSec !== '' && Number.isFinite(Number(meta.timestampSec))
+            ? new Date(Number(meta.timestampSec) * 1000).toISOString()
+            : null;
+
+    let reply = null;
+    let outcome = 'replied';
+    let errorMessage = null;
+
     console.log('Meta message from ' + fromNumber + ': ' + incomingMsg);
     try {
         console.log('handleMetaMessage calling getBotReply for ' + fromNumber);
-        const reply = await getBotReply(incomingMsg, fromNumber);
+        reply = await getBotReply(incomingMsg, fromNumber);
         console.log('handleMetaMessage getBotReply completed for ' + fromNumber + ' with reply length: ' + (reply ? reply.length : 0));
         if (returnReply) return reply;
+        if (!reply || !String(reply).trim()) outcome = 'no_reply';
         if (reply) {
             try {
                 await sendWhatsApp(fromNumber, reply);
                 console.log('Reply sent successfully to ' + fromNumber);
             } catch (sendError) {
                 console.error('Failed to send WhatsApp reply to ' + fromNumber + ':', sendError.message);
+                outcome = 'send_failed';
+                errorMessage = sendError.message;
                 throw sendError;
             }
         }
     } catch (error) {
         console.error('Meta handler error:', error.message, error.stack);
+        if (outcome === 'replied' || outcome === 'no_reply') {
+            outcome = 'error';
+            errorMessage = error.message;
+        } else if (!errorMessage) {
+            errorMessage = error.message;
+        }
         if (returnReply) return 'Sorry, something went wrong. Please try again.';
         try {
             await sendWhatsApp(fromNumber, 'Sorry, something went wrong. Please try again.');
         } catch (fallbackError) {
             console.error('Failed to send error message to ' + fromNumber + ':', fallbackError.message);
+            errorMessage = (errorMessage ? errorMessage + '; ' : '') + fallbackError.message;
+        }
+    } finally {
+        if (!returnReply) {
+            try {
+                const business_name = await resolveSessionBusinessName(fromNumber);
+                await logWebhookInbound({
+                    source: 'meta',
+                    customer_phone: fromNumber,
+                    message_id: messageId,
+                    body: incomingMsg || '',
+                    business_name,
+                    outcome,
+                    reply_preview: reply && String(reply).trim() ? reply : null,
+                    error_message: errorMessage,
+                    meta_timestamp: metaTimestampIso,
+                });
+            } catch (e) {
+                console.warn('[webhook log meta]', e.message);
+            }
         }
     }
 }
