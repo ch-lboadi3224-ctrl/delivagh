@@ -127,6 +127,29 @@ app.post('/admin/reject', requireAdminKey, async (req, res) => {
     res.json({ success: true });
 });
 
+app.post('/admin/update-bot-config', requireAdminKey, async (req, res) => {
+    const { id, bot_name, bot_greeting, delivery_zones, min_order_amount, bot_type, business_context, bot_persona, bot_location, bot_special_instructions, bot_boundaries } = req.body;
+
+    const { error } = await adminSupabase
+        .from('businesses')
+        .update({
+            bot_name,
+            bot_greeting,
+            delivery_zones,
+            min_order_amount: parseFloat(min_order_amount) || 0,
+            bot_type,
+            business_context,
+            bot_persona,
+            bot_location,
+            bot_special_instructions,
+            bot_boundaries
+        })
+        .eq('id', id);
+
+    if (error) return res.status(500).json({ error: error.message });
+    res.json({ success: true });
+});
+
 // ── DEBUG ROUTE ──
 app.post('/debug/test-order', async (req, res) => {
     const { fromNumber, businessName } = req.body;
