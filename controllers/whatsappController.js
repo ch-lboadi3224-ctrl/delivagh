@@ -369,11 +369,14 @@ function isBusinessOpen(settings) {
     return currentMinutes >= openMinutes && currentMinutes < closeMinutes;
 }
 
-function isInActiveCheckoutFlow(activeSession, conversationHistory) {
+function isInActiveCheckoutFlow(activeSession, conversationHistory, currentCart) {
     if (activeSession && activeSession.checkout_phase) return true;
     const lastAssistant = [...conversationHistory].reverse().find(h => h.role === 'assistant');
     const lastBotText = lastAssistant ? lastAssistant.content : '';
     if (!lastBotText) return false;
+
+    if (conversationHistory.length > 0) return true;
+
     return (
         (/reply 1 or 2/i.test(lastBotText) && /momo|cash|pay on/i.test(lastBotText)) ||
         assistantAskedForContactPhone(lastBotText) ||
@@ -432,7 +435,7 @@ async function getBotReply(incomingMsg, fromNumber) {
     if (!incomingMsg) return 'Welcome to DelivaGH! Send "Hi" to get started.';
 
     // ── FEEDBACK: only run when NOT in active checkout flow ──
-    if (!isInActiveCheckoutFlow(activeSession, conversationHistory)) {
+    if (!isInActiveCheckoutFlow(activeSession, conversationHistory, currentCart)) {
         const feedbackReply = await tryProcessFeedbackMessage(incomingMsg, fromNumber, selectedBusiness);
         if (feedbackReply) return feedbackReply;
     }
