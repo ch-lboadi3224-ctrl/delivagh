@@ -1,4 +1,5 @@
 const Groq = require('groq-sdk');
+const { getApprovedLearnings } = require('./learningService');
 
 const groq = new Groq({
     apiKey: process.env.GROQ_API_KEY
@@ -40,6 +41,9 @@ async function processMessage(customerMessage, businessName, menuItems, conversa
             orderAlreadySaved = true;
         }
     }
+
+    // ── FETCH APPROVED LEARNINGS ──
+    const learningsBlock = await getApprovedLearnings(businessName).catch(() => '');
 
     const phaseBlock = phaseHint === 'delivery_address' ? `
 SERVER PHASE — DELIVERY ADDRESS (MANDATORY, HIGHEST PRIORITY):
@@ -246,6 +250,11 @@ LANGUAGE: Mirror the customer exactly — Pidgin, English, mix — whatever they
 
 ${examplesBlock}
 
+${learningsBlock ? `
+BOT LEARNINGS (apply these — learned from real customer interactions with this business):
+${learningsBlock}
+` : ''}
+
 PREVIOUS CONVERSATION:
 ${historyText}`;
 
@@ -308,11 +317,9 @@ ${historyText}`;
 
     const raw = response.choices[0].message.content.trim();
 
-    // Aggressively extract just the ORDER:{...} line even if model adds extra text
     const match = raw.match(/ORDER:\{[\s\S]*\}/);
     if (match) return match[0];
 
-    // If model returned just the JSON without ORDER: prefix
     if (raw.startsWith('{')) return 'ORDER:' + raw;
 
     return raw;

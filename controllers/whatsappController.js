@@ -3,6 +3,7 @@ const { logWebhookInbound, resolveSessionBusinessName } = require('../services/w
 const { sendWhatsApp } = require('../services/whatsappSend');
 const { processMessage, forceOrderCompletionGroq } = require('../services/ai');
 const { tryProcessFeedbackMessage } = require('../services/feedbackHandler');
+const { detectAndSaveCorrection, trackPopularItem, trackFrequentQuestion } = require('../services/learningService');
 const {
     normalizeTypos,
     extractDeliveryAddressText,
@@ -124,17 +125,10 @@ function isExplicitMenuKeyword(msgLower) {
     return false;
 }
 
-// ── AI-powered name confirmation classifier ──
 async function resolveNameFromReply(incomingMsg, prevName) {
     const t = incomingMsg.trim().toLowerCase();
-
-    // Fast-path obvious affirmations — no AI call needed
     const AFFIRM = /^(yes+|yeah+|yep+|yh|y|sure|correct|right|ok+|okay|same|exactly|that'?s me|thats me|true|affirmative|uh huh|mhm|yea+|yas+|yass+|for sure|of course|absolutely|indeed|confirm(ed)?|👍|✅|correct|right|it'?s me|still me|still (the )?same)\.?$/i;
     if (AFFIRM.test(t)) return prevName;
-
-    // Fast-path obvious new name — single/double word, only letters
-    // But "yeah yeah", "yes yes" type patterns also get caught above
-    // Use AI for anything ambiguous
     try {
         const response = await groq.chat.completions.create({
             model: 'llama-3.3-70b-versatile',
@@ -155,7 +149,6 @@ Reply with ONLY one word: CONFIRM if they are confirming they are still ${prevNa
         return incomingMsg.trim();
     } catch (e) {
         console.log('resolveNameFromReply AI error:', e.message);
-        // Fallback — if it looks affirmative-ish, confirm; otherwise treat as new name
         return t.length <= 4 ? prevName : incomingMsg.trim();
     }
 }
@@ -375,6 +368,7 @@ function isInActiveCheckoutFlow(activeSession, conversationHistory, currentCart)
     const lastBotText = lastAssistant ? lastAssistant.content : '';
     if (!lastBotText) return false;
 
+    // If there's an active conversation, don't allow feedback to interrupt
     if (conversationHistory.length > 0) return true;
 
     return (
@@ -593,12 +587,18 @@ async function getBotReply(incomingMsg, fromNumber) {
         logBotIntent({ intent: 'open', fromNumber, business: selectedBusiness, normalized: messageForAi.slice(0, 80) });
     }
 
+    // ── TRACK FREQUENT QUESTIONS ──
+    trackFrequentQuestion(incomingMsg, selectedBusiness).catch(() => { });
+
     const businessContext = await getBusinessAiContext(selectedBusiness);
     const aiOptions = { businessContext };
     if (phaseHint) aiOptions.phaseHint = phaseHint;
 
     let aiResponse = await processMessage(messageForAi, selectedBusiness, menuItems || [], conversationHistory, currentCart, customerName, aiOptions);
     console.log('AI Response:', aiResponse);
+
+    // ── DETECT AND SAVE CORRECTIONS ──
+    detectAndSaveCorrection(incomingMsg, conversationHistory, selectedBusiness, fromNumber).catch(() => { });
 
     const cartNonEmpty = Array.isArray(currentCart) && currentCart.length > 0;
     const priorAssistantText = [...conversationHistory].reverse().find(h => h.role === 'assistant')?.content || '';
@@ -728,6 +728,9 @@ async function getBotReply(incomingMsg, fromNumber) {
                 } else if (savedOrder && savedOrder.length > 0) {
                     orderSavedOk = true;
                     console.log('Order saved successfully:', savedOrder[0].id);
+
+                    // ── TRACK POPULAR ITEMS (learning) ──
+                    trackPopularItem(selectedBusiness, order.items, orderCustomerName).catch(() => { });
                 }
 
                 if (orderSavedOk) {
