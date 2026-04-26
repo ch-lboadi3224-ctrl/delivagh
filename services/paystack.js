@@ -7,14 +7,19 @@ const CALLBACK_URL = process.env.PAYSTACK_CALLBACK_URL || defaultCallbackUrl;
 
 async function initializePayment(email, amount, orderId, customerPhone) {
     try {
-        console.log('Paystack init:', { email, amount: Math.round(amount * 100), orderId });
+        if (!PAYSTACK_SECRET) throw new Error('PAYSTACK_SECRET_KEY not set');
+        if (!amount || amount <= 0) throw new Error('Invalid amount: ' + amount);
+
+        const amountKobo = Math.round(amount * 100);
+        console.log('Paystack init:', { email, amountKobo, orderId });
+
         const response = await axios.post(
             BASE_URL + '/transaction/initialize',
             {
-                email: email,
-                amount: Math.round(amount * 100),
+                email,
+                amount: amountKobo,
                 currency: 'GHS',
-                reference: 'DELIVAGH_' + Date.now(), // simplified reference
+                reference: 'DELIVAGH_' + orderId.substring(0, 8).toUpperCase() + '_' + Date.now(),
                 metadata: {
                     order_id: orderId,
                     customer_phone: customerPhone,
@@ -29,7 +34,8 @@ async function initializePayment(email, amount, orderId, customerPhone) {
                 headers: {
                     Authorization: 'Bearer ' + PAYSTACK_SECRET,
                     'Content-Type': 'application/json'
-                }
+                },
+                timeout: 10000
             }
         );
         return response.data.data;
@@ -41,16 +47,25 @@ async function initializePayment(email, amount, orderId, customerPhone) {
 
 async function verifyPayment(reference) {
     try {
+        if (!PAYSTACK_SECRET) throw new Error('PAYSTACK_SECRET_KEY not set');
+        if (!reference) throw new Error('No reference provided');
+
         const response = await axios.get(
-            BASE_URL + '/transaction/verify/' + reference,
+            BASE_URL + '/transaction/verify/' + encodeURIComponent(reference),
             {
                 headers: { Authorization: 'Bearer ' + PAYSTACK_SECRET },
                 timeout: 10000
             }
         );
-        return response.data.data;
+
+        const data = response.data.data;
+        if (data.status !== 'success') {
+            console.log('Paystack verify: status not success:', data.status);
+            return null;
+        }
+        return data;
     } catch (error) {
-        console.log('Paystack verify error:', error.message);
+        console.log('Paystack verify error:', error.response?.data || error.message);
         return null;
     }
 }

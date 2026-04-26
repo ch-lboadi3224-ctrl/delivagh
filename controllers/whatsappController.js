@@ -6,6 +6,7 @@ const { tryProcessFeedbackMessage } = require('../services/feedbackHandler');
 const { detectAndSaveCorrection, trackPopularItem, trackFrequentQuestion } = require('../services/learningService');
 const {
     normalizeTypos,
+    sanitizeUserInput,
     extractDeliveryAddressText,
     assistantAskedForDeliveryAddress,
     assistantAskedForContactPhone,
@@ -387,7 +388,9 @@ async function handleIncomingMessage(req, res) {
     await processInBackground(incomingMsg, fromNumber);
 }
 
-async function getBotReply(incomingMsg, fromNumber) {
+async function getBotReply(rawIncomingMsg, fromNumber) {
+    const incomingMsg = sanitizeUserInput(rawIncomingMsg);
+    if (!incomingMsg) return 'Welcome to DelivaGH! Send "Hi" to get started.';
     const msgLower = incomingMsg.toLowerCase().trim();
 
     const { data: businesses } = await supabase

@@ -1,12 +1,11 @@
 /**
- * Typo-tolerant keywords, checkout phase helpers, and safe reply cleanup.
+ * Typo-tolerant keywords, checkout phase helpers, safe reply cleanup, and input sanitization.
  */
 
 const CHECKOUT_SYNONYMS = [
     [/^checkot$/i, 'checkout'],
     [/^(check|chek|chec|chck)(out|ot|oit|outt)$/i, 'checkout'],
     [/^(check|chek)\s*(out|ot)$/i, 'checkout'],
-    [/^checkot$/i, 'checkout'],
     [/^chekout$/i, 'checkout'],
     [/^checout$/i, 'checkout'],
     [/^chckout$/i, 'checkout']
@@ -30,21 +29,24 @@ function normalizeTypos(raw) {
     let t = raw.trim();
     if (!t) return t;
     const lower = t.toLowerCase();
-
-    for (const [re, rep] of CHECKOUT_SYNONYMS) {
-        if (re.test(lower)) return rep;
-    }
-    for (const [re, rep] of DELIVERY_SYNONYMS) {
-        if (re.test(lower)) return rep;
-    }
-    for (const [re, rep] of PICKUP_SYNONYMS) {
-        if (re.test(lower)) return rep;
-    }
-
+    for (const [re, rep] of CHECKOUT_SYNONYMS) { if (re.test(lower)) return rep; }
+    for (const [re, rep] of DELIVERY_SYNONYMS) { if (re.test(lower)) return rep; }
+    for (const [re, rep] of PICKUP_SYNONYMS) { if (re.test(lower)) return rep; }
     if (lower === '1' || lower === 'one' || lower === 'momo' || lower === 'mobile money') return t;
     if (lower === '2' || lower === 'two' || lower === 'cash') return t;
-
     return t;
+}
+
+/**
+ * Sanitize raw customer input — strip control chars, limit length.
+ * Use this at the entry point of getBotReply before any processing.
+ */
+function sanitizeUserInput(text) {
+    if (!text || typeof text !== 'string') return '';
+    return text
+        .slice(0, 1000)
+        .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
+        .trim();
 }
 
 /** Extract address from "no the address is X" / "address: X" / plain X */
@@ -111,9 +113,7 @@ const BANNED_PHRASES = [
 function sanitizeBotReply(text) {
     if (!text) return text;
     let s = text;
-    for (const { re, rep } of BANNED_PHRASES) {
-        s = s.replace(re, rep);
-    }
+    for (const { re, rep } of BANNED_PHRASES) { s = s.replace(re, rep); }
     s = s.replace(/\n{3,}/g, '\n\n').trim();
     return s;
 }
@@ -133,6 +133,7 @@ function logBotIntent(payload) {
 
 module.exports = {
     normalizeTypos,
+    sanitizeUserInput,
     extractDeliveryAddressText,
     assistantAskedForDeliveryAddress,
     assistantAskedForContactPhone,

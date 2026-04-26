@@ -4,40 +4,76 @@ const crypto = require('crypto');
 const supabase = require('../services/supabase');
 const { verifyPayment } = require('../services/paystack');
 const { sendWhatsApp } = require('../services/whatsappSend');
+
+// ── PAYSTACK WEBHOOK ──
 router.post('/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
-    // Verify signature using raw buffer (not stringified)
+    const paystackSecret = process.env.PAYSTACK_SECRET_KEY;
+    if (!paystackSecret) {
+        console.log('PAYSTACK_SECRET_KEY not set — rejecting webhook');
+        return res.status(500).send('Server misconfigured');
+    }
+
+    // 1. Verify signature
     const hash = crypto
-        .createHmac('sha512', process.env.PAYSTACK_SECRET_KEY)
-        .update(req.body) // ✅ raw Buffer
+        .createHmac('sha512', paystackSecret)
+        .update(req.body)
         .digest('hex');
 
     if (hash !== req.headers['x-paystack-signature']) {
-        console.log('Invalid Paystack webhook signature');
+        console.log('Invalid Paystack webhook signature — rejected');
         return res.status(401).send('Unauthorized');
     }
 
-    // Acknowledge Paystack immediately
+    // 2. Acknowledge immediately
     res.sendStatus(200);
 
     try {
-        // Parse the raw buffer into JSON
-        const event = JSON.parse(req.body.toString()); // ✅
+        const event = JSON.parse(req.body.toString());
         console.log('Paystack webhook event:', event.event);
 
         if (event.event === 'charge.success') {
-            const { metadata, amount } = event.data;
+            const { metadata, amount, reference } = event.data;
             const orderId = metadata?.order_id;
             const customerPhone = metadata?.customer_phone;
-            const amountGHS = (amount / 100).toFixed(2);
-
-            console.log('Payment success:', { orderId, customerPhone, amountGHS });
 
             if (!orderId || !customerPhone) {
-                console.log('Missing orderId or customerPhone in metadata');
+                console.log('Missing orderId or customerPhone in webhook metadata');
                 return;
             }
 
-            // Mark order as paid
+            // 3. Double-verify with Paystack API
+            const verified = await verifyPayment(reference);
+            if (!verified || verified.status !== 'success') {
+                console.log('Paystack double-verify failed for reference:', reference);
+                return;
+            }
+
+            // 4. Check order exists and isn't already paid
+            const { data: order } = await supabase
+                .from('orders')
+                .select('total_amount, payment_status')
+                .eq('id', orderId)
+                .single();
+
+            if (!order) {
+                console.log('Order not found for id:', orderId);
+                return;
+            }
+
+            if (order.payment_status === 'paid') {
+                console.log('Order already paid — skipping duplicate webhook:', orderId);
+                return;
+            }
+
+            // 5. Verify amount matches (allow 1 GHS tolerance for rounding)
+            const paidAmountGHS = amount / 100;
+            const expectedAmountGHS = parseFloat(order.total_amount);
+            if (Math.abs(paidAmountGHS - expectedAmountGHS) > 1) {
+                console.log('Amount mismatch — paid:', paidAmountGHS, 'expected:', expectedAmountGHS, 'orderId:', orderId);
+                return;
+            }
+
+            // 6. Mark as paid
             const { error } = await supabase
                 .from('orders')
                 .update({ payment_status: 'paid' })
@@ -48,13 +84,13 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
                 return;
             }
 
-            console.log('Order marked as paid:', orderId);
+            console.log('Order marked as paid:', orderId, 'amount GHS:', paidAmountGHS);
 
-            // Send WhatsApp confirmation
+            // 7. Notify customer
             const shortId = orderId.substring(0, 8).toUpperCase();
             await sendWhatsApp(
                 customerPhone,
-                `DelivaGH: ✅ Payment of GHS ${amountGHS} received for order #${shortId}! We are now preparing your order. You'll get a notification when it's ready.`
+                `DelivaGH: ✅ Payment of GHS ${paidAmountGHS.toFixed(2)} received for order #${shortId}! We are now preparing your order. You'll get a notification when it's ready.`
             );
         }
     } catch (e) {
@@ -62,7 +98,7 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
     }
 });
 
-// Paystack redirects customer here after paying on their page
+// ── PAYMENT VERIFY PAGE ──
 router.get('/verify', async (req, res) => {
     const reference = req.query.reference || req.query.trxref;
 
@@ -80,15 +116,22 @@ router.get('/verify', async (req, res) => {
 
         if (payment && payment.status === 'success') {
             const orderId = payment.metadata?.order_id;
-            const customerPhone = payment.metadata?.customer_phone;
             const amountGHS = (payment.amount / 100).toFixed(2);
 
-            // Mark as paid (backup in case webhook hasn't fired yet)
+            // Backup mark as paid in case webhook hasn't fired yet
             if (orderId) {
-                await supabase
+                const { data: order } = await supabase
                     .from('orders')
-                    .update({ payment_status: 'paid' })
-                    .eq('id', orderId);
+                    .select('payment_status')
+                    .eq('id', orderId)
+                    .single();
+
+                if (order && order.payment_status !== 'paid') {
+                    await supabase
+                        .from('orders')
+                        .update({ payment_status: 'paid' })
+                        .eq('id', orderId);
+                }
             }
 
             return res.send(`
