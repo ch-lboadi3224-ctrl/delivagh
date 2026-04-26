@@ -38,7 +38,7 @@ function normalizeTypos(raw) {
 }
 
 /**
- * Sanitize raw customer input — strip control chars, limit length.
+ * Sanitize raw customer input â€” strip control chars, limit length.
  * Use this at the entry point of getBotReply before any processing.
  */
 function sanitizeUserInput(text) {
