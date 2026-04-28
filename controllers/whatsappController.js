@@ -502,7 +502,9 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
             return matchedBiz.business_name + ' is currently closed 🔒\n\nOpening hours: ' + fmt(openH, openM) + ' - ' + fmt(closeH, closeM) + '\n\nPlease try again during opening hours!';
         }
 
-        await supabase.from('customer_sessions').insert([{ customer_phone: fromNumber, business_name: matchedBiz.business_name, customer_name: null }]);
+        const { error: sessionError } = await supabase.from('customer_sessions').insert([{ customer_phone: fromNumber, business_name: matchedBiz.business_name, customer_name: null }]);
+        if (sessionError) console.log('Session insert error:', sessionError.message);
+        else console.log('Session created for', fromNumber, 'business:', matchedBiz.business_name);
         await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
         await supabase.from('carts').delete().eq('customer_phone', fromNumber);
 
