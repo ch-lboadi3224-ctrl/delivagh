@@ -551,10 +551,13 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
     if (isExplicitMenuKeyword(msgLower)) return await buildMenuReplyForBusiness(selectedBusiness);
 
     // ── AI HANDLES THE REST ──
-    const { data: menuItems } = await supabase
+    const { data: menuItems, error: menuError } = await supabase
         .from('menus').select('*')
         .eq('business_name', selectedBusiness)
         .eq('available', true);
+
+    if (menuError) console.log('Menu fetch error:', menuError.message);
+    console.log('Menu items fetched for', selectedBusiness, ':', menuItems?.length || 0);
 
     const normalizedInput = normalizeTypos(incomingMsg);
     let phaseHint = null;
