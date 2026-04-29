@@ -37,6 +37,8 @@ app.use(generalLimiter);
 const ALLOWED_ORIGINS = [
     'https://delivagh-dashboard.vercel.app',
     'https://delivagh-dashboard-pi.vercel.app',
+    'https://delivagh.app',
+    'https://www.delivagh.app',
     'http://localhost:5173',
     'http://localhost:5174'
 ];
