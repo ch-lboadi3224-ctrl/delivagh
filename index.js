@@ -1,4 +1,5 @@
-﻿require('dotenv').config();
+﻿require('./instrument');
+require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const rateLimit = require('express-rate-limit');
@@ -248,6 +249,10 @@ const { startAutomationScheduler } = require('./services/automationJobs');
 app.get('/', (req, res) => res.send('DelivaGH API is running!'));
 
 // ── GLOBAL ERROR HANDLER ──
+const Sentry = require("@sentry/node");
+
+Sentry.setupExpressErrorHandler(app);
+
 app.use((err, req, res, next) => {
     if (err.message === 'Not allowed by CORS') {
         return res.status(403).json({ error: 'CORS: origin not allowed' });
