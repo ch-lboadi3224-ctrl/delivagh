@@ -155,11 +155,15 @@ Reply with ONLY one word: CONFIRM if they are confirming they are still ${prevNa
 }
 
 async function buildMenuReplyForBusiness(businessName) {
-    const { data: menuItems } = await supabase
+    const { data: menuItems, error: menuError } = await supabase
         .from('menus')
         .select('*')
         .eq('business_name', businessName)
         .eq('available', true);
+
+    if (menuError) console.log('buildMenuReply fetch error:', menuError.message);
+    console.log('buildMenuReply items for', businessName, ':', menuItems?.length || 0);
+
     if (!menuItems || menuItems.length === 0) {
         return 'No menu items are available for *' + businessName + '* yet. Please try again later or type *BACK* to choose another business.';
     }
