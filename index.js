@@ -220,10 +220,7 @@ async function handleCreateVendor(req, res) {
             .from('registered_businesses')
             .insert([{
                 business_name: name,
-                owner_name: owner,
-                phone: phoneClean,
-                status: 'active',
-                joined_at: new Date().toISOString()
+                owner_phone: phoneClean
             }]);
 
         if (rbError) throw new Error('registered_businesses insert failed: ' + rbError.message);
