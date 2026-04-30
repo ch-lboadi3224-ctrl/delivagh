@@ -54,7 +54,8 @@ SERVER PHASE — DELIVERY ADDRESS (MANDATORY, HIGHEST PRIORITY):
 ` : phaseHint === 'contact_phone' ? `
 SERVER PHASE — CONTACT PHONE (MANDATORY, HIGHEST PRIORITY):
 - The customer's message is their contact phone or "same".
-- Accept it unconditionally. Then immediately output ORDER:{...}.
+- Accept it unconditionally and use it as contact_phone.
+- Output ORDER:{...} now (this phase runs only after the contact question was already asked).
 - NEVER ask for anything else after getting the phone number.
 ` : phaseHint === 'payment_method' ? `
 SERVER PHASE — PAYMENT METHOD (MANDATORY, HIGHEST PRIORITY):
@@ -242,8 +243,9 @@ CRITICAL ORDER RULES:
 - ${orderItemsStringRule}
 
 CONTACT PHONE STEP:
-- Ask: "Should we reach you on this WhatsApp number, or a different one?"
-- Then immediately output ORDER with contact_phone filled.
+- First ask exactly: "Should we reach you on this WhatsApp number, or a different one?"
+- Do NOT output ORDER in the same message as that question.
+- Only after the customer replies with "same" or a phone number, output ORDER with contact_phone filled.
 `}
 
 LANGUAGE: Mirror the customer exactly — Pidgin, English, mix — whatever they use.

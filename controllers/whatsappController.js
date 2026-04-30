@@ -248,6 +248,30 @@ function resolveContactPhoneForOrder(fromNumber, contactHint) {
     return digits || waDigits;
 }
 
+function normalizeOrderItemsForDedup(items) {
+    return String(items || '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+async function findRecentDuplicateOrder({ customerPhone, businessName, items }) {
+    const cutoffIso = new Date(Date.now() - 60 * 1000).toISOString();
+    const targetItems = normalizeOrderItemsForDedup(items);
+    const { data: recentOrders, error } = await supabase
+        .from('orders')
+        .select('id,items,created_at')
+        .eq('customer_phone', customerPhone)
+        .eq('business_name', businessName)
+        .gte('created_at', cutoffIso)
+        .order('created_at', { ascending: false })
+        .limit(10);
+
+    if (error) {
+        console.log('Recent duplicate check error:', error.message);
+        return null;
+    }
+
+    return (recentOrders || []).find((row) => normalizeOrderItemsForDedup(row.items) === targetItems) || null;
+}
+
 function stripLabeledJsonObjects(text, label) {
     const prefix = label + ':';
     let result = text;
@@ -727,15 +751,27 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
 
                 let savedOrder = null;
                 let orderInsertError = null;
-                ({ data: savedOrder, error: orderInsertError } = await supabase.from('orders').insert([orderPayload]).select());
+                const duplicateOrder = await findRecentDuplicateOrder({
+                    customerPhone: fromNumber,
+                    businessName: selectedBusiness,
+                    items: orderPayload.items
+                });
 
-                if (orderInsertError && /contact_phone/i.test(orderInsertError.message || '')) {
+                if (duplicateOrder) {
+                    savedOrder = [duplicateOrder];
+                    orderSavedOk = true;
+                    console.log('Duplicate order detected, reusing existing order:', duplicateOrder.id);
+                } else {
+                    ({ data: savedOrder, error: orderInsertError } = await supabase.from('orders').insert([orderPayload]).select());
+                }
+
+                if (!duplicateOrder && orderInsertError && /contact_phone/i.test(orderInsertError.message || '')) {
                     console.log('orders.contact_phone not found; retrying without contact_phone');
                     const { contact_phone, ...legacyPayload } = orderPayload;
                     ({ data: savedOrder, error: orderInsertError } = await supabase.from('orders').insert([legacyPayload]).select());
                 }
 
-                if (orderInsertError) {
+                if (!duplicateOrder && orderInsertError) {
                     console.log('Order insert error:', orderInsertError.message);
                 } else if (savedOrder && savedOrder.length > 0) {
                     orderSavedOk = true;
