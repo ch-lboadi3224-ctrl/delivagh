@@ -167,6 +167,129 @@ app.post('/admin/update-bot-config', adminLimiter, requireAdminKey, async (req, 
     res.json({ success: true });
 });
 
+async function handleCreateVendor(req, res) {
+    const {
+        businessName,
+        ownerName,
+        email,
+        phone,
+        password,
+        commissionRate
+    } = req.body || {};
+
+    const name = String(businessName || '').trim();
+    const owner = String(ownerName || '').trim();
+    const emailClean = String(email || '').trim().toLowerCase();
+    const phoneClean = String(phone || '').trim();
+    const providedPassword = String(password || '').trim();
+    const finalPassword = providedPassword || Math.random().toString(36).slice(-12) + 'A1!';
+    const commission = Number.isFinite(Number(commissionRate)) ? parseFloat(commissionRate) : 1.00;
+
+    if (!name || !owner || !emailClean || !phoneClean) {
+        return res.status(400).json({ error: 'businessName, ownerName, email, and phone are required.' });
+    }
+    if (finalPassword.length < 8) {
+        return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+    }
+
+    let authUserId = null;
+    let registeredInserted = false;
+    let businessInserted = false;
+
+    try {
+        const { data: authData, error: authError } = await adminSupabase.auth.admin.createUser({
+            email: emailClean,
+            password: finalPassword,
+            email_confirm: true,
+            user_metadata: {
+                role: 'vendor',
+                business_name: name,
+                owner_name: owner
+            }
+        });
+
+        if (authError) {
+            const msg = String(authError.message || '');
+            if (/already|exists|registered|duplicate/i.test(msg)) {
+                return res.status(409).json({ error: 'A user with this email already exists.' });
+            }
+            return res.status(500).json({ error: msg || 'Failed to create auth user.' });
+        }
+
+        authUserId = authData?.user?.id || null;
+
+        const { error: rbError } = await adminSupabase
+            .from('registered_businesses')
+            .insert([{
+                business_name: name,
+                owner_name: owner,
+                email: emailClean,
+                phone: phoneClean,
+                status: 'active',
+                commission: commission,
+                joined_at: new Date().toISOString()
+            }]);
+
+        if (rbError) throw new Error('registered_businesses insert failed: ' + rbError.message);
+        registeredInserted = true;
+
+        let bizInsertError = null;
+        let insertedBizRow = null;
+
+        // Prefer requested key business_name; fallback to existing name column if needed.
+        const preferredInsert = await adminSupabase
+            .from('businesses')
+            .insert([{ business_name: name, phone: phoneClean, status: 'active' }])
+            .select()
+            .single();
+        insertedBizRow = preferredInsert.data;
+        bizInsertError = preferredInsert.error;
+
+        if (bizInsertError && /business_name|column/i.test(String(bizInsertError.message || ''))) {
+            const fallbackInsert = await adminSupabase
+                .from('businesses')
+                .insert([{ name, phone: phoneClean, status: 'active' }])
+                .select()
+                .single();
+            insertedBizRow = fallbackInsert.data;
+            bizInsertError = fallbackInsert.error;
+        }
+
+        if (bizInsertError) throw new Error('businesses insert failed: ' + bizInsertError.message);
+        businessInserted = true;
+
+        return res.json({
+            success: true,
+            user: {
+                id: authData?.user?.id,
+                email: authData?.user?.email
+            },
+            business: insertedBizRow || { business_name: name, phone: phoneClean, status: 'active' },
+            registered_business: {
+                business_name: name,
+                owner_name: owner,
+                email: emailClean,
+                phone: phoneClean,
+                commission
+            }
+        });
+    } catch (e) {
+        if (businessInserted) {
+            await adminSupabase.from('businesses').delete().or(`business_name.eq.${name},name.eq.${name}`).catch(() => { });
+        }
+        if (registeredInserted) {
+            await adminSupabase.from('registered_businesses').delete().eq('business_name', name).catch(() => { });
+        }
+        if (authUserId) {
+            await adminSupabase.auth.admin.deleteUser(authUserId).catch(() => { });
+        }
+        return res.status(500).json({ error: e.message || 'Vendor creation failed.' });
+    }
+}
+
+app.post('/admin/create-vendor', adminLimiter, requireAdminKey, handleCreateVendor);
+app.post('/api/admin/create-vendor', adminLimiter, requireAdminKey, handleCreateVendor);
+
 // ── DEBUG ROUTE (restrict to admin key in production) ──
 app.post('/debug/test-order', requireAdminKey, async (req, res) => {
     const { fromNumber, businessName } = req.body;
