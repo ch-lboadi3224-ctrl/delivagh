@@ -2,10 +2,10 @@ const axios = require('axios');
 
 const PAYSTACK_SECRET = process.env.PAYSTACK_SECRET_KEY;
 const BASE_URL = 'https://api.paystack.co';
-const defaultCallbackUrl = 'https://web-production-a167.up.railway.app/payment/verify';
+const defaultCallbackUrl = 'https://api.delivagh.app/payment/verify';
 const CALLBACK_URL = process.env.PAYSTACK_CALLBACK_URL || defaultCallbackUrl;
 
-async function initializePayment(email, amount, orderId, customerPhone) {
+async function initializePayment(email, amount, orderId, customerPhone, splitCode = null) {
     try {
         if (!PAYSTACK_SECRET) throw new Error('PAYSTACK_SECRET_KEY not set');
         if (!amount || amount <= 0) throw new Error('Invalid amount: ' + amount);
@@ -28,7 +28,8 @@ async function initializePayment(email, amount, orderId, customerPhone) {
                         { display_name: 'Customer Phone', variable_name: 'customer_phone', value: String(customerPhone) }
                     ]
                 },
-                callback_url: CALLBACK_URL
+                callback_url: CALLBACK_URL,
+                ...(splitCode && { split_code: splitCode })
             },
             {
                 headers: {

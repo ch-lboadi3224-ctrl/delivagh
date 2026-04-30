@@ -751,7 +751,9 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                         const customerEmail = fromNumber.replace('whatsapp:', '').replace('+', '').replace(/\D/g, '') + '@delivagh.com';
                         const totalAmount = parseFloat(order.total) || 0;
                         if (totalAmount > 0) {
-                            const payment = await initializePayment(customerEmail, totalAmount, savedOrder[0].id, fromNumber.replace('whatsapp:', ''));
+                            const { data: bizData } = await supabase.from('businesses').select('split_code').eq('name', selectedBusiness).single();
+                            const splitCode = bizData?.split_code || null;
+                            const payment = await initializePayment(customerEmail, totalAmount, savedOrder[0].id, fromNumber.replace('whatsapp:', ''), splitCode);
                             if (payment && payment.authorization_url) {
                                 cleanResponse = cleanResponse + '\n\nYour order has been auto-confirmed! 🎉 Pay here:\n' + payment.authorization_url;
                             }
@@ -976,11 +978,13 @@ async function notifyCustomer(req, res) {
         try {
             const { initializePayment } = require('../services/paystack');
             const customerEmail = customerPhone.replace('whatsapp:', '').replace('+', '').replace(/\D/g, '') + '@delivagh.com';
-            const { data: order } = await supabase.from('orders').select('total_amount, id, payment_method, momo_number').eq('id', orderId).single();
+            const { data: order } = await supabase.from('orders').select('total_amount, id, payment_method, momo_number, business_name').eq('id', orderId).single();
             const totalAmount = order?.total_amount || 0;
 
             if (totalAmount > 0 && order?.payment_method !== 'cash') {
-                const payment = await initializePayment(customerEmail, totalAmount, orderId, customerPhone);
+                const { data: bizData } = await supabase.from('businesses').select('split_code').eq('name', order.business_name).single();
+                const splitCode = bizData?.split_code || null;
+                const payment = await initializePayment(customerEmail, totalAmount, orderId, customerPhone, splitCode);
                 if (payment && payment.authorization_url) {
                     message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! 🎉\n\nPlease pay GHS ' + totalAmount.toFixed(2) + ' here:\n' + payment.authorization_url;
                 } else {
