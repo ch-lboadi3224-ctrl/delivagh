@@ -173,8 +173,7 @@ async function handleCreateVendor(req, res) {
         ownerName,
         email,
         phone,
-        password,
-        commissionRate
+        password
     } = req.body || {};
 
     const name = String(businessName || '').trim();
@@ -183,7 +182,6 @@ async function handleCreateVendor(req, res) {
     const phoneClean = String(phone || '').trim();
     const providedPassword = String(password || '').trim();
     const finalPassword = providedPassword || Math.random().toString(36).slice(-12) + 'A1!';
-    const commission = Number.isFinite(Number(commissionRate)) ? parseFloat(commissionRate) : 1.00;
 
     if (!name || !owner || !emailClean || !phoneClean) {
         return res.status(400).json({ error: 'businessName, ownerName, email, and phone are required.' });
@@ -226,7 +224,6 @@ async function handleCreateVendor(req, res) {
                 email: emailClean,
                 phone: phoneClean,
                 status: 'active',
-                commission: commission,
                 joined_at: new Date().toISOString()
             }]);
 
@@ -269,8 +266,7 @@ async function handleCreateVendor(req, res) {
                 business_name: name,
                 owner_name: owner,
                 email: emailClean,
-                phone: phoneClean,
-                commission
+                phone: phoneClean
             }
         });
     } catch (e) {
