@@ -221,7 +221,6 @@ async function handleCreateVendor(req, res) {
             .insert([{
                 business_name: name,
                 owner_name: owner,
-                email: emailClean,
                 phone: phoneClean,
                 status: 'active',
                 joined_at: new Date().toISOString()
