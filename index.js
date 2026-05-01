@@ -4,7 +4,6 @@ const express = require('express');
 const cors = require('cors');
 const rateLimit = require('express-rate-limit');
 const multer = require('multer');
-const { GoogleGenerativeAI } = require('@google/generative-ai');
 const supabase = require('./services/supabase');
 const { createClient } = require('@supabase/supabase-js');
 
@@ -148,17 +147,37 @@ app.post('/api/menu/extract', (req, res) => {
             return res.status(503).json({ error: 'Menu extraction is not configured.' });
         }
         try {
-            const inlineData = {
-                mimeType: req.file.mimetype,
-                data: req.file.buffer.toString('base64')
-            };
-            const genAI = new GoogleGenerativeAI(apiKey);
-            const model = genAI.getGenerativeModel({ model: 'gemini-1.5-pro' });
-            const genResult = await model.generateContent([
-                { inlineData },
-                { text: MENU_PARSER_PROMPT }
-            ]);
-            const text = genResult.response.text();
+            const response = await fetch(
+                `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-latest:generateContent?key=${encodeURIComponent(apiKey)}`,
+                {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: [{
+                            parts: [
+                                { text: MENU_PARSER_PROMPT },
+                                {
+                                    inline_data: {
+                                        mime_type: req.file.mimetype,
+                                        data: req.file.buffer.toString('base64')
+                                    }
+                                }
+                            ]
+                        }]
+                    })
+                }
+            );
+            const geminiData = await response.json();
+            if (!response.ok || geminiData.error) {
+                const errMsg = geminiData?.error?.message || `HTTP ${response.status}`;
+                console.error('Menu extract Gemini REST error:', errMsg);
+                return res.status(502).json({ error: `Menu extraction failed: ${errMsg}` });
+            }
+            const text = geminiData.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (text == null || text === '') {
+                console.error('Menu extract: empty Gemini candidates', JSON.stringify(geminiData).slice(0, 800));
+                return res.status(502).json({ error: 'Menu extraction failed: empty model response.' });
+            }
             let rawArr;
             try {
                 rawArr = stripAndParseJsonArray(text);
