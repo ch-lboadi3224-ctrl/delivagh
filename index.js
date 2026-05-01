@@ -147,7 +147,7 @@ app.post('/api/menu/extract', (req, res) => {
         }
         try {
             const cfResponse = await fetch(
-                `https://api.cloudflare.com/client/v4/accounts/${cfAccountId}/ai/run/@cf/llava-1.5-7b-hf`,
+                `https://api.cloudflare.com/client/v4/accounts/${cfAccountId}/ai/run/@cf/meta/llama-3.2-11b-vision-instruct`,
                 {
                     method: 'POST',
                     headers: {
@@ -155,8 +155,24 @@ app.post('/api/menu/extract', (req, res) => {
                         'Content-Type': 'application/json'
                     },
                     body: JSON.stringify({
-                        prompt: 'You are a menu parser. Extract all menu items from this menu image. Return ONLY a valid JSON array with no markdown, no explanation, just the raw JSON array. Each item should have: { "name": string, "price": number, "category": string, "description": string }',
-                        image: Array.from(req.file.buffer)
+                        messages: [
+                            {
+                                role: 'user',
+                                content: [
+                                    {
+                                        type: 'image_url',
+                                        image_url: {
+                                            url: `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`
+                                        }
+                                    },
+                                    {
+                                        type: 'text',
+                                        text: 'You are a menu parser. Extract all menu items from this menu image. Return ONLY a valid JSON array with no markdown, no explanation, just the raw JSON array. Each item should have: { "name": string, "price": number, "category": string, "description": string }'
+                                    }
+                                ]
+                            }
+                        ],
+                        max_tokens: 1024
                     })
                 }
             );
@@ -167,7 +183,7 @@ app.post('/api/menu/extract', (req, res) => {
                 console.error('Menu extract Cloudflare AI error:', errMsg);
                 return res.status(502).json({ error: `Menu extraction failed: ${errMsg}` });
             }
-            const text = cfData.result?.response;
+            const text = cfData.result?.response || cfData.result?.choices?.[0]?.message?.content;
             if (text == null || text === '') {
                 console.error('Menu extract: empty Cloudflare AI response', JSON.stringify(cfData).slice(0, 800));
                 return res.status(502).json({ error: 'Menu extraction failed: empty model response.' });
@@ -187,15 +203,6 @@ app.post('/api/menu/extract', (req, res) => {
             return res.status(502).json({ error: `Menu extraction failed: ${msg}` });
         }
     });
-});
-
-app.get('/api/cf-test', async (req, res) => {
-  const r = await fetch(
-    `https://api.cloudflare.com/client/v4/accounts/${process.env.CF_ACCOUNT_ID}/ai/models/search`,
-    { headers: { 'Authorization': `Bearer ${process.env.CF_API_TOKEN}` } }
-  );
-  const data = await r.json();
-  res.json(data);
 });
 
 // ── ADMIN MIDDLEWARE ──
@@ -403,83 +410,6 @@ app.post('/admin/create-vendor', adminLimiter, requireAdminKey, handleCreateVend
 app.post('/api/admin/create-vendor', adminLimiter, requireAdminKey, handleCreateVendor);
 
 // ── DEBUG ROUTE (restrict to admin key in production) ──
-app.post('/debug/test-order', requireAdminKey, async (req, res) => {
-    const { fromNumber, businessName } = req.body;
-
-    const { data: sessionData } = await adminSupabase
-        .from('customer_sessions').select('*')
-        .eq('customer_phone', fromNumber)
-        .order('created_at', { ascending: false }).limit(1);
-
-    const { data: history } = await adminSupabase
-        .from('conversation_history').select('*')
-        .eq('customer_phone', fromNumber)
-        .eq('business_name', businessName)
-        .order('created_at', { ascending: true }).limit(28);
-
-    const { data: cartData } = await adminSupabase
-        .from('carts').select('*')
-        .eq('customer_phone', fromNumber)
-        .eq('business_name', businessName).limit(1);
-
-    const { data: recentOrders } = await adminSupabase
-        .from('orders')
-        .select('id, created_at, status, items, total_amount, customer_name')
-        .eq('customer_phone', fromNumber)
-        .eq('business_name', businessName)
-        .order('created_at', { ascending: false }).limit(3);
-
-    res.json({
-        session: sessionData?.[0] || null,
-        historyCount: history?.length || 0,
-        lastFewMessages: (history || []).slice(-8).map(h => ({ role: h.role, content: h.content.slice(0, 200) })),
-        cart: cartData?.[0] || null,
-        recentOrders: recentOrders || []
-    });
-});
-
-// ── OTHER ROUTES ──
-const whatsappRoutes = require('./routes/whatsapp');
-app.use('/whatsapp', whatsappRoutes);
-
-const paymentRoutes = require('./routes/payment');
-app.use('/payment', paymentRoutes);
-
-// Backward-compatible Meta webhook endpoints
-const { dispatchMetaIncomingMessage, collectWhatsAppTextMessagesFromPayload } = require('./controllers/whatsappController');
-const WEBHOOK_VERIFY_TOKEN = process.env.META_WEBHOOK_VERIFY_TOKEN || 'delivagh_webhook_token';
-
-app.get('/webhook', (req, res) => {
-    const mode = req.query['hub.mode'];
-    const token = req.query['hub.verify_token'];
-    const challenge = req.query['hub.challenge'];
-    if (mode === 'subscribe' && token === WEBHOOK_VERIFY_TOKEN) {
-        console.log('Root webhook verified successfully!');
-        return res.status(200).send(challenge);
-    }
-    console.log('Root webhook verification failed. Token mismatch.');
-    return res.status(403).send('Forbidden');
-});
-
-app.post('/webhook', webhookLimiter, async (req, res) => {
-    res.status(200).send('OK');
-    try {
-        const items = collectWhatsAppTextMessagesFromPayload(req.body);
-        for (const item of items) {
-            console.log('Root webhook meta message from ' + item.fromNumber + ': ' + item.incomingMsg);
-            dispatchMetaIncomingMessage({
-                fromNumber: item.fromNumber,
-                incomingMsg: item.incomingMsg,
-                messageId: item.messageId,
-                timestampSec: item.timestampSec
-            }).catch(e => console.error('Root webhook message processing error:', e.message, e.stack));
-        }
-    } catch (e) {
-        console.error('Root webhook processing error:', e.message, e.stack);
-    }
-});
-
-const { startAutomationScheduler } = require('./services/automationJobs');
 
 app.get('/', (req, res) => res.send('DelivaGH API is running!'));
 
