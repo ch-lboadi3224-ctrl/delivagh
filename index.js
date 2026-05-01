@@ -183,20 +183,20 @@ app.post('/api/menu/extract', (req, res) => {
                 console.error('Menu extract Cloudflare AI error:', errMsg);
                 return res.status(502).json({ error: `Menu extraction failed: ${errMsg}` });
             }
-            const text = cfData.result?.response || cfData.result?.choices?.[0]?.message?.content;
-            if (text == null || text === '') {
-                console.error('Menu extract: empty Cloudflare AI response', JSON.stringify(cfData).slice(0, 800));
-                return res.status(502).json({ error: 'Menu extraction failed: empty model response.' });
-            }
-            let rawArr;
-            try {
-                rawArr = stripAndParseJsonArray(text);
-            } catch (parseErr) {
-                console.error('Menu extract JSON parse failed:', parseErr.message, String(text).slice(0, 600));
+            const resultData = cfData.result?.response || cfData.result?.choices?.[0]?.message?.content;
+            let items;
+            if (Array.isArray(resultData)) {
+                // Already parsed array
+                items = resultData;
+            } else if (typeof resultData === 'string') {
+                // String that needs parsing - strip markdown fences if present
+                const clean = resultData.replace(/```json|```/g, '').trim();
+                items = JSON.parse(clean);
+            } else {
                 return res.status(422).json({ error: 'Could not parse menu items from the file. Try a clearer image or another PDF.' });
             }
-            const items = normalizeExtractedMenuItems(rawArr);
-            return res.json({ items });
+            const normalizedItems = normalizeExtractedMenuItems(items);
+            return res.json({ items: normalizedItems });
         } catch (apiErr) {
             const msg = String(apiErr.message || apiErr || 'API error');
             console.error('Menu extract Cloudflare AI error:', msg);
