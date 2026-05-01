@@ -147,7 +147,7 @@ app.post('/api/menu/extract', (req, res) => {
         }
         try {
             const cfResponse = await fetch(
-                `https://api.cloudflare.com/client/v4/accounts/${cfAccountId}/ai/run/@cf/uform/uform-gen2-qwen-500m`,
+                `https://api.cloudflare.com/client/v4/accounts/${cfAccountId}/ai/run/@cf/llava-1.5-7b-hf`,
                 {
                     method: 'POST',
                     headers: {
@@ -161,6 +161,7 @@ app.post('/api/menu/extract', (req, res) => {
                 }
             );
             const cfData = await cfResponse.json();
+            console.log('CF response:', JSON.stringify(cfData));
             if (!cfResponse.ok || cfData.error || cfData.success === false) {
                 const errMsg = cfData?.errors?.[0]?.message || cfData?.error?.message || `HTTP ${cfResponse.status}`;
                 console.error('Menu extract Cloudflare AI error:', errMsg);
@@ -186,6 +187,15 @@ app.post('/api/menu/extract', (req, res) => {
             return res.status(502).json({ error: `Menu extraction failed: ${msg}` });
         }
     });
+});
+
+app.get('/api/cf-test', async (req, res) => {
+  const r = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${process.env.CF_ACCOUNT_ID}/ai/models/search`,
+    { headers: { 'Authorization': `Bearer ${process.env.CF_API_TOKEN}` } }
+  );
+  const data = await r.json();
+  res.json(data);
 });
 
 // ── ADMIN MIDDLEWARE ──
