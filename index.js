@@ -153,7 +153,7 @@ app.post('/api/menu/extract', (req, res) => {
                 data: req.file.buffer.toString('base64')
             };
             const genAI = new GoogleGenerativeAI(apiKey);
-            const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' });
+            const model = genAI.getGenerativeModel({ model: 'gemini-1.5-pro' });
             const genResult = await model.generateContent([
                 { inlineData },
                 { text: MENU_PARSER_PROMPT }
