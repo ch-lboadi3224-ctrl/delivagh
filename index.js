@@ -64,6 +64,7 @@ app.use('/payment/webhook', express.raw({ type: 'application/json' }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use('/', whatsappRoutes);
+app.use('/whatsapp', whatsappRoutes);
 
 // Admin Supabase client — uses service role key, bypasses RLS
 const adminSupabase = createClient(
