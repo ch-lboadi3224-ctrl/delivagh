@@ -167,7 +167,7 @@ app.post('/api/menu/extract', (req, res) => {
                                     },
                                     {
                                         type: 'text',
-                                        text: 'You are a menu parser. Extract all menu items from this menu image. Return ONLY a valid JSON array with no markdown, no explanation, just the raw JSON array. Each item should have: { "name": string, "price": number, "category": string, "description": string }'
+                                        text: `Look at this menu image and extract all food/drink items. You MUST respond with ONLY a valid JSON array. No explanation, no markdown, no code blocks, just the raw JSON array starting with [ and ending with ]. Each object must have exactly these keys: "name" (string), "price" (number, digits only no currency symbols), "category" (string), "description" (string). Example format: [{"name":"Jollof Rice","price":15,"category":"Main","description":""},{"name":"Water","price":2,"category":"Drinks","description":""}]`
                                     }
                                 ]
                             }
