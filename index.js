@@ -147,7 +147,7 @@ app.post('/api/menu/extract', (req, res) => {
         }
         try {
             const cfResponse = await fetch(
-                `https://api.cloudflare.com/client/v4/accounts/${cfAccountId}/ai/run/@cf/llava-1.5-7b-hf`,
+                `https://api.cloudflare.com/client/v4/accounts/${cfAccountId}/ai/run/@cf/uform/uform-gen2-qwen-500m`,
                 {
                     method: 'POST',
                     headers: {
