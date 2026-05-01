@@ -8,6 +8,7 @@ const supabase = require('./services/supabase');
 const { createClient } = require('@supabase/supabase-js');
 
 const app = express();
+app.set('trust proxy', 1);
 
 // ── RATE LIMITING ──
 const generalLimiter = rateLimit({
