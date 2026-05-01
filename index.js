@@ -79,6 +79,19 @@ async function testDB() {
 }
 testDB();
 
+app.get('/webhook', (req, res) => {
+  const mode = req.query['hub.mode'];
+  const token = req.query['hub.verify_token'];
+  const challenge = req.query['hub.challenge'];
+
+  if (mode === 'subscribe' && token === process.env.META_WEBHOOK_VERIFY_TOKEN) {
+    console.log('Webhook verified');
+    res.status(200).send(challenge);
+  } else {
+    res.status(403).send('Forbidden');
+  }
+});
+
 // ── MENU EXTRACT (image / PDF → Gemini) ──
 const MENU_EXTRACT_ALLOWED_MIMES = new Set([
     'image/jpeg',
