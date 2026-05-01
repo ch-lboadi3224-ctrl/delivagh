@@ -195,6 +195,12 @@ app.post('/api/menu/extract', (req, res) => {
     });
 });
 
+app.get('/api/gemini-models', async (req, res) => {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${process.env.GEMINI_API_KEY}`);
+    const data = await r.json();
+    res.json(data);
+});
+
 // ── ADMIN MIDDLEWARE ──
 function requireAdminKey(req, res, next) {
     const key = req.headers['x-admin-key'];
