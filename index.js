@@ -3,6 +3,8 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const rateLimit = require('express-rate-limit');
+const multer = require('multer');
+const { GoogleGenerativeAI } = require('@google/generative-ai');
 const supabase = require('./services/supabase');
 const { createClient } = require('@supabase/supabase-js');
 
@@ -77,6 +79,102 @@ async function testDB() {
     }
 }
 testDB();
+
+// ── MENU EXTRACT (image / PDF → Gemini) ──
+const MENU_EXTRACT_ALLOWED_MIMES = new Set([
+    'image/jpeg',
+    'image/png',
+    'image/webp',
+    'application/pdf'
+]);
+
+const menuExtractUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 10 * 1024 * 1024 },
+    fileFilter: (req, file, cb) => {
+        if (MENU_EXTRACT_ALLOWED_MIMES.has(file.mimetype)) {
+            cb(null, true);
+        } else {
+            cb(new Error('Invalid file type. Allowed types: JPEG, PNG, WEBP, PDF.'));
+        }
+    }
+});
+
+const MENU_PARSER_PROMPT = `You are a menu parser. Extract all menu items from this menu image or PDF.\nReturn ONLY a valid JSON array with no markdown, no explanation, just the raw JSON array.\nEach item should have: { "name": string, "price": number, "category": string, "description": string }\nIf you cannot determine a field, use empty string for text fields and 0 for price.`;
+
+function stripAndParseJsonArray(text) {
+    let s = String(text || '').trim();
+    if (s.startsWith('```')) {
+        s = s.replace(/^```(?:json)?\s*/i, '');
+        const endFence = s.lastIndexOf('```');
+        if (endFence !== -1) s = s.slice(0, endFence).trim();
+    }
+    const parsed = JSON.parse(s);
+    if (Array.isArray(parsed)) return parsed;
+    if (parsed && typeof parsed === 'object' && Array.isArray(parsed.items)) return parsed.items;
+    throw new Error('Response must be a JSON array of menu items');
+}
+
+function normalizeExtractedMenuItems(rows) {
+    return rows.map((item) => {
+        let priceNum = typeof item.price === 'number' && Number.isFinite(item.price) ? item.price : NaN;
+        if (Number.isNaN(priceNum)) {
+            const cleaned = String(item.price ?? '').replace(/[^0-9.]/g, '');
+            priceNum = parseFloat(cleaned);
+        }
+        if (Number.isNaN(priceNum) || priceNum < 0) priceNum = 0;
+        return {
+            name: String(item.name ?? '').trim(),
+            price: priceNum,
+            category: String(item.category ?? '').trim(),
+            description: String(item.description ?? '').trim()
+        };
+    });
+}
+
+app.post('/api/menu/extract', (req, res) => {
+    menuExtractUpload.single('menuFile')(req, res, async (uploadErr) => {
+        if (uploadErr) {
+            if (uploadErr.code === 'LIMIT_FILE_SIZE') {
+                return res.status(400).json({ error: 'File too large. Maximum size is 10MB.' });
+            }
+            return res.status(400).json({ error: uploadErr.message || 'Invalid file upload.' });
+        }
+        if (!req.file) {
+            return res.status(400).json({ error: 'No file uploaded. Use multipart field name menuFile (JPEG, PNG, WEBP, or PDF).' });
+        }
+        const apiKey = process.env.GEMINI_API_KEY;
+        if (!apiKey) {
+            return res.status(503).json({ error: 'Menu extraction is not configured.' });
+        }
+        try {
+            const inlineData = {
+                mimeType: req.file.mimetype,
+                data: req.file.buffer.toString('base64')
+            };
+            const genAI = new GoogleGenerativeAI(apiKey);
+            const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
+            const genResult = await model.generateContent([
+                { inlineData },
+                { text: MENU_PARSER_PROMPT }
+            ]);
+            const text = genResult.response.text();
+            let rawArr;
+            try {
+                rawArr = stripAndParseJsonArray(text);
+            } catch (parseErr) {
+                console.error('Menu extract JSON parse failed:', parseErr.message, String(text).slice(0, 600));
+                return res.status(422).json({ error: 'Could not parse menu items from the file. Try a clearer image or another PDF.' });
+            }
+            const items = normalizeExtractedMenuItems(rawArr);
+            return res.json({ items });
+        } catch (apiErr) {
+            const msg = String(apiErr.message || apiErr || 'API error');
+            console.error('Menu extract Gemini error:', msg);
+            return res.status(502).json({ error: `Menu extraction failed: ${msg}` });
+        }
+    });
+});
 
 // ── ADMIN MIDDLEWARE ──
 function requireAdminKey(req, res, next) {
