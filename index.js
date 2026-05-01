@@ -200,10 +200,26 @@ app.post('/api/menu/extract', (req, res) => {
                 return res.status(502).json({ error: `Menu extraction failed: ${errMsg}` });
             }
             const resultData = cfData.result?.response;
-            if (!Array.isArray(resultData)) {
+
+            let items;
+            if (Array.isArray(resultData)) {
+                items = resultData;
+            } else if (typeof resultData === 'string') {
+                // Handle multiple arrays separated by newlines
+                const lines = resultData.split('\n').map(l => l.trim()).filter(l => l.startsWith('['));
+                if (lines.length > 0) {
+                    items = lines.flatMap(line => {
+                        try { return JSON.parse(line); } catch { return []; }
+                    });
+                } else {
+                    const clean = resultData.replace(/```json|```/g, '').trim();
+                    items = JSON.parse(clean);
+                }
+            } else {
                 return res.status(422).json({ error: 'Could not parse menu items from the file. Try a clearer image or another PDF.' });
             }
-            const normalizedItems = normalizeExtractedMenuItems(resultData);
+
+            const normalizedItems = normalizeExtractedMenuItems(items);
             return res.json({ items: normalizedItems });
         } catch (apiErr) {
             const msg = String(apiErr.message || apiErr || 'API error');
