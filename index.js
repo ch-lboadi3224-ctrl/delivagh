@@ -183,19 +183,11 @@ app.post('/api/menu/extract', (req, res) => {
                 console.error('Menu extract Cloudflare AI error:', errMsg);
                 return res.status(502).json({ error: `Menu extraction failed: ${errMsg}` });
             }
-            const resultData = cfData.result?.response || cfData.result?.choices?.[0]?.message?.content;
-            let items;
-            if (Array.isArray(resultData)) {
-                // Already parsed array
-                items = resultData;
-            } else if (typeof resultData === 'string') {
-                // String that needs parsing - strip markdown fences if present
-                const clean = resultData.replace(/```json|```/g, '').trim();
-                items = JSON.parse(clean);
-            } else {
+            const resultData = cfData.result?.response;
+            if (!Array.isArray(resultData)) {
                 return res.status(422).json({ error: 'Could not parse menu items from the file. Try a clearer image or another PDF.' });
             }
-            const normalizedItems = normalizeExtractedMenuItems(items);
+            const normalizedItems = normalizeExtractedMenuItems(resultData);
             return res.json({ items: normalizedItems });
         } catch (apiErr) {
             const msg = String(apiErr.message || apiErr || 'API error');
