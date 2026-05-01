@@ -200,36 +200,51 @@ app.post('/api/menu/extract', (req, res) => {
                 return res.status(502).json({ error: `Menu extraction failed: ${errMsg}` });
             }
             const resultData = cfData.result?.response;
+            let items = [];
 
-            let items;
             if (Array.isArray(resultData)) {
-                items = resultData;
+              items = resultData;
             } else if (typeof resultData === 'string') {
-                // Handle multiple arrays separated by newlines
-                const lines = resultData.split('\n').map(l => l.trim()).filter(l => l.startsWith('['));
-                if (lines.length > 0) {
-                    items = lines.flatMap(line => {
-                        try { return JSON.parse(line); } catch { return []; }
-                    });
-                } else {
-                    const clean = resultData.replace(/```json|```/g, '').trim();
-                    items = JSON.parse(clean);
+              // Remove trailing punctuation and whitespace
+              let cleaned = resultData.trim().replace(/\.*$/, '').trim();
+              
+              // Try direct parse first
+              try {
+                const parsed = JSON.parse(cleaned);
+                if (Array.isArray(parsed)) {
+                  items = parsed;
                 }
-            } else {
-                return res.status(422).json({ error: 'Could not parse menu items from the file. Try a clearer image or another PDF.' });
-            }
-
-            // Clean up stringified objects in the array
-            items = items.map(item => {
-                if (typeof item === 'string') {
-                    try {
-                        return JSON.parse(item);
-                    } catch {
-                        return null;
+              } catch {
+                // Try extracting JSON array with regex
+                const match = cleaned.match(/\[[\s\S]*\]/);
+                if (match) {
+                  try {
+                    const parsed = JSON.parse(match[0]);
+                    if (Array.isArray(parsed)) {
+                      items = parsed;
                     }
+                  } catch {
+                    // Last resort: extract individual objects
+                    const objMatches = cleaned.match(/\{[^{}]*\}/g) || [];
+                    items = objMatches.map(obj => {
+                      try { return JSON.parse(obj); } catch { return null; }
+                    }).filter(Boolean);
+                  }
+                }
+              }
+              
+              // Clean up any stringified objects
+              items = items.map(item => {
+                if (typeof item === 'string') {
+                  try { return JSON.parse(item); } catch { return null; }
                 }
                 return item;
-            }).filter(item => item !== null && typeof item === 'object');
+              }).filter(item => item !== null && typeof item === 'object');
+            }
+
+            if (!items.length) {
+              return res.status(422).json({ error: 'No menu items found. Try a clearer scan.' });
+            }
 
             console.log('Parsed items before normalize:', JSON.stringify(items));
             const normalizedItems = normalizeExtractedMenuItems(items);
