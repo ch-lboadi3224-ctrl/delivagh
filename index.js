@@ -219,6 +219,19 @@ app.post('/api/menu/extract', (req, res) => {
                 return res.status(422).json({ error: 'Could not parse menu items from the file. Try a clearer image or another PDF.' });
             }
 
+            // Clean up stringified objects in the array
+            items = items.map(item => {
+                if (typeof item === 'string') {
+                    try {
+                        return JSON.parse(item);
+                    } catch {
+                        return null;
+                    }
+                }
+                return item;
+            }).filter(item => item !== null && typeof item === 'object');
+
+            console.log('Parsed items before normalize:', JSON.stringify(items));
             const normalizedItems = normalizeExtractedMenuItems(items);
             return res.json({ items: normalizedItems });
         } catch (apiErr) {
