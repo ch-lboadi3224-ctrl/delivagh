@@ -6,6 +6,7 @@ const rateLimit = require('express-rate-limit');
 const multer = require('multer');
 const supabase = require('./services/supabase');
 const { createClient } = require('@supabase/supabase-js');
+const whatsappRoutes = require('./routes/whatsapp');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -62,6 +63,7 @@ app.use(cors({
 app.use('/payment/webhook', express.raw({ type: 'application/json' }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+app.use('/', whatsappRoutes);
 
 // Admin Supabase client — uses service role key, bypasses RLS
 const adminSupabase = createClient(
@@ -407,6 +409,7 @@ async function handleCreateVendor(req, res) {
         }
         if (authUserId) {
             await adminSupabase.auth.admin.deleteUser(authUserId).catch(() => { });
+            webhookLimiter
         }
         return res.status(500).json({ error: e.message || 'Vendor creation failed.' });
     }
@@ -417,6 +420,8 @@ app.post('/api/admin/create-vendor', adminLimiter, requireAdminKey, handleCreate
 
 // ── DEBUG ROUTE (restrict to admin key in production) ──
 
+const whatsappRoutes = require('./routes/whatsapp');
+app.use('/', whatsappRoutes);
 app.get('/', (req, res) => res.send('DelivaGH API is running!'));
 
 // ── GLOBAL ERROR HANDLER ──
