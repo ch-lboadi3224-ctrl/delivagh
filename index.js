@@ -420,8 +420,7 @@ app.post('/api/admin/create-vendor', adminLimiter, requireAdminKey, handleCreate
 
 // ── DEBUG ROUTE (restrict to admin key in production) ──
 
-const whatsappRoutes = require('./routes/whatsapp');
-app.use('/', whatsappRoutes);
+
 app.get('/', (req, res) => res.send('DelivaGH API is running!'));
 
 // ── GLOBAL ERROR HANDLER ──
