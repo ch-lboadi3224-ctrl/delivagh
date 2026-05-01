@@ -99,8 +99,6 @@ const menuExtractUpload = multer({
     }
 });
 
-const MENU_PARSER_PROMPT = `You are a menu parser. Extract all menu items from this menu image or PDF.\nReturn ONLY a valid JSON array with no markdown, no explanation, just the raw JSON array.\nEach item should have: { "name": string, "price": number, "category": string, "description": string }\nIf you cannot determine a field, use empty string for text fields and 0 for price.`;
-
 function stripAndParseJsonArray(text) {
     let s = String(text || '').trim();
     if (s.startsWith('```')) {
@@ -142,40 +140,35 @@ app.post('/api/menu/extract', (req, res) => {
         if (!req.file) {
             return res.status(400).json({ error: 'No file uploaded. Use multipart field name menuFile (JPEG, PNG, WEBP, or PDF).' });
         }
-        const apiKey = process.env.GEMINI_API_KEY;
-        if (!apiKey) {
+        const cfAccountId = process.env.CF_ACCOUNT_ID;
+        const cfApiToken = process.env.CF_API_TOKEN;
+        if (!cfAccountId || !cfApiToken) {
             return res.status(503).json({ error: 'Menu extraction is not configured.' });
         }
         try {
-            const response = await fetch(
-                `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+            const cfResponse = await fetch(
+                `https://api.cloudflare.com/client/v4/accounts/${cfAccountId}/ai/run/@cf/llava-1.5-7b-hf`,
                 {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: {
+                        'Authorization': `Bearer ${cfApiToken}`,
+                        'Content-Type': 'application/json'
+                    },
                     body: JSON.stringify({
-                        contents: [{
-                            parts: [
-                                { text: MENU_PARSER_PROMPT },
-                                {
-                                    inline_data: {
-                                        mime_type: req.file.mimetype,
-                                        data: req.file.buffer.toString('base64')
-                                    }
-                                }
-                            ]
-                        }]
+                        prompt: 'You are a menu parser. Extract all menu items from this menu image. Return ONLY a valid JSON array with no markdown, no explanation, just the raw JSON array. Each item should have: { "name": string, "price": number, "category": string, "description": string }',
+                        image: Array.from(req.file.buffer)
                     })
                 }
             );
-            const geminiData = await response.json();
-            if (!response.ok || geminiData.error) {
-                const errMsg = geminiData?.error?.message || `HTTP ${response.status}`;
-                console.error('Menu extract Gemini REST error:', errMsg);
+            const cfData = await cfResponse.json();
+            if (!cfResponse.ok || cfData.error || cfData.success === false) {
+                const errMsg = cfData?.errors?.[0]?.message || cfData?.error?.message || `HTTP ${cfResponse.status}`;
+                console.error('Menu extract Cloudflare AI error:', errMsg);
                 return res.status(502).json({ error: `Menu extraction failed: ${errMsg}` });
             }
-            const text = geminiData.candidates?.[0]?.content?.parts?.[0]?.text;
+            const text = cfData.result?.response;
             if (text == null || text === '') {
-                console.error('Menu extract: empty Gemini candidates', JSON.stringify(geminiData).slice(0, 800));
+                console.error('Menu extract: empty Cloudflare AI response', JSON.stringify(cfData).slice(0, 800));
                 return res.status(502).json({ error: 'Menu extraction failed: empty model response.' });
             }
             let rawArr;
@@ -189,7 +182,7 @@ app.post('/api/menu/extract', (req, res) => {
             return res.json({ items });
         } catch (apiErr) {
             const msg = String(apiErr.message || apiErr || 'API error');
-            console.error('Menu extract Gemini error:', msg);
+            console.error('Menu extract Cloudflare AI error:', msg);
             return res.status(502).json({ error: `Menu extraction failed: ${msg}` });
         }
     });
