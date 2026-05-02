@@ -169,12 +169,15 @@ async function buildMenuReplyForBusiness(businessName) {
     }
     let out = '📋 *' + businessName + ' — Menu*\n\n';
     menuItems.forEach((item, i) => {
-        out += (i + 1) + '. ' + item.item_name + ' — GHS ' + parseFloat(item.item_price).toFixed(2);
+        out += (i + 1) + '. ' + item.item_name;
+        if (item.image_url) out += ' [HAS_IMAGE]';
+        out += ' — GHS ' + parseFloat(item.item_price).toFixed(2);
         if (item.item_description) out += '\n   ' + item.item_description;
         out += '\n';
     });
     out += '\nTell me what you\'d like to order!';
-    return out;
+    // Strip [HAS_IMAGE] markers from the customer-facing reply
+    return out.replace(/ \[HAS_IMAGE\]/g, '');
 }
 
 async function getBusinessSettings(businessName) {
@@ -614,6 +617,34 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
     if (menuError) console.log('Menu fetch error:', menuError.message);
     console.log('Menu items fetched for', selectedBusiness, ':', menuItems?.length || 0);
 
+    // ── PICTURE REQUEST ──
+    const lastBot = [...conversationHistory].reverse().find(h => h.role === 'assistant')?.content || '';
+    if (/would you like to see a picture/i.test(lastBot) && /^(yes|yeah|yep|sure|ok|okay|show me|send it|yes please)$/i.test(incomingMsg.trim().toLowerCase())) {
+        const itemMatch = lastBot.match(/picture of ([^?]+)\?/i);
+        if (itemMatch) {
+            const itemName = itemMatch[1].trim();
+            const matchedItem = (menuItems || []).find(m => m.item_name.toLowerCase() === itemName.toLowerCase() && m.image_url);
+            if (matchedItem) {
+                const phoneToken = process.env.META_PHONE_NUMBER_ID;
+                const accessToken = process.env.META_ACCESS_TOKEN;
+                const recipient = fromNumber.replace(/^whatsapp:/i, '').replace(/\D/g, '');
+                try {
+                    await fetch(`https://graph.facebook.com/v19.0/${phoneToken}/messages`, {
+                        method: 'POST',
+                        headers: { 'Authorization': `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            messaging_product: 'whatsapp',
+                            to: recipient,
+                            type: 'image',
+                            image: { link: matchedItem.image_url, caption: matchedItem.item_name + ' — GHS ' + parseFloat(matchedItem.item_price).toFixed(2) }
+                        })
+                    });
+                } catch (e) { console.error('Picture send error:', e.message); }
+                return 'Here you go! 📸 Would you like to add ' + matchedItem.item_name + ' to your order?';
+            }
+        }
+    }
+
     const normalizedInput = normalizeTypos(incomingMsg);
     let phaseHint = null;
     let messageForAi = normalizedInput;
@@ -834,7 +865,9 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
         if (!orderSavedOk) {
             cleanResponse = 'Sorry, I could not place your order right now due to a temporary issue. Please reply *Place order* and I will retry.';
         } else if (!cleanResponse.toLowerCase().includes('order received') && !cleanResponse.toLowerCase().includes('placed')) {
-            cleanResponse = cleanResponse + '\n\n✅ *Order received!* The vendor will see it on their dashboard. You\'ll get updates here.';
+            const { data: bizContact } = await supabase.from('businesses').select('contact_number').eq('name', selectedBusiness).single();
+            const contactLine = bizContact?.contact_number ? `\n📞 You can reach ${selectedBusiness} directly on ${bizContact.contact_number}` : '';
+            cleanResponse = cleanResponse + '\n\n✅ *Order received!* The vendor will see it on their dashboard. You\'ll get updates here.' + contactLine;
         }
 
         const assistantStore = orderSavedOk ? cleanResponse + '\n[ORDER_SAVED]' : cleanResponse;

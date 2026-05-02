@@ -19,7 +19,7 @@ async function processMessage(customerMessage, businessName, menuItems, conversa
     const businessContext = clampBusinessContext(options.businessContext);
 
     const menuText = menuItems.map((item, i) =>
-        (i + 1) + '. ' + item.item_name + ' - GHS ' + parseFloat(item.item_price).toFixed(2) + ' (' + (item.item_description || '') + ')'
+        (i + 1) + '. ' + item.item_name + (item.image_url ? ' [HAS_IMAGE]' : '') + ' - GHS ' + parseFloat(item.item_price).toFixed(2) + ' (' + (item.item_description || '') + ')'
     ).join('\n');
 
     const cartText = currentCart && currentCart.length > 0
@@ -188,6 +188,12 @@ INTENT & FLEXIBILITY:
 
 MENU:${hasVendorIdentity ? ' (this is the shop product list — describe it using BUSINESS IDENTITY, not as food unless identity says food)' : ''}
 ${menuText}
+
+ITEM IMAGES:
+- Some items are marked with [HAS_IMAGE] in the menu above. This means a photo is available for that item.
+- If a customer seems interested in a specific item that has [HAS_IMAGE], you MAY offer to show them a picture by saying exactly: "Would you like to see a picture of [item name]? Reply YES to see it."
+- Only offer this once per item per conversation. Never mention images for items that do NOT have [HAS_IMAGE].
+- Do NOT mention [HAS_IMAGE] to the customer — it is an internal marker only.
 
 CUSTOMER'S CURRENT CART:
 ${cartText}
