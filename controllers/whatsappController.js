@@ -397,8 +397,9 @@ function isInActiveCheckoutFlow(activeSession, conversationHistory, currentCart)
     const lastBotText = lastAssistant ? lastAssistant.content : '';
     if (!lastBotText) return false;
 
-    // If there's an active conversation, don't allow feedback to interrupt
-    if (conversationHistory.length > 0) return true;
+    // Don't block feedback if the last bot message was a rating request
+    if (/rating from 1 to 5/i.test(lastBotText) || /give us a rating/i.test(lastBotText) || /rate your (order|experience)/i.test(lastBotText)) return false;
+    if (conversationHistory.length > 0 && activeSession?.checkout_phase) return true;
 
     return (
         (/reply 1 or 2/i.test(lastBotText) && /momo|cash|pay on/i.test(lastBotText)) ||
@@ -419,6 +420,30 @@ async function handleIncomingMessage(req, res) {
 async function getBotReply(rawIncomingMsg, fromNumber) {
     const incomingMsg = sanitizeUserInput(rawIncomingMsg);
     if (!incomingMsg) return 'Welcome to DelivaGH! Send "Hi" to get started.';
+
+    // ── PRIORITY: RATING REPLY ──
+    {
+        const { data: earlyHistory } = await supabase
+            .from('conversation_history')
+            .select('*')
+            .eq('customer_phone', fromNumber)
+            .order('created_at', { ascending: true })
+            .limit(28);
+        const earlyConvHistory = earlyHistory || [];
+        const lastAssistantMsg = [...earlyConvHistory].reverse().find(h => h.role === 'assistant')?.content || '';
+        if (/rating from 1 to 5/i.test(lastAssistantMsg) && /^[1-5]$/.test(incomingMsg.trim())) {
+            const { data: earlySession } = await supabase
+                .from('customer_sessions')
+                .select('business_name')
+                .eq('customer_phone', fromNumber)
+                .order('created_at', { ascending: false })
+                .limit(1);
+            const earlyBusiness = earlySession && earlySession.length > 0 ? earlySession[0].business_name : null;
+            const feedbackReply = await tryProcessFeedbackMessage(incomingMsg, fromNumber, earlyBusiness);
+            if (feedbackReply) return feedbackReply;
+        }
+    }
+
     const msgLower = incomingMsg.toLowerCase().trim();
 
     const { data: businesses } = await supabase
