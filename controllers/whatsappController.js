@@ -433,8 +433,7 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
             .order('created_at', { ascending: true })
             .limit(28);
         const earlyConvHistory = earlyHistory || [];
-        const lastAssistantMsg = [...earlyConvHistory].reverse().find(h => h.role === 'assistant')?.content || '';
-        if (/rating from 1 to 5/i.test(lastAssistantMsg) && /^[1-5]$/.test(incomingMsg.trim())) {
+        if (earlyConvHistory.length > 0) {
             const { data: earlySession } = await supabase
                 .from('customer_sessions')
                 .select('business_name')
@@ -442,8 +441,13 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                 .order('created_at', { ascending: false })
                 .limit(1);
             const earlyBusiness = earlySession && earlySession.length > 0 ? earlySession[0].business_name : null;
-            const feedbackReply = await tryProcessFeedbackMessage(incomingMsg, fromNumber, earlyBusiness);
-            if (feedbackReply) return feedbackReply;
+            if (earlyBusiness) {
+                const lastAssistantMsg = [...earlyConvHistory].reverse().find(h => h.role === 'assistant')?.content || '';
+                if (/rating from 1 to 5/i.test(lastAssistantMsg) && /^[1-5]$/.test(incomingMsg.trim())) {
+                    const feedbackReply = await tryProcessFeedbackMessage(incomingMsg, fromNumber, earlyBusiness);
+                    if (feedbackReply) return feedbackReply;
+                }
+            }
         }
     }
 
@@ -619,7 +623,11 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
 
     // ── PICTURE REQUEST ──
     const lastBot = [...conversationHistory].reverse().find(h => h.role === 'assistant')?.content || '';
-    if (/would you like to see a picture/i.test(lastBot) && /^(yes|yeah|yep|sure|ok|okay|show me|send it|yes please)$/i.test(incomingMsg.trim().toLowerCase())) {
+    if (
+        /would you like to see a picture/i.test(lastBot) &&
+        !/would you like to add/i.test(lastBot) &&
+        /^(yes|yeah|yep|sure|ok|okay|show me|send it|yes please)$/i.test(incomingMsg.trim().toLowerCase())
+    ) {
         const itemMatch = lastBot.match(/picture of ([^?]+)\?/i);
         if (itemMatch) {
             const itemName = itemMatch[1].trim();
@@ -865,8 +873,19 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
         if (!orderSavedOk) {
             cleanResponse = 'Sorry, I could not place your order right now due to a temporary issue. Please reply *Place order* and I will retry.';
         } else if (!cleanResponse.toLowerCase().includes('order received') && !cleanResponse.toLowerCase().includes('placed')) {
-            const { data: bizContact } = await supabase.from('businesses').select('contact_number').eq('name', selectedBusiness).single();
-            const contactLine = bizContact?.contact_number ? `\n📞 You can reach ${selectedBusiness} directly on ${bizContact.contact_number}` : '';
+            let contactLine = '';
+            try {
+                let bizContact = null;
+                const { data: d1 } = await supabase.from('businesses').select('contact_number').eq('name', selectedBusiness).maybeSingle();
+                if (d1) bizContact = d1;
+                if (!bizContact) {
+                    const { data: d2 } = await supabase.from('businesses').select('contact_number').eq('business_name', selectedBusiness).maybeSingle();
+                    if (d2) bizContact = d2;
+                }
+                if (bizContact?.contact_number && String(bizContact.contact_number).trim()) {
+                    contactLine = '\n📞 You can reach *' + selectedBusiness + '* directly on ' + String(bizContact.contact_number).trim();
+                }
+            } catch (e) { console.log('contact fetch error:', e.message); }
             cleanResponse = cleanResponse + '\n\n✅ *Order received!* The vendor will see it on their dashboard. You\'ll get updates here.' + contactLine;
         }
 
