@@ -623,7 +623,9 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
 
     // ── PICTURE REQUEST ──
     const lastBot = [...conversationHistory].reverse().find(h => h.role === 'assistant')?.content || '';
+    const picAlreadySent = activeSession?.checkout_phase?.startsWith('picture_sent_');
     if (
+        !picAlreadySent &&
         /would you like to see a picture/i.test(lastBot) &&
         !/would you like to add/i.test(lastBot) &&
         /^(yes|yeah|yep|sure|ok|okay|show me|send it|yes please)$/i.test(incomingMsg.trim().toLowerCase())
@@ -648,6 +650,12 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                         })
                     });
                 } catch (e) { console.error('Picture send error:', e.message); }
+                try {
+                    await supabase.from('customer_sessions')
+                        .update({ checkout_phase: 'picture_sent_' + matchedItem.item_name.toLowerCase().replace(/\s+/g, '_') })
+                        .eq('customer_phone', fromNumber)
+                        .eq('business_name', selectedBusiness);
+                } catch (e) { /* non-critical */ }
                 return 'Here you go! 📸 Would you like to add ' + matchedItem.item_name + ' to your order?';
             }
         }
@@ -872,7 +880,7 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
 
         if (!orderSavedOk) {
             cleanResponse = 'Sorry, I could not place your order right now due to a temporary issue. Please reply *Place order* and I will retry.';
-        } else if (!cleanResponse.toLowerCase().includes('order received') && !cleanResponse.toLowerCase().includes('placed')) {
+        } else {
             let contactLine = '';
             try {
                 let bizContact = null;
@@ -886,7 +894,11 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                     contactLine = '\n📞 You can reach *' + selectedBusiness + '* directly on ' + String(bizContact.contact_number).trim();
                 }
             } catch (e) { console.log('contact fetch error:', e.message); }
-            cleanResponse = cleanResponse + '\n\n✅ *Order received!* The vendor will see it on their dashboard. You\'ll get updates here.' + contactLine;
+            if (!cleanResponse.toLowerCase().includes('order received') && !cleanResponse.toLowerCase().includes('placed')) {
+                cleanResponse = cleanResponse + '\n\n✅ *Order received!* The vendor will see it on their dashboard. You\'ll get updates here.' + contactLine;
+            } else {
+                cleanResponse = cleanResponse + contactLine;
+            }
         }
 
         const assistantStore = orderSavedOk ? cleanResponse + '\n[ORDER_SAVED]' : cleanResponse;
