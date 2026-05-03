@@ -949,20 +949,39 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                     await supabase.from('carts').delete().eq('customer_phone', fromNumber).eq('business_name', selectedBusiness);
                 }
 
-                if (settings.auto_accept && savedOrder && savedOrder.length > 0 && order.payment_method === 'momo') {
+                if (settings.auto_accept && savedOrder && savedOrder.length > 0) {
+                    const orderId = savedOrder[0].id;
+                    const shortId = orderId.substring(0, 8).toUpperCase();
+                    
+                    // Send auto-confirm WhatsApp notification to customer
                     try {
-                        const { initializePayment } = require('../services/paystack');
-                        const customerEmail = fromNumber.replace('whatsapp:', '').replace('+', '').replace(/\D/g, '') + '@delivagh.com';
-                        const totalAmount = parseFloat(order.total) || 0;
-                        if (totalAmount > 0) {
-                            const { data: bizData } = await supabase.from('businesses').select('split_code').eq('name', selectedBusiness).single();
-                            const splitCode = bizData?.split_code || null;
-                            const payment = await initializePayment(customerEmail, totalAmount, savedOrder[0].id, fromNumber.replace('whatsapp:', ''), splitCode);
-                            if (payment && payment.authorization_url) {
-                                cleanResponse = cleanResponse + '\n\nYour order has been auto-confirmed! 🎉 Pay here:\n' + payment.authorization_url;
-                            }
+                        let contactLine = '';
+                        try {
+                            const { data: bizContact } = await supabase.from('businesses').select('contact_number').eq('name', selectedBusiness).maybeSingle();
+                            if (bizContact?.contact_number) contactLine = '\n📞 Reach us on ' + bizContact.contact_number;
+                        } catch (_) {}
+                        
+                        if (order.payment_method === 'momo') {
+                            try {
+                                const { initializePayment } = require('../services/paystack');
+                                const customerEmail = fromNumber.replace('whatsapp:', '').replace('+', '').replace(/\D/g, '') + '@delivagh.com';
+                                const totalAmount = parseFloat(order.total) || 0;
+                                if (totalAmount > 0) {
+                                    const { data: bizData } = await supabase.from('businesses').select('split_code').eq('name', selectedBusiness).single();
+                                    const splitCode = bizData?.split_code || null;
+                                    const payment = await initializePayment(customerEmail, totalAmount, orderId, fromNumber.replace('whatsapp:', ''), splitCode);
+                                    if (payment && payment.authorization_url) {
+                                        const confirmMsg = '✅ Your order #' + shortId + ' has been confirmed!\n\nPlease pay GHS ' + order.total + ' here:\n' + payment.authorization_url + contactLine;
+                                        await sendWhatsApp(fromNumber, confirmMsg);
+                                    }
+                                }
+                            } catch (e) { console.log('Auto-accept payment error:', e.message); }
+                        } else {
+                            // Cash order auto-confirm
+                            const confirmMsg = '✅ Your order #' + shortId + ' has been confirmed! 🎉\nPlease have GHS ' + order.total + ' ready on ' + (order.delivery_type === 'delivery' ? 'delivery' : 'pickup') + '.' + contactLine;
+                            await sendWhatsApp(fromNumber, confirmMsg);
                         }
-                    } catch (e) { console.log('Auto-accept payment error:', e.message); }
+                    } catch (e) { console.log('Auto-accept notify error:', e.message); }
                 }
 
             } catch (e) { console.log('Order save error:', e.message); }
@@ -1149,48 +1168,51 @@ async function processInBackground(incomingMsg, fromNumber) {
             // ── SMART BUTTON / LIST DETECTION ──
             let interactiveSent = false;
             
+            // Strip emojis from reply for pattern matching only
+            const replyForMatch = replyMessage.replace(/[\u{1F000}-\u{1FFFF}]|[\u{2600}-\u{27FF}]/gu, '').trim();
+
             // Business selection list
-            if (/please select a business|welcome to delivagh/i.test(replyMessage) && /1\./i.test(replyMessage)) {
+            if (/please select a business|welcome to delivagh/i.test(replyForMatch) && /1\./.test(replyForMatch)) {
                 const lines = replyMessage.split('\n').filter(l => /^\d+\./.test(l.trim()));
                 if (lines.length > 0) {
                     const rows = lines.map((line, i) => {
                         const name = line.replace(/^\d+\.\s*/, '').trim();
                         return { id: 'biz_' + i + '_' + name.toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 50), title: name.slice(0, 24), description: '' };
                     });
-                    const headerText = replyMessage.split('\n')[0].trim() || 'Welcome to DelivaGH!';
+                    const headerText = 'Welcome to DelivaGH! 🚀';
                     const bodyText = 'Tap below to select a business and start ordering.';
                     interactiveSent = await sendInteractiveList(fromNumber, headerText + '\n\n' + bodyText, 'Select Business', [{ title: 'Available Businesses', rows }]);
                 }
             }
             // Pickup or Delivery
-            else if (/pickup or delivery\?/i.test(replyMessage)) {
-                const body = replyMessage.replace(/pickup or delivery\?/i, '').trim() || 'How would you like to receive your order?';
-                interactiveSent = await sendInteractiveButtons(fromNumber, body + '\n\nPickup or Delivery?',
+            else if (/pickup or delivery/i.test(replyForMatch)) {
+                interactiveSent = await sendInteractiveButtons(fromNumber, replyForMatch.replace(/pickup or delivery\??/i, '').trim() + '\n\nHow would you like to receive your order?',
                     [{ id: 'pickup', title: 'Pickup' }, { id: 'delivery', title: 'Delivery' }]);
             }
             // MoMo or Cash payment
-            else if (/how would you like to pay|reply 1 or 2/i.test(replyMessage) && /momo/i.test(replyMessage)) {
-                interactiveSent = await sendInteractiveButtons(fromNumber, replyMessage.replace(/reply 1 or 2/i, '').trim(),
+            else if (/how would you like to pay|reply 1 or 2/i.test(replyForMatch) && /momo/i.test(replyForMatch)) {
+                const cleanBody = replyForMatch.replace(/reply 1 or 2/i, '').replace(/1\.\s*momo/i, '').replace(/2\.\s*cash/i, '').trim();
+                interactiveSent = await sendInteractiveButtons(fromNumber, cleanBody || 'How would you like to pay?',
                     [{ id: 'momo', title: 'MoMo' }, { id: 'cash', title: 'Cash' }]);
             }
             // Same number or different
-            else if (/reach you on this whatsapp number, or a different one/i.test(replyMessage)) {
-                interactiveSent = await sendInteractiveButtons(fromNumber, replyMessage,
+            else if (/reach you on this whatsapp|same.*number.*different|different.*number/i.test(replyForMatch)) {
+                interactiveSent = await sendInteractiveButtons(fromNumber, replyForMatch,
                     [{ id: 'same', title: 'Same number' }, { id: 'different', title: 'Different number' }]);
             }
             // Add more or checkout
-            else if (/add more or checkout\?/i.test(replyMessage)) {
-                interactiveSent = await sendInteractiveButtons(fromNumber, replyMessage,
+            else if (/add more or checkout/i.test(replyForMatch)) {
+                interactiveSent = await sendInteractiveButtons(fromNumber, replyForMatch.replace(/add more or checkout\??/i, '').trim() || 'What would you like to do?',
                     [{ id: 'checkout', title: 'Checkout' }, { id: 'add more', title: 'Add more' }]);
             }
             // Picture offer
-            else if (/would you like to see a picture of/i.test(replyMessage)) {
-                interactiveSent = await sendInteractiveButtons(fromNumber, replyMessage.replace(/reply yes to see it\.?/i, '').trim(),
+            else if (/would you like to see a picture of/i.test(replyForMatch)) {
+                interactiveSent = await sendInteractiveButtons(fromNumber, replyForMatch.replace(/reply yes to see it\.?/i, '').trim(),
                     [{ id: 'yes', title: 'Yes please' }, { id: 'no', title: 'No thanks' }]);
             }
             // Add item to order offer
-            else if (/would you like to add .+ to your order\?/i.test(replyMessage)) {
-                interactiveSent = await sendInteractiveButtons(fromNumber, replyMessage,
+            else if (/would you like to add .+ to your order/i.test(replyForMatch)) {
+                interactiveSent = await sendInteractiveButtons(fromNumber, replyForMatch,
                     [{ id: 'yes', title: 'Yes, add it' }, { id: 'no', title: 'No thanks' }]);
             }
 
