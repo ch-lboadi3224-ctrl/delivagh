@@ -475,6 +475,21 @@ async function handleIncomingMessage(req, res) {
 }
 
 async function getBotReply(rawIncomingMsg, fromNumber) {
+    // ── GLOBAL BOT SWITCH CHECK ──
+    try {
+        const { data: botSettings } = await supabase
+            .from('bot_settings')
+            .select('bot_active, offline_message')
+            .eq('id', 1)
+            .maybeSingle();
+        if (botSettings && botSettings.bot_active === false) {
+            return botSettings.offline_message || "Sorry, we are currently unavailable. Please try again later. 🙏";
+        }
+    } catch (e) {
+        console.warn('[bot switch] check failed:', e.message);
+        // Fail open — if check fails, let bot continue
+    }
+
     const incomingMsg = sanitizeUserInput(rawIncomingMsg);
     if (!incomingMsg) return 'Welcome to DelivaGH! Send "Hi" to get started.';
 
