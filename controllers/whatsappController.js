@@ -26,6 +26,27 @@ async function sendInteractiveButtons(to, bodyText, buttons) {
     const accessToken = process.env.META_ACCESS_TOKEN;
     const recipient = String(to).replace(/^whatsapp:/i, '').replace(/\D/g, '');
     try {
+        // Meta requirements: body max 1024 chars, button titles max 20 chars, no leading/trailing spaces
+        const safeBody = String(bodyText || '').slice(0, 1024).trim();
+        const safeButtons = buttons.map((btn, i) => ({
+            type: 'reply',
+            reply: {
+                id: ('btn_' + i + '_' + btn.id).slice(0, 256),
+                title: String(btn.title).slice(0, 20).trim()
+            }
+        }));
+        if (!safeBody) { console.warn('[buttons] empty body, skipping'); return false; }
+        const payload = {
+            messaging_product: 'whatsapp',
+            to: recipient,
+            type: 'interactive',
+            interactive: {
+                type: 'button',
+                body: { text: safeBody },
+                action: { buttons: safeButtons }
+            }
+        };
+        console.log('[buttons] sending to', recipient, 'body:', safeBody.slice(0, 60), 'buttons:', safeButtons.map(b => b.reply.title));
         const response = await fetch(
             `https://graph.facebook.com/v19.0/${phoneToken}/messages`,
             {
@@ -34,26 +55,16 @@ async function sendInteractiveButtons(to, bodyText, buttons) {
                     'Authorization': `Bearer ${accessToken}`,
                     'Content-Type': 'application/json'
                 },
-                body: JSON.stringify({
-                    messaging_product: 'whatsapp',
-                    to: recipient,
-                    type: 'interactive',
-                    interactive: {
-                        type: 'button',
-                        body: { text: bodyText },
-                        action: {
-                            buttons: buttons.map((btn, i) => ({
-                                type: 'reply',
-                                reply: { id: 'btn_' + i + '_' + btn.id, title: btn.title }
-                            }))
-                        }
-                    }
-                })
+                body: JSON.stringify(payload)
             }
         );
         const data = await response.json();
-        if (!response.ok) console.error('[buttons] Meta error:', JSON.stringify(data));
-        return response.ok;
+        if (!response.ok) {
+            console.error('[buttons] Meta error:', JSON.stringify(data));
+            return false;
+        }
+        console.log('[buttons] sent ok, id:', data?.messages?.[0]?.id);
+        return true;
     } catch (e) {
         console.error('[buttons] fetch error:', e.message);
         return false;
@@ -1132,34 +1143,34 @@ async function processInBackground(incomingMsg, fromNumber) {
             if (/pickup or delivery\?/i.test(replyMessage)) {
                 buttonsSent = await sendInteractiveButtons(fromNumber,
                     replyMessage.replace(/pickup or delivery\?/i, '').trim() || 'How would you like to receive your order?',
-                    [{ id: 'pickup', title: '🏃 Pickup' }, { id: 'delivery', title: '🛵 Delivery' }]
+                    [{ id: 'pickup', title: 'Pickup' }, { id: 'delivery', title: 'Delivery' }]
                 );
             } else if (/how would you like to pay|reply 1 or 2|1\.\s*momo|momo.*cash/i.test(replyMessage)) {
                 buttonsSent = await sendInteractiveButtons(fromNumber,
                     replyMessage,
-                    [{ id: 'momo', title: '📱 MoMo' }, { id: 'cash', title: '💵 Cash' }]
+                    [{ id: 'momo', title: 'MoMo' }, { id: 'cash', title: 'Cash' }]
                 );
             } else if (/same.*whatsapp.*different|reach you on this whatsapp/i.test(replyMessage)) {
                 buttonsSent = await sendInteractiveButtons(fromNumber,
                     replyMessage,
-                    [{ id: 'same', title: '✅ Same number' }, { id: 'different', title: '📞 Different number' }]
+                    [{ id: 'same', title: 'Same number' }, { id: 'different', title: 'Different number' }]
                 );
             } else if (/add more or checkout\?/i.test(replyMessage)) {
                 buttonsSent = await sendInteractiveButtons(fromNumber,
                     replyMessage,
-                    [{ id: 'checkout', title: '✅ Checkout' }, { id: 'more', title: '➕ Add more' }]
+                    [{ id: 'checkout', title: 'Checkout' }, { id: 'more', title: 'Add more' }]
                 );
             } else if (/would you like to see a picture/i.test(replyMessage)) {
                 buttonsSent = await sendInteractiveButtons(fromNumber,
                     replyMessage.replace(/reply yes to see it\.?/i, '').trim(),
-                    [{ id: 'yes', title: '📸 Yes please' }, { id: 'no', title: '❌ No thanks' }]
+                    [{ id: 'yes', title: 'Yes please' }, { id: 'no', title: 'No thanks' }]
                 );
             } else if (/would you like to add .+ to your order\?/i.test(replyMessage)) {
                 const itemMatch = replyMessage.match(/would you like to add (.+?) to your order/i);
                 const itemName = itemMatch ? itemMatch[1] : 'this item';
                 buttonsSent = await sendInteractiveButtons(fromNumber,
                     replyMessage,
-                    [{ id: 'yes', title: '✅ Yes, add it' }, { id: 'no', title: '❌ No thanks' }]
+                    [{ id: 'yes', title: 'Yes, add it' }, { id: 'no', title: 'No thanks' }]
                 );
             }
 
