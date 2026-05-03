@@ -256,6 +256,12 @@ CONTACT PHONE STEP:
 
 LANGUAGE: Mirror the customer exactly — Pidgin, English, mix — whatever they use.
 
+RESPONSE LENGTH (STRICT):
+- Keep ALL replies to 3 lines or fewer. No essays. No long explanations.
+- One idea per message. If you need to ask something, ask ONE thing only.
+- Never use more than 2 emojis per message.
+- If the customer asks something simple, answer in one line.
+
 ${examplesBlock}
 
 ${learningsBlock ? `
@@ -268,7 +274,7 @@ ${historyText}`;
 
     const response = await groq.chat.completions.create({
         model: 'llama-3.3-70b-versatile',
-        max_tokens: 1024,
+        max_tokens: 512,
         messages: [
             { role: 'system', content: systemPrompt },
             { role: 'user', content: customerMessage }

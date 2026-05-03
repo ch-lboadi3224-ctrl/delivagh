@@ -21,6 +21,45 @@ const metaMessageTail = new Map();
 const seenMetaMessageIds = new Set();
 const lastProcessedMetaTimestamp = new Map();
 
+async function sendInteractiveButtons(to, bodyText, buttons) {
+    const phoneToken = process.env.META_PHONE_NUMBER_ID;
+    const accessToken = process.env.META_ACCESS_TOKEN;
+    const recipient = String(to).replace(/^whatsapp:/i, '').replace(/\D/g, '');
+    try {
+        const response = await fetch(
+            `https://graph.facebook.com/v19.0/${phoneToken}/messages`,
+            {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${accessToken}`,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    messaging_product: 'whatsapp',
+                    to: recipient,
+                    type: 'interactive',
+                    interactive: {
+                        type: 'button',
+                        body: { text: bodyText },
+                        action: {
+                            buttons: buttons.map((btn, i) => ({
+                                type: 'reply',
+                                reply: { id: 'btn_' + i + '_' + btn.id, title: btn.title }
+                            }))
+                        }
+                    }
+                })
+            }
+        );
+        const data = await response.json();
+        if (!response.ok) console.error('[buttons] Meta error:', JSON.stringify(data));
+        return response.ok;
+    } catch (e) {
+        console.error('[buttons] fetch error:', e.message);
+        return false;
+    }
+}
+
 function shouldProcessMetaMessageId(messageId) {
     if (!messageId) return true;
     if (seenMetaMessageIds.has(messageId)) return false;
@@ -106,10 +145,25 @@ function collectWhatsAppTextMessagesFromPayload(body) {
     for (const entry of body.entry || []) {
         for (const change of entry.changes || []) {
             for (const message of change.value?.messages || []) {
+                const fromNumber = 'whatsapp:+' + (change.value?.contacts?.[0]?.wa_id || message.from);
+                // Handle interactive button replies
+                if (message.type === 'interactive' && message.interactive?.type === 'button_reply') {
+                    const btnTitle = message.interactive.button_reply?.title || '';
+                    const btnId = message.interactive.button_reply?.id || '';
+                    // Extract clean value from button id (btn_0_pickup → pickup)
+                    const cleanId = btnId.replace(/^btn_\d+_/, '');
+                    out.push({
+                        fromNumber,
+                        incomingMsg: cleanId || btnTitle,
+                        messageId: message.id,
+                        timestampSec: parseInt(message.timestamp || '0', 10)
+                    });
+                    continue;
+                }
                 if (message.type !== 'text') continue;
                 const incomingMsg = message.text?.body;
                 if (!incomingMsg) continue;
-                out.push({ fromNumber: 'whatsapp:+' + message.from, incomingMsg, messageId: message.id, timestampSec: message.timestamp });
+                out.push({ fromNumber, incomingMsg, messageId: message.id, timestampSec: message.timestamp });
             }
         }
     }
@@ -1057,7 +1111,46 @@ async function processInBackground(incomingMsg, fromNumber) {
 
         try {
             console.log('Attempting sendWhatsApp to ' + fromNumber);
-            await sendWhatsApp(fromNumber, replyMessage);
+            // ── SMART BUTTON DETECTION ──
+            let buttonsSent = false;
+
+            if (/pickup or delivery\?/i.test(replyMessage)) {
+                buttonsSent = await sendInteractiveButtons(fromNumber,
+                    replyMessage.replace(/pickup or delivery\?/i, '').trim() || 'How would you like to receive your order?',
+                    [{ id: 'pickup', title: '🏃 Pickup' }, { id: 'delivery', title: '🛵 Delivery' }]
+                );
+            } else if (/how would you like to pay|reply 1 or 2|1\.\s*momo|momo.*cash/i.test(replyMessage)) {
+                buttonsSent = await sendInteractiveButtons(fromNumber,
+                    replyMessage,
+                    [{ id: 'momo', title: '📱 MoMo' }, { id: 'cash', title: '💵 Cash' }]
+                );
+            } else if (/same.*whatsapp.*different|reach you on this whatsapp/i.test(replyMessage)) {
+                buttonsSent = await sendInteractiveButtons(fromNumber,
+                    replyMessage,
+                    [{ id: 'same', title: '✅ Same number' }, { id: 'different', title: '📞 Different number' }]
+                );
+            } else if (/add more or checkout\?/i.test(replyMessage)) {
+                buttonsSent = await sendInteractiveButtons(fromNumber,
+                    replyMessage,
+                    [{ id: 'checkout', title: '✅ Checkout' }, { id: 'more', title: '➕ Add more' }]
+                );
+            } else if (/would you like to see a picture/i.test(replyMessage)) {
+                buttonsSent = await sendInteractiveButtons(fromNumber,
+                    replyMessage.replace(/reply yes to see it\.?/i, '').trim(),
+                    [{ id: 'yes', title: '📸 Yes please' }, { id: 'no', title: '❌ No thanks' }]
+                );
+            } else if (/would you like to add .+ to your order\?/i.test(replyMessage)) {
+                const itemMatch = replyMessage.match(/would you like to add (.+?) to your order/i);
+                const itemName = itemMatch ? itemMatch[1] : 'this item';
+                buttonsSent = await sendInteractiveButtons(fromNumber,
+                    replyMessage,
+                    [{ id: 'yes', title: '✅ Yes, add it' }, { id: 'no', title: '❌ No thanks' }]
+                );
+            }
+
+            if (!buttonsSent) {
+                await sendWhatsApp(fromNumber, replyMessage);
+            }
             console.log('Reply sent to ' + fromNumber);
         } catch (e) {
             sendOk = false;
@@ -1103,6 +1196,9 @@ async function notifyCustomer(req, res) {
     let message = '';
     console.log('notifyCustomer called:', { customerPhone, orderId, status, deliveryType });
 
+    function pickRandom(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+    const shortId = orderId.substring(0, 8).toUpperCase();
+
     if (status === 'confirmed') {
         try {
             const { initializePayment } = require('../services/paystack');
@@ -1110,37 +1206,65 @@ async function notifyCustomer(req, res) {
             const { data: order } = await supabase.from('orders').select('total_amount, id, payment_method, momo_number, business_name').eq('id', orderId).single();
             const totalAmount = order?.total_amount || 0;
 
+            const baseMessages = [
+                `✅ Order #${shortId} confirmed! We're on it 🔥`,
+                `🎉 Locked in! Your order #${shortId} is confirmed and we're getting started.`,
+                `👊 Got it! Order #${shortId} confirmed — the team is ready.`,
+                `✨ Order #${shortId} is confirmed! Sit tight, we've got you.`,
+            ];
+
             if (totalAmount > 0 && order?.payment_method !== 'cash') {
                 const { data: bizData } = await supabase.from('businesses').select('split_code').eq('name', order.business_name).single();
                 const splitCode = bizData?.split_code || null;
                 const payment = await initializePayment(customerEmail, totalAmount, orderId, customerPhone, splitCode);
                 if (payment && payment.authorization_url) {
-                    message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! 🎉\n\nPlease pay GHS ' + totalAmount.toFixed(2) + ' here:\n' + payment.authorization_url;
+                    message = pickRandom(baseMessages) + '\n\nPlease pay GHS ' + totalAmount.toFixed(2) + ' here:\n' + payment.authorization_url;
                 } else {
-                    message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! We are now preparing your order.';
+                    message = pickRandom(baseMessages);
                 }
             } else if (order?.payment_method === 'cash') {
-                message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! 🎉 Please have GHS ' + totalAmount.toFixed(2) + ' ready for payment on ' + (deliveryType === 'pickup' ? 'pickup.' : 'delivery.');
+                message = pickRandom(baseMessages) + ' Please have GHS ' + totalAmount.toFixed(2) + ' ready for payment on ' + (deliveryType === 'pickup' ? 'pickup.' : 'delivery.');
             } else {
-                message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! We are now preparing your order.';
+                message = pickRandom(baseMessages);
             }
         } catch (e) {
             console.log('Payment gen error:', e.message);
-            message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! We are now preparing your order.';
+            message = `✅ Order #${shortId} confirmed! We're on it 🔥`;
         }
     } else if (status === 'preparing') {
-        message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' is now being prepared! 👨‍🍳 Sit tight, it will be ready soon.';
+        message = pickRandom([
+            `👨‍🍳 Order #${shortId} is being prepared right now. Won't be long!`,
+            `🔥 Kitchen's fired up! Your order #${shortId} is being made.`,
+            `⚡ On it! Your order #${shortId} is being prepared as we speak.`,
+            `🍽️ Chef's working on #${shortId}. Get ready!`,
+        ]);
     } else if (status === 'ready') {
-        message = deliveryType === 'pickup'
-            ? 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' is READY for pickup! 🎉 Please come collect your order.'
-            : 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' is on the way! 🛵 Your rider is heading to you now.';
+        if (deliveryType === 'delivery') {
+            message = pickRandom([
+                `🛵 Your order #${shortId} is on the way! Rider's heading to you now.`,
+                `🚀 En route! #${shortId} is coming your way — watch out for the rider.`,
+                `📦 #${shortId} has left the building! Your rider is on the move.`,
+            ]);
+        } else {
+            message = pickRandom([
+                `🎉 Your order #${shortId} is ready! Come pick it up anytime.`,
+                `✅ Ready for you! Order #${shortId} is packed and waiting.`,
+                `🏃 Your order #${shortId} is ready — swing by when you can!`,
+            ]);
+        }
     } else if (status === 'delivered') {
+        message = pickRandom([
+            `😋 Delivered! Hope you enjoy your order #${shortId}. Thanks for ordering with us! 🙏`,
+            `🎊 Order #${shortId} delivered! Dig in and enjoy 🍽️`,
+            `✅ #${shortId} has landed! Enjoy your meal — come back soon 💚`,
+            `🙌 Done! Your order #${shortId} has been delivered. Bon appétit!`,
+        ]);
         await supabase.from('orders').update({ delivered_at: new Date().toISOString() }).eq('id', orderId);
-        message = deliveryType === 'pickup'
-            ? 'DelivaGH: Thank you for picking up order #' + orderId.substring(0, 8).toUpperCase() + '! 😊 We hope you enjoy it.'
-            : 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been delivered! 🎉 Enjoy your meal.';
     } else if (status === 'rejected') {
-        message = 'DelivaGH: Sorry, your order #' + orderId.substring(0, 8).toUpperCase() + ' could not be accepted at this time. 😔 Please try again or contact the business directly.';
+        message = pickRandom([
+            `😔 Sorry, we couldn't fulfill order #${shortId} right now. Please try again or contact us.`,
+            `❌ Order #${shortId} couldn't be processed this time. We're sorry for the inconvenience.`,
+        ]);
     }
 
     try {
