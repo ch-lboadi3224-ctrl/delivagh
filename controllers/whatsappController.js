@@ -591,4 +591,13 @@ async function handleBaileysMessage(req, res) {
     }
 }
 
-module.exports = { handleIncomingMessage, handleBaileysMessage, notifyCustomer, broadcastMessage, updateSettings };
+module.exports = {
+    handleMetaMessage,
+    dispatchMetaIncomingMessage,
+    collectWhatsAppTextMessagesFromPayload,
+    notifyCustomer,
+    broadcastMessage,
+    updateSettings,
+    resyncBusinesses,
+    sendWhatsApp
+};
