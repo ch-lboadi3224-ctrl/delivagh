@@ -748,6 +748,11 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
         /want.*different.*business/i,
         /see.*other.*business/i,
         /other.*business/i,
+        /show.*me.*the.*business/i,
+        /see.*the.*business/i,
+        /view.*business/i,
+        /list.*business/i,
+        /want.*to.*see.*business/i,
         /switch.*vendor/i,
         /change.*vendor/i,
         /different.*vendor/i
@@ -846,17 +851,23 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
         return 'Nice to meet you, *' + resolvedName + '*! 👋\n\nHow can I help you today?\n- Ask to see our MENU\n- Place an order\n- Type BACK to choose a different business';
     }
 
-    // ── HANDLE "YES" TO ADD MORE ITEMS (reopen menu) ──
-    if (msgLower === 'yes_add_more' || msgLower === 'yes add more') {
+    if (isExplicitMenuKeyword(msgLower)) {
         const menuResult = await buildMenuReplyForBusiness(selectedBusiness, fromNumber);
-        if (menuResult === '[INTERACTIVE_LIST_SENT]') return '';
+        if (menuResult === '[INTERACTIVE_LIST_SENT]') {
+            // Store in conversation history
+            await supabase.from('conversation_history').insert([
+                { customer_phone: fromNumber, business_name: selectedBusiness, role: 'user', content: incomingMsg },
+                { customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: '📋 Menu sent [INTERACTIVE_LIST]' }
+            ]);
+            return ''; // List already sent, don't send text
+        }
         return menuResult;
     }
 
-    if (isExplicitMenuKeyword(msgLower)) {
-        const menuResult = await buildMenuReplyForBusiness(selectedBusiness, fromNumber);
-        if (menuResult === '[INTERACTIVE_LIST_SENT]') return ''; // List already sent, don't send text
-        return menuResult;
+    // ── HANDLE "DONE" / "CHECKOUT" / "THAT'S ALL" ──
+    if (/^(done|checkout|that'?s all|finish|ready|complete)$/i.test(msgLower)) {
+        // Trigger checkout by letting AI handle it with context
+        // AI will see cart and provide checkout summary
     }
 
     // ── AI HANDLES THE REST ──
@@ -868,8 +879,91 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
     if (menuError) console.log('Menu fetch error:', menuError.message);
     console.log('Menu items fetched for', selectedBusiness, ':', menuItems?.length || 0);
 
-    // ── PICTURE REQUEST ──
+    // Get last bot message for context
     const lastBot = [...conversationHistory].reverse().find(h => h.role === 'assistant')?.content || '';
+
+    // ── DETECT ITEM SELECTION FROM INTERACTIVE LIST ──
+    // When customer selects from interactive list, the message is the item name
+    // Check if this matches a menu item and if we haven't asked for quantity yet
+    const isItemSelection = (menuItems || []).some(item => 
+        item.item_name.toLowerCase() === incomingMsg.trim().toLowerCase()
+    );
+    
+    // If it's an item selection and last bot message wasn't asking for quantity, ask for quantity
+    if (isItemSelection && !/how many/i.test(lastBot)) {
+        const selectedItem = (menuItems || []).find(item => 
+            item.item_name.toLowerCase() === incomingMsg.trim().toLowerCase()
+        );
+        if (selectedItem) {
+            console.log('[item-selection] Customer selected:', selectedItem.item_name);
+            const quantityQuestion = 'How many ' + selectedItem.item_name + ' would you like?';
+            await supabase.from('conversation_history').insert([
+                { customer_phone: fromNumber, business_name: selectedBusiness, role: 'user', content: incomingMsg },
+                { customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: quantityQuestion }
+            ]);
+            return quantityQuestion;
+        }
+    }
+
+    // ── HANDLE QUANTITY REPLY ──
+    // If last bot message asked "How many X would you like?" and customer replies with a number
+    if (/how many .+ would you like\?/i.test(lastBot) && /^\d+$/.test(incomingMsg.trim())) {
+        const itemMatch = lastBot.match(/how many (.+) would you like\?/i);
+        if (itemMatch) {
+            const itemName = itemMatch[1].trim();
+            const quantity = parseInt(incomingMsg.trim());
+            const selectedItem = (menuItems || []).find(item => 
+                item.item_name.toLowerCase() === itemName.toLowerCase()
+            );
+            
+            if (selectedItem && quantity > 0) {
+                console.log('[quantity-reply] Adding', quantity, 'x', selectedItem.item_name, 'to cart');
+                
+                // Add to cart
+                const newCartItem = {
+                    name: selectedItem.item_name,
+                    price: parseFloat(selectedItem.item_price),
+                    qty: quantity
+                };
+                
+                const updatedCart = [...currentCart, newCartItem];
+                const total = updatedCart.reduce((sum, i) => sum + (i.price * i.qty), 0);
+                
+                // Update cart in database
+                const { data: existingCart } = await supabase.from('carts').select('*').eq('customer_phone', fromNumber).eq('business_name', selectedBusiness).limit(1);
+                if (existingCart && existingCart.length > 0) {
+                    await supabase.from('carts').update({ items: updatedCart, total, updated_at: new Date().toISOString() }).eq('id', existingCart[0].id);
+                } else {
+                    await supabase.from('carts').insert([{ customer_phone: fromNumber, business_name: selectedBusiness, items: updatedCart, total }]);
+                }
+                
+                // Build response
+                let response = 'Added! 🛒\n';
+                response += quantity + 'x ' + selectedItem.item_name + ' - GHS ' + (selectedItem.item_price * quantity).toFixed(2) + '\n';
+                response += 'Cart Total: GHS ' + total.toFixed(2) + '\n\n';
+                
+                // Check if item has image
+                const hasValidImage = selectedItem.image_url && String(selectedItem.image_url).trim().length > 0;
+                console.log('[quantity-reply] Item has image:', hasValidImage, 'URL:', selectedItem.image_url);
+                
+                if (hasValidImage) {
+                    response += 'Would you like to see a picture of ' + selectedItem.item_name + '?\n\n';
+                }
+                
+                response += "Type 'menu' to add more or 'checkout' when ready.";
+                
+                // Store in conversation history
+                await supabase.from('conversation_history').insert([
+                    { customer_phone: fromNumber, business_name: selectedBusiness, role: 'user', content: incomingMsg },
+                    { customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: response }
+                ]);
+                
+                return response;
+            }
+        }
+    }
+
+    // ── PICTURE REQUEST ──
     if (
         /would you like to see a picture/i.test(lastBot) &&
         !/would you like to add/i.test(lastBot) &&
@@ -914,7 +1008,13 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
             } else {
                 console.log('[picture] Item not found or no valid image URL');
                 // If bot offered picture but item doesn't have one, apologize and continue
-                return 'Sorry, looks like we don\'t have a picture for that item yet. Would you like to add ' + itemName + ' to your order anyway?';
+                const fallbackMsg = 'Sorry, looks like we don\'t have a picture for that item yet. Would you like to add ' + itemName + ' to your order anyway?';
+                // Store in conversation history to prevent duplicate
+                await supabase.from('conversation_history').insert([
+                    { customer_phone: fromNumber, business_name: selectedBusiness, role: 'user', content: incomingMsg },
+                    { customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: fallbackMsg }
+                ]);
+                return fallbackMsg;
             }
         } else {
             console.log('[picture] Could not extract item name from bot message');
@@ -1246,28 +1346,14 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
             { id: 'different', title: 'Different number' }
         ]);
     }
-    // Pattern 4: Add more or checkout
-    else if (/\b(add|more|else)\b/i.test(cleanResponse) && /\b(checkout|proceed|done|finish)\b/i.test(cleanResponse)) {
-        buttonsSent = await sendInteractiveButtons(fromNumber, cleanResponse, [
-            { id: 'add_more', title: 'Add more' },
-            { id: 'checkout', title: 'Checkout' }
-        ]);
-    }
-    // Pattern 5: Would you like to add more items? (Yes/No with menu reopen)
-    else if (/would you like to add more items/i.test(cleanResponse)) {
-        buttonsSent = await sendInteractiveButtons(fromNumber, cleanResponse, [
-            { id: 'yes_add_more', title: 'Yes' },
-            { id: 'no_checkout', title: 'No, checkout' }
-        ]);
-    }
-    // Pattern 6: Picture request
+    // Pattern 4: Picture request
     else if (/\b(picture|photo|image)\b/i.test(cleanResponse) && /\b(see|show|view|like)\b/i.test(cleanResponse) && /\?/.test(cleanResponse)) {
         buttonsSent = await sendInteractiveButtons(fromNumber, cleanResponse, [
             { id: 'yes', title: 'Yes, show me' },
             { id: 'no', title: 'No thanks' }
         ]);
     }
-    // Pattern 7: Add item upsell
+    // Pattern 5: Add item upsell
     else if (/\b(would you like to add|want to add)\b/i.test(cleanResponse) && /\?/.test(cleanResponse)) {
         buttonsSent = await sendInteractiveButtons(fromNumber, cleanResponse, [
             { id: 'yes', title: 'Yes, add it' },
