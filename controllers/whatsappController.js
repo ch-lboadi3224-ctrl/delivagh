@@ -952,6 +952,7 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                 if (settings.auto_accept && savedOrder && savedOrder.length > 0) {
                     const orderId = savedOrder[0].id;
                     const shortId = orderId.substring(0, 8).toUpperCase();
+                    console.log('[auto-accept] Sending confirmation for order', shortId);
                     
                     // Send auto-confirm WhatsApp notification to customer
                     try {
@@ -973,15 +974,31 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                                     if (payment && payment.authorization_url) {
                                         const confirmMsg = '✅ Your order #' + shortId + ' has been confirmed!\n\nPlease pay GHS ' + order.total + ' here:\n' + payment.authorization_url + contactLine;
                                         await sendWhatsApp(fromNumber, confirmMsg);
+                                        console.log('[auto-accept] MoMo confirmation sent with payment link');
+                                    } else {
+                                        console.log('[auto-accept] Payment link generation failed, sending basic confirmation');
+                                        const confirmMsg = '✅ Your order #' + shortId + ' has been confirmed! 🎉' + contactLine;
+                                        await sendWhatsApp(fromNumber, confirmMsg);
                                     }
+                                } else {
+                                    console.log('[auto-accept] Total amount is 0, sending basic confirmation');
+                                    const confirmMsg = '✅ Your order #' + shortId + ' has been confirmed! 🎉' + contactLine;
+                                    await sendWhatsApp(fromNumber, confirmMsg);
                                 }
-                            } catch (e) { console.log('Auto-accept payment error:', e.message); }
+                            } catch (e) {
+                                console.log('[auto-accept] Payment error:', e.message, '- sending basic confirmation');
+                                const confirmMsg = '✅ Your order #' + shortId + ' has been confirmed! 🎉' + contactLine;
+                                await sendWhatsApp(fromNumber, confirmMsg);
+                            }
                         } else {
                             // Cash order auto-confirm
                             const confirmMsg = '✅ Your order #' + shortId + ' has been confirmed! 🎉\nPlease have GHS ' + order.total + ' ready on ' + (order.delivery_type === 'delivery' ? 'delivery' : 'pickup') + '.' + contactLine;
                             await sendWhatsApp(fromNumber, confirmMsg);
+                            console.log('[auto-accept] Cash order confirmation sent');
                         }
-                    } catch (e) { console.log('Auto-accept notify error:', e.message); }
+                    } catch (e) {
+                        console.log('[auto-accept] Notify error:', e.message);
+                    }
                 }
 
             } catch (e) { console.log('Order save error:', e.message); }
@@ -1014,9 +1031,58 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
         return cleanResponse;
     }
 
+    // ── SMART BUTTON DETECTION ──
+    const responseLower = cleanResponse.toLowerCase();
+    let buttonsSent = false;
+    
+    // Pattern 1: Pickup or Delivery choice
+    if (/\b(pickup|pick.?up|collect)\b/i.test(cleanResponse) && /\b(deliver|delivery)\b/i.test(cleanResponse) && /\b(prefer|like|want|choose|select)\b/i.test(cleanResponse)) {
+        buttonsSent = await sendInteractiveButtons(fromNumber, cleanResponse, [
+            { id: 'pickup', title: 'Pickup' },
+            { id: 'delivery', title: 'Delivery' }
+        ]);
+    }
+    // Pattern 2: Payment method choice
+    else if (/\b(momo|mobile money)\b/i.test(cleanResponse) && /\b(cash|pay on)\b/i.test(cleanResponse) && /\b(pay|payment|prefer)\b/i.test(cleanResponse)) {
+        buttonsSent = await sendInteractiveButtons(fromNumber, cleanResponse, [
+            { id: 'momo', title: 'MoMo' },
+            { id: 'cash', title: 'Cash' }
+        ]);
+    }
+    // Pattern 3: Same or different number
+    else if (/\b(same|this)\b/i.test(cleanResponse) && /\b(different|another)\b/i.test(cleanResponse) && /\b(number|phone|contact)\b/i.test(cleanResponse)) {
+        buttonsSent = await sendInteractiveButtons(fromNumber, cleanResponse, [
+            { id: 'same', title: 'Same number' },
+            { id: 'different', title: 'Different number' }
+        ]);
+    }
+    // Pattern 4: Add more or checkout
+    else if (/\b(add|more|else)\b/i.test(cleanResponse) && /\b(checkout|proceed|done|finish)\b/i.test(cleanResponse)) {
+        buttonsSent = await sendInteractiveButtons(fromNumber, cleanResponse, [
+            { id: 'add_more', title: 'Add more' },
+            { id: 'checkout', title: 'Checkout' }
+        ]);
+    }
+    // Pattern 5: Picture request
+    else if (/\b(picture|photo|image)\b/i.test(cleanResponse) && /\b(see|show|view|like)\b/i.test(cleanResponse) && /\?/.test(cleanResponse)) {
+        buttonsSent = await sendInteractiveButtons(fromNumber, cleanResponse, [
+            { id: 'yes', title: 'Yes, show me' },
+            { id: 'no', title: 'No thanks' }
+        ]);
+    }
+    // Pattern 6: Add item upsell
+    else if (/\b(would you like to add|want to add)\b/i.test(cleanResponse) && /\?/.test(cleanResponse)) {
+        buttonsSent = await sendInteractiveButtons(fromNumber, cleanResponse, [
+            { id: 'yes', title: 'Yes, add it' },
+            { id: 'no', title: 'No thanks' }
+        ]);
+    }
+
     await supabase.from('conversation_history').insert([{ customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: cleanResponse }]);
     await persistCheckoutPhase(fromNumber, selectedBusiness, cleanResponse, aiResponse);
-    return cleanResponse;
+    
+    // If buttons were sent, return empty string to avoid duplicate text message
+    return buttonsSent ? '' : cleanResponse;
 }
 
 async function processInBackground(incomingMsg, fromNumber) {
