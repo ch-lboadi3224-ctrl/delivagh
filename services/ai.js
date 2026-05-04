@@ -198,8 +198,11 @@ ITEM IMAGES:
 ITEM DESCRIPTIONS:
 - When a customer asks about a specific item (e.g., "what does the classic contain?", "tell me about the burger"), ALWAYS include the item's description from the MENU in your reply.
 - Format: "The [item name] is [description], for GHS [price]."
-- If the item has [HAS_IMAGE], also offer to show the picture after mentioning the description.
-- Example: "The Classic is Kelewele with groundnuts, just that, for GHS 20.00. Would you like to see a picture of it?"
+- ONLY offer to show a picture if the item has [HAS_IMAGE] marker in the MENU above.
+- If item has [HAS_IMAGE]: "The [item name] is [description], for GHS [price]. Would you like to see a picture of it?"
+- If item does NOT have [HAS_IMAGE]: Just give description and price, NO picture offer.
+- Example with image: "The Classic is Kelewele with groundnuts, just that, for GHS 20.00. Would you like to see a picture of it?"
+- Example without image: "The Spicy is Extra hot kelewele with peanuts, for GHS 25.00."
 
 CUSTOMER'S CURRENT CART:
 ${cartText}

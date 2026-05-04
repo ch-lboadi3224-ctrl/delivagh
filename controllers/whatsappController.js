@@ -85,6 +85,54 @@ async function sendInteractiveList(to, bodyText, buttonLabel, sections) {
     }
 }
 
+// ── BUSINESS SELECTION HELPER ──
+async function sendBusinessSelection(fromNumber, businesses, isReset = false) {
+    const greeting = isReset ? 'Welcome to DelivaGH! 🚀\n\n' : '';
+    
+    // If 3 or fewer businesses, use buttons
+    if (businesses.length <= 3) {
+        const buttons = businesses.map((biz, i) => ({
+            id: 'biz_' + i + '_' + biz.business_name.replace(/\s+/g, '_').toLowerCase(),
+            title: biz.business_name.slice(0, 20) // WhatsApp limit: 20 chars
+        }));
+        
+        const buttonsSent = await sendInteractiveButtons(
+            fromNumber,
+            greeting + 'Please select a business:',
+            buttons
+        );
+        
+        if (buttonsSent) return '[INTERACTIVE_SENT]';
+    }
+    
+    // If more than 3 businesses, use list
+    if (businesses.length > 3) {
+        const rows = businesses.map((biz, i) => ({
+            id: 'biz_' + i + '_' + biz.business_name.replace(/\s+/g, '_').toLowerCase(),
+            title: biz.business_name.slice(0, 24), // WhatsApp limit: 24 chars
+            description: (biz.description || '').slice(0, 72) // WhatsApp limit: 72 chars
+        }));
+        
+        const listSent = await sendInteractiveList(
+            fromNumber,
+            greeting + 'Please select a business:',
+            'Select Business',
+            [{ title: 'Available Businesses', rows: rows }]
+        );
+        
+        if (listSent) return '[INTERACTIVE_SENT]';
+    }
+    
+    // Fallback to text
+    let bizList = greeting + 'Please select a business:\n\n';
+    businesses.forEach((biz, index) => {
+        bizList += (index + 1) + '. ' + biz.business_name + '\n';
+        if (biz.description) bizList += '   ' + biz.description + '\n';
+        bizList += '\n';
+    });
+    return bizList + 'Reply with the number or name of the business';
+}
+
 
 const { detectAndSaveCorrection, trackPopularItem, trackFrequentQuestion } = require('../services/learningService');
 const {
@@ -635,13 +683,9 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
         await supabase.from('customer_sessions').delete().eq('customer_phone', fromNumber);
         await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
         await supabase.from('carts').delete().eq('customer_phone', fromNumber);
-        let bizList = 'Welcome to DelivaGH! 🚀\n\nPlease select a business:\n\n';
-        businesses.forEach((biz, index) => {
-            bizList += (index + 1) + '. ' + biz.business_name + '\n';
-            if (biz.description) bizList += '   ' + biz.description + '\n';
-            bizList += '\n';
-        });
-        return bizList + 'Reply with the number or name of the business';
+        const result = await sendBusinessSelection(fromNumber, businesses, true);
+        if (result === '[INTERACTIVE_SENT]') return '';
+        return result;
     }
 
     // ── BACK ──
@@ -649,13 +693,9 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
         await supabase.from('customer_sessions').delete().eq('customer_phone', fromNumber);
         await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
         await supabase.from('carts').delete().eq('customer_phone', fromNumber);
-        let bizList = 'Please select a business:\n\n';
-        businesses.forEach((biz, index) => {
-            bizList += (index + 1) + '. ' + biz.business_name + '\n';
-            if (biz.description) bizList += '   ' + biz.description + '\n';
-            bizList += '\n';
-        });
-        return bizList + 'Reply with the number or name of the business';
+        const result = await sendBusinessSelection(fromNumber, businesses, false);
+        if (result === '[INTERACTIVE_SENT]') return '';
+        return result;
     }
 
     // ── BUSINESS SELECTION ──
@@ -673,13 +713,9 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
         const matchedBiz = businesses.find(b => b.business_name.toLowerCase() === chosenBiz.toLowerCase());
 
         if (!matchedBiz || chosenBiz === 'UNKNOWN') {
-            let bizList = 'Please select a business:\n\n';
-            businesses.forEach((biz, index) => {
-                bizList += (index + 1) + '. ' + biz.business_name + '\n';
-                if (biz.description) bizList += '   ' + biz.description + '\n';
-                bizList += '\n';
-            });
-            return bizList + 'Reply with the number or name of the business';
+            const result = await sendBusinessSelection(fromNumber, businesses, false);
+            if (result === '[INTERACTIVE_SENT]') return '';
+            return result;
         }
 
         const settings = await getBusinessSettings(matchedBiz.business_name);
