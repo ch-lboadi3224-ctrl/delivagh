@@ -846,6 +846,13 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
         return 'Nice to meet you, *' + resolvedName + '*! 👋\n\nHow can I help you today?\n- Ask to see our MENU\n- Place an order\n- Type BACK to choose a different business';
     }
 
+    // ── HANDLE "YES" TO ADD MORE ITEMS (reopen menu) ──
+    if (msgLower === 'yes_add_more' || msgLower === 'yes add more') {
+        const menuResult = await buildMenuReplyForBusiness(selectedBusiness, fromNumber);
+        if (menuResult === '[INTERACTIVE_LIST_SENT]') return '';
+        return menuResult;
+    }
+
     if (isExplicitMenuKeyword(msgLower)) {
         const menuResult = await buildMenuReplyForBusiness(selectedBusiness, fromNumber);
         if (menuResult === '[INTERACTIVE_LIST_SENT]') return ''; // List already sent, don't send text
@@ -872,7 +879,12 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
         if (itemMatch) {
             const itemName = itemMatch[1].trim();
             console.log('[picture] Looking for item:', itemName);
-            const matchedItem = (menuItems || []).find(m => m.item_name.toLowerCase() === itemName.toLowerCase() && m.image_url);
+            // Validate that image_url exists and is not empty
+            const matchedItem = (menuItems || []).find(m => 
+                m.item_name.toLowerCase() === itemName.toLowerCase() && 
+                m.image_url && 
+                String(m.image_url).trim().length > 0
+            );
             if (matchedItem) {
                 console.log('[picture] Found item with image:', matchedItem.item_name, 'URL:', matchedItem.image_url);
                 const phoneToken = process.env.META_PHONE_NUMBER_ID;
@@ -900,7 +912,9 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                 }
                 return 'Here you go! 📸 Would you like to add ' + matchedItem.item_name + ' to your order?';
             } else {
-                console.log('[picture] Item not found or no image URL');
+                console.log('[picture] Item not found or no valid image URL');
+                // If bot offered picture but item doesn't have one, apologize and continue
+                return 'Sorry, looks like we don\'t have a picture for that item yet. Would you like to add ' + itemName + ' to your order anyway?';
             }
         } else {
             console.log('[picture] Could not extract item name from bot message');
@@ -1239,14 +1253,21 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
             { id: 'checkout', title: 'Checkout' }
         ]);
     }
-    // Pattern 5: Picture request
+    // Pattern 5: Would you like to add more items? (Yes/No with menu reopen)
+    else if (/would you like to add more items/i.test(cleanResponse)) {
+        buttonsSent = await sendInteractiveButtons(fromNumber, cleanResponse, [
+            { id: 'yes_add_more', title: 'Yes' },
+            { id: 'no_checkout', title: 'No, checkout' }
+        ]);
+    }
+    // Pattern 6: Picture request
     else if (/\b(picture|photo|image)\b/i.test(cleanResponse) && /\b(see|show|view|like)\b/i.test(cleanResponse) && /\?/.test(cleanResponse)) {
         buttonsSent = await sendInteractiveButtons(fromNumber, cleanResponse, [
             { id: 'yes', title: 'Yes, show me' },
             { id: 'no', title: 'No thanks' }
         ]);
     }
-    // Pattern 6: Add item upsell
+    // Pattern 7: Add item upsell
     else if (/\b(would you like to add|want to add)\b/i.test(cleanResponse) && /\?/.test(cleanResponse)) {
         buttonsSent = await sendInteractiveButtons(fromNumber, cleanResponse, [
             { id: 'yes', title: 'Yes, add it' },

@@ -18,9 +18,12 @@ async function processMessage(customerMessage, businessName, menuItems, conversa
     const phaseHint = options.phaseHint || null;
     const businessContext = clampBusinessContext(options.businessContext);
 
-    const menuText = menuItems.map((item, i) =>
-        (i + 1) + '. ' + item.item_name + (item.image_url ? ' [HAS_IMAGE]' : '') + ' - GHS ' + parseFloat(item.item_price).toFixed(2) + ' (' + (item.item_description || '') + ')'
-    ).join('\n');
+    const menuText = menuItems.map((item, i) => {
+        // Only mark as HAS_IMAGE if image_url exists AND is not empty/null
+        const hasValidImage = item.image_url && String(item.image_url).trim().length > 0;
+        console.log('[menu-build] Item:', item.item_name, 'has image:', hasValidImage, 'URL:', item.image_url);
+        return (i + 1) + '. ' + item.item_name + (hasValidImage ? ' [HAS_IMAGE]' : '') + ' - GHS ' + parseFloat(item.item_price).toFixed(2) + ' (' + (item.item_description || '') + ')';
+    }).join('\n');
 
     const cartText = currentCart && currentCart.length > 0
         ? currentCart.map(i => i.qty + 'x ' + i.name + ' - GHS ' + (i.price * i.qty).toFixed(2)).join('\n')
@@ -218,8 +221,9 @@ QUANTITY HANDLING (CRITICAL):
 - If customer says "just one" or "one", add 1 to cart.
 - If customer doesn't specify quantity, ask: "How many [item name] would you like?"
 - After adding to cart with quantity, show: "Got it! 🛒\n[qty]x [item name] - GHS [total]\nTotal: GHS [cart total]"
-- Then IMMEDIATELY ask: "What else would you like to add?" to make it easy to add more items.
-- If customer says "nothing", "that's all", "done", "checkout", show "Add more or checkout?" buttons.
+- Then ask: "Would you like to add more items?" (This will trigger Yes/No buttons)
+- If customer says "yes", they can select from menu again
+- If customer says "no", show "Add more or checkout?" buttons
 
 CUSTOMER'S CURRENT CART:
 ${cartText}
