@@ -217,7 +217,9 @@ QUANTITY HANDLING (CRITICAL):
 - If customer says a number (e.g., "2", "three", "5"), add that quantity to cart.
 - If customer says "just one" or "one", add 1 to cart.
 - If customer doesn't specify quantity, ask: "How many [item name] would you like?"
-- After adding to cart with quantity, show: "Got it! 🛒\n[qty]x [item name] - GHS [total]\nTotal: GHS [cart total]\nAdd more or checkout?"
+- After adding to cart with quantity, show: "Got it! 🛒\n[qty]x [item name] - GHS [total]\nTotal: GHS [cart total]"
+- Then IMMEDIATELY ask: "What else would you like to add?" to make it easy to add more items.
+- If customer says "nothing", "that's all", "done", "checkout", show "Add more or checkout?" buttons.
 
 CUSTOMER'S CURRENT CART:
 ${cartText}

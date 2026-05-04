@@ -52,8 +52,22 @@ async function tryProcessFeedbackMessage(incomingMsg, fromNumber, selectedBusine
         return reply;
     }
 
-    // ── Single-digit rating (only when a feedback prompt was sent) ──
+    // ── Single-digit rating (only when a feedback prompt was sent AND last bot message was asking for rating) ──
     if (!/^[1-5]$/.test(msg)) return null;
+
+    // SMART CHECK: Only process as rating if last bot message was asking for rating
+    const { data: recentHistory } = await supabase
+        .from('conversation_history')
+        .select('content, role')
+        .eq('customer_phone', fromNumber)
+        .order('created_at', { ascending: false })
+        .limit(3);
+    
+    const lastBotMessage = (recentHistory || []).find(h => h.role === 'assistant')?.content || '';
+    const isAskingForRating = /rating from 1 to 5|rate your (order|experience)|give us a rating/i.test(lastBotMessage);
+    
+    // If last bot message wasn't asking for rating, this is NOT a rating - it's probably quantity or something else
+    if (!isAskingForRating) return null;
 
     let rateQ = supabase
         .from('orders')
