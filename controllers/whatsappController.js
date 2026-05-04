@@ -1021,6 +1021,21 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                     return 'Sorry, I couldn\'t find your order. Please contact support.';
                 }
                 
+                // Fetch vendor subaccount code (graceful fallback if missing)
+                let subaccountCode = null;
+                try {
+                    const { data: bizData } = await supabase
+                        .from('businesses')
+                        .select('subaccount_code')
+                        .or(`name.eq.${order.business_name},business_name.eq.${order.business_name}`)
+                        .maybeSingle();
+                    
+                    subaccountCode = bizData?.subaccount_code || null;
+                    console.log('[momo-flow] Vendor subaccount:', subaccountCode || 'none (will use main account)');
+                } catch (subErr) {
+                    console.log('[momo-flow] Could not fetch subaccount (will use main account):', subErr.message);
+                }
+                
                 const { chargeMomo } = require('../services/paystack');
                 const customerEmail = fromNumber.replace('whatsapp:', '').replace('+', '').replace(/\D/g, '') + '@delivagh.com';
                 
@@ -1032,7 +1047,8 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                     network,
                     pendingOrderId,
                     order.business_name,
-                    fromNumber
+                    fromNumber,
+                    subaccountCode
                 );
                 
                 if (chargeResult && chargeResult.status === true) {
@@ -1132,6 +1148,21 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                 return 'Sorry, I couldn\'t find your order. Please contact support.';
             }
             
+            // Fetch vendor subaccount code (graceful fallback if missing)
+            let subaccountCode = null;
+            try {
+                const { data: bizData } = await supabase
+                    .from('businesses')
+                    .select('subaccount_code')
+                    .or(`name.eq.${order.business_name},business_name.eq.${order.business_name}`)
+                    .maybeSingle();
+                
+                subaccountCode = bizData?.subaccount_code || null;
+                console.log('[momo-flow] Vendor subaccount:', subaccountCode || 'none (will use main account)');
+            } catch (subErr) {
+                console.log('[momo-flow] Could not fetch subaccount (will use main account):', subErr.message);
+            }
+            
             const { chargeMomo } = require('../services/paystack');
             const customerEmail = fromNumber.replace('whatsapp:', '').replace('+', '').replace(/\D/g, '') + '@delivagh.com';
             
@@ -1143,7 +1174,8 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                 network,
                 pendingOrderId,
                 order.business_name,
-                fromNumber
+                fromNumber,
+                subaccountCode
             );
             
             if (chargeResult && chargeResult.status === true) {

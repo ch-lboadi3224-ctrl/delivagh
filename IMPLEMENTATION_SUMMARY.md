@@ -54,6 +54,9 @@ Added columns to `customer_sessions` table:
 - `momo_number` - Temporarily stores MoMo number
 - `momo_network` - Stores detected/confirmed network
 
+Added column to `businesses` table:
+- `subaccount_code` - Paystack subaccount for split payments (optional)
+
 Session phases:
 - `awaiting_momo_number` - Waiting for customer to send number
 - `awaiting_momo_network` - Waiting for network confirmation
@@ -67,6 +70,22 @@ Comprehensive error handling for:
 - Webhook signature mismatches → Reject with 401
 - Duplicate webhooks → Check payment status before processing
 - Amount mismatches → Log and skip processing
+- Missing subaccount → Graceful fallback to main account (never blocks payment)
+
+### 5. Vendor Subaccount Support
+
+**Split Payment Integration:**
+- Fetches vendor's `subaccount_code` from `businesses` table
+- If present: includes in Paystack charge request with `bearer: "subaccount"`
+- If missing: charges to main account (graceful fallback)
+- Vendor bears Paystack fees when subaccount is used
+- **Never fails payment due to missing subaccount**
+
+**Benefits:**
+- Automatic payment splits to vendor accounts
+- Transparent vendor payouts
+- Reduced manual transfer work
+- Optional feature (works without subaccounts)
 
 ### 5. Notifications
 
@@ -104,8 +123,10 @@ Comprehensive error handling for:
 - ✅ `supabase_momo_session_columns.sql` - Database migration
 - ✅ `MOMO_PAYMENT_FLOW.md` - Technical documentation
 - ✅ `DEPLOYMENT_GUIDE.md` - Deployment instructions
+- ✅ `VENDOR_SUBACCOUNT_GUIDE.md` - Subaccount setup guide
 - ✅ `test_momo_detection.js` - Test script (20 test cases, all passing)
 - ✅ `IMPLEMENTATION_SUMMARY.md` - This file
+- ✅ `QUICK_REFERENCE.md` - Developer quick reference
 
 ## Testing
 
@@ -250,8 +271,10 @@ After deployment, monitor:
 Complete documentation available:
 1. **MOMO_PAYMENT_FLOW.md** - Technical flow and API details
 2. **DEPLOYMENT_GUIDE.md** - Step-by-step deployment
-3. **test_momo_detection.js** - Automated tests
-4. **IMPLEMENTATION_SUMMARY.md** - This overview
+3. **VENDOR_SUBACCOUNT_GUIDE.md** - Subaccount setup and management
+4. **QUICK_REFERENCE.md** - Developer quick reference
+5. **test_momo_detection.js** - Automated tests
+6. **IMPLEMENTATION_SUMMARY.md** - This overview
 
 ## Support
 

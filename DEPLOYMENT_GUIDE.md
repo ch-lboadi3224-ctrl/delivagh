@@ -17,20 +17,32 @@ Run the SQL migration in Supabase SQL Editor:
 # File: supabase_momo_session_columns.sql
 ```
 
-This adds three columns to `customer_sessions`:
+This adds columns to support MoMo payment flow:
+
+**customer_sessions table:**
 - `pending_order_id` (UUID) - Tracks order awaiting payment
 - `momo_number` (TEXT) - Temporarily stores MoMo number
 - `momo_network` (TEXT) - Stores network provider (mtn/tgo/att)
 
+**businesses table:**
+- `subaccount_code` (TEXT) - Paystack subaccount for split payments (optional)
+
 **Verification:**
 ```sql
+-- Check customer_sessions columns
 SELECT column_name, data_type 
 FROM information_schema.columns 
 WHERE table_name = 'customer_sessions' 
 AND column_name IN ('pending_order_id', 'momo_number', 'momo_network');
+
+-- Check businesses column
+SELECT column_name, data_type 
+FROM information_schema.columns 
+WHERE table_name = 'businesses' 
+AND column_name = 'subaccount_code';
 ```
 
-Expected output: 3 rows
+Expected output: 4 rows total (3 from customer_sessions, 1 from businesses)
 
 ### 2. Environment Variables
 
@@ -138,8 +150,12 @@ Railway will automatically deploy.
 # Network detection
 [momo-flow] Customer sent MoMo number: 0244123456, detected network: mtn
 
+# Subaccount handling
+[momo-flow] Vendor subaccount: SA_xxxxx (or 'none (will use main account)')
+
 # Charge initiation
-[paystack-momo] Charging: { email, amountPesewas, phone233, network, orderId }
+[paystack-momo] Charging: { email, amountPesewas, phone233, network, orderId, hasSubaccount: true/false }
+[paystack-momo] Using vendor subaccount: SA_xxxxx (or 'No subaccount - charging to main account')
 [paystack-momo] Response: { status: true, ... }
 
 # Webhook processing
@@ -161,6 +177,11 @@ LIMIT 10;
 SELECT customer_phone, checkout_phase, pending_order_id, momo_number
 FROM customer_sessions
 WHERE checkout_phase LIKE '%momo%';
+
+-- Check vendor subaccounts
+SELECT name, subaccount_code
+FROM businesses
+WHERE subaccount_code IS NOT NULL;
 ```
 
 ### 7. Troubleshooting
@@ -231,6 +252,8 @@ If issues occur in production:
    DROP COLUMN IF EXISTS pending_order_id,
    DROP COLUMN IF EXISTS momo_number,
    DROP COLUMN IF EXISTS momo_network;
+   
+   -- Note: Keep subaccount_code in businesses table as it doesn't affect existing functionality
    ```
 
 3. **Revert code:**
@@ -238,6 +261,45 @@ If issues occur in production:
    git revert HEAD
    git push origin main
    ```
+
+## Vendor Subaccount Setup
+
+### Adding Subaccount Codes
+
+Vendors can have their Paystack subaccount codes added to receive split payments:
+
+1. **Get subaccount code from Paystack:**
+   - Vendor creates subaccount in Paystack dashboard
+   - Copy subaccount code (format: `ACCT_xxxxx` or `SA_xxxxx`)
+
+2. **Add to database:**
+   ```sql
+   UPDATE businesses 
+   SET subaccount_code = 'SA_xxxxx'
+   WHERE name = 'Vendor Business Name';
+   ```
+
+3. **Verify:**
+   ```sql
+   SELECT name, subaccount_code 
+   FROM businesses 
+   WHERE name = 'Vendor Business Name';
+   ```
+
+### Subaccount Benefits
+
+- **Automatic splits:** Payment automatically goes to vendor's account
+- **Fee handling:** Vendor bears Paystack fees (not platform)
+- **Transparent:** Vendor sees transactions in their Paystack dashboard
+- **Optional:** If missing, payment goes to main account (no disruption)
+
+### Testing Subaccounts
+
+1. Add test subaccount code to a test business
+2. Place order with that business
+3. Complete MoMo payment
+4. Check logs for: `[paystack-momo] Using vendor subaccount: SA_xxxxx`
+5. Verify split in Paystack dashboard
 
 ## Success Criteria
 

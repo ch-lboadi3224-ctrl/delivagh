@@ -97,7 +97,7 @@ async function verifyPayment(reference) {
 }
 
 // ── DIRECT MOMO CHARGE ──
-async function chargeMomo(email, amount, momoNumber, network, orderId, businessName, customerPhone) {
+async function chargeMomo(email, amount, momoNumber, network, orderId, businessName, customerPhone, subaccountCode = null) {
     try {
         if (!PAYSTACK_SECRET) throw new Error('PAYSTACK_SECRET_KEY not set');
         if (!amount || amount <= 0) throw new Error('Invalid amount: ' + amount);
@@ -107,24 +107,37 @@ async function chargeMomo(email, amount, momoNumber, network, orderId, businessN
         const amountPesewas = Math.round(amount * 100);
         const phone233 = normalizePhoneTo233(momoNumber);
         
-        console.log('[paystack-momo] Charging:', { email, amountPesewas, phone233, network, orderId });
+        console.log('[paystack-momo] Charging:', { email, amountPesewas, phone233, network, orderId, hasSubaccount: !!subaccountCode });
+
+        // Build charge payload
+        const chargePayload = {
+            email,
+            amount: amountPesewas,
+            currency: 'GHS',
+            mobile_money: {
+                phone: phone233,
+                provider: network
+            },
+            metadata: {
+                order_id: orderId,
+                business_name: businessName,
+                customer_phone: customerPhone
+            }
+        };
+
+        // Only add subaccount split if vendor has one configured
+        // Never fail payment if subaccount is missing - just charge to main account
+        if (subaccountCode && String(subaccountCode).trim()) {
+            chargePayload.subaccount = String(subaccountCode).trim();
+            chargePayload.bearer = 'subaccount'; // Vendor bears Paystack fees
+            console.log('[paystack-momo] Using vendor subaccount:', subaccountCode);
+        } else {
+            console.log('[paystack-momo] No subaccount - charging to main account');
+        }
 
         const response = await axios.post(
             BASE_URL + '/charge',
-            {
-                email,
-                amount: amountPesewas,
-                currency: 'GHS',
-                mobile_money: {
-                    phone: phone233,
-                    provider: network
-                },
-                metadata: {
-                    order_id: orderId,
-                    business_name: businessName,
-                    customer_phone: customerPhone
-                }
-            },
+            chargePayload,
             {
                 headers: {
                     Authorization: 'Bearer ' + PAYSTACK_SECRET,

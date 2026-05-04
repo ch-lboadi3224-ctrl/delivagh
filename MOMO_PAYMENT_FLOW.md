@@ -74,6 +74,8 @@ If network wasn't auto-detected, customer selects their network from buttons.
         phone: "{momoNumber with 233 prefix}",
         provider: "{network}" // mtn, tgo, or att
     },
+    subaccount: "{vendorSubaccountCode}", // Optional - only if vendor has one
+    bearer: "subaccount", // Vendor bears Paystack fees (only if subaccount present)
     metadata: {
         order_id: "{orderId}",
         business_name: "{businessName}",
@@ -81,6 +83,12 @@ If network wasn't auto-detected, customer selects their network from buttons.
     }
 }
 ```
+
+**Subaccount Handling:**
+- Fetches vendor's `subaccount_code` from `businesses` table
+- If subaccount exists: includes `subaccount` and `bearer: "subaccount"` in request
+- If subaccount missing: charges to main account (graceful fallback)
+- **Never fails payment due to missing subaccount**
 
 **After Initiating:**
 - Update `orders.paystack_reference` with the charge reference
@@ -143,6 +151,15 @@ ADD COLUMN IF NOT EXISTS momo_number TEXT;
 ALTER TABLE customer_sessions 
 ADD COLUMN IF NOT EXISTS momo_network TEXT;
 ```
+
+### New Column in `businesses`
+
+```sql
+ALTER TABLE businesses 
+ADD COLUMN IF NOT EXISTS subaccount_code TEXT;
+```
+
+**Purpose:** Stores vendor's Paystack subaccount code for split payments. If present, payment is split to vendor's subaccount and vendor bears Paystack fees. If missing, payment goes to main account (graceful fallback).
 
 ### Existing Column in `orders`
 
