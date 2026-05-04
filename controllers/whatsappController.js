@@ -606,26 +606,27 @@ async function handleIncomingMessage(req, res) {
 }
 
 async function getBotReply(rawIncomingMsg, fromNumber) {
-    const incomingMsg = sanitizeUserInput(rawIncomingMsg);
-    if (!incomingMsg) return 'Welcome to DelivaGH! Send "Hi" to get started.';
-
-    // ── GLOBAL BOT STATUS CHECK (HIGHEST PRIORITY) ──
     try {
-        const { data: botSettings } = await supabase
-            .from('bot_settings')
-            .select('bot_active, offline_message')
-            .eq('id', 1)
-            .maybeSingle();
-        
-        if (botSettings && botSettings.bot_active === false) {
-            console.log('[bot-status] Bot is globally disabled, sending offline message');
-            const offlineMsg = botSettings.offline_message || 'Sorry, we are currently unavailable. Please try again later. 🔴';
-            return offlineMsg;
+        const incomingMsg = sanitizeUserInput(rawIncomingMsg);
+        if (!incomingMsg) return 'Welcome to DelivaGH! Send "Hi" to get started.';
+
+        // ── GLOBAL BOT STATUS CHECK (HIGHEST PRIORITY) ──
+        try {
+            const { data: botSettings } = await supabase
+                .from('bot_settings')
+                .select('bot_active, offline_message')
+                .eq('id', 1)
+                .maybeSingle();
+            
+            if (botSettings && botSettings.bot_active === false) {
+                console.log('[bot-status] Bot is globally disabled, sending offline message');
+                const offlineMsg = botSettings.offline_message || 'Sorry, we are currently unavailable. Please try again later. 🔴';
+                return offlineMsg;
+            }
+        } catch (e) {
+            console.log('[bot-status] Error checking bot status:', e.message);
+            // If table doesn't exist or error occurs, continue normally (fail open)
         }
-    } catch (e) {
-        console.log('[bot-status] Error checking bot status:', e.message);
-        // If table doesn't exist or error occurs, continue normally (fail open)
-    }
 
     // ── PRIORITY: RATING REPLY ──
     {
@@ -1414,6 +1415,16 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
     
     // If buttons were sent, return empty string to avoid duplicate text message
     return buttonsSent ? '' : cleanResponse;
+    } catch (error) {
+        console.error('[getBotReply] Unexpected error:', error.message, error.stack);
+        console.error('[getBotReply] Error details:', {
+            fromNumber,
+            incomingMsg: rawIncomingMsg,
+            errorName: error.name,
+            errorMessage: error.message
+        });
+        throw error; // Re-throw so handleMetaMessage can catch and send error message
+    }
 }
 
 async function processInBackground(incomingMsg, fromNumber) {
