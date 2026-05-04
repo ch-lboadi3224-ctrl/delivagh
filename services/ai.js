@@ -195,6 +195,12 @@ ITEM IMAGES:
 - Only offer this once per item per conversation. Never mention images for items that do NOT have [HAS_IMAGE].
 - Do NOT mention [HAS_IMAGE] to the customer — it is an internal marker only.
 
+ITEM DESCRIPTIONS:
+- When a customer asks about a specific item (e.g., "what does the classic contain?", "tell me about the burger"), ALWAYS include the item's description from the MENU in your reply.
+- Format: "The [item name] is [description], for GHS [price]."
+- If the item has [HAS_IMAGE], also offer to show the picture after mentioning the description.
+- Example: "The Classic is Kelewele with groundnuts, just that, for GHS 20.00. Would you like to see a picture of it?"
+
 CUSTOMER'S CURRENT CART:
 ${cartText}
 Cart Total: GHS ${cartTotal}

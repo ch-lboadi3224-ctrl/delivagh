@@ -254,7 +254,7 @@ Reply with ONLY one word: CONFIRM if they are confirming they are still ${prevNa
     }
 }
 
-async function buildMenuReplyForBusiness(businessName) {
+async function buildMenuReplyForBusiness(businessName, fromNumber) {
     const { data: menuItems, error: menuError } = await supabase
         .from('menus')
         .select('*')
@@ -267,17 +267,50 @@ async function buildMenuReplyForBusiness(businessName) {
     if (!menuItems || menuItems.length === 0) {
         return 'No menu items are available for *' + businessName + '* yet. Please try again later or type *BACK* to choose another business.';
     }
-    let out = '📋 *' + businessName + ' — Menu*\n\n';
-    menuItems.forEach((item, i) => {
-        out += (i + 1) + '. ' + item.item_name;
-        if (item.image_url) out += ' [HAS_IMAGE]';
-        out += ' — GHS ' + parseFloat(item.item_price).toFixed(2);
-        if (item.item_description) out += '\n   ' + item.item_description;
-        out += '\n';
-    });
-    out += '\nTell me what you\'d like to order!';
-    // Strip [HAS_IMAGE] markers from the customer-facing reply
-    return out.replace(/ \[HAS_IMAGE\]/g, '');
+    
+    // Build interactive list sections (max 10 items per section)
+    const sections = [];
+    const itemsPerSection = 10;
+    
+    for (let i = 0; i < menuItems.length; i += itemsPerSection) {
+        const sectionItems = menuItems.slice(i, i + itemsPerSection);
+        const rows = sectionItems.map((item, idx) => {
+            const globalIdx = i + idx;
+            return {
+                id: 'item_' + globalIdx + '_' + item.item_name.replace(/\s+/g, '_').toLowerCase(),
+                title: item.item_name.slice(0, 24), // WhatsApp limit: 24 chars
+                description: ('GHS ' + parseFloat(item.item_price).toFixed(2) + (item.item_description ? ' - ' + item.item_description : '')).slice(0, 72) // WhatsApp limit: 72 chars
+            };
+        });
+        
+        sections.push({
+            title: menuItems.length > itemsPerSection ? 'Menu (Part ' + (Math.floor(i / itemsPerSection) + 1) + ')' : 'Menu Items',
+            rows: rows
+        });
+    }
+    
+    // Send interactive list
+    const listSent = await sendInteractiveList(
+        fromNumber,
+        '📋 *' + businessName + ' — Menu*\n\nBrowse our items below and select what you\'d like to order!',
+        'View Menu',
+        sections
+    );
+    
+    if (listSent) {
+        return '[INTERACTIVE_LIST_SENT]'; // Special marker
+    } else {
+        // Fallback to text menu if list fails
+        let out = '📋 *' + businessName + ' — Menu*\n\n';
+        menuItems.forEach((item, i) => {
+            out += (i + 1) + '. ' + item.item_name;
+            out += ' — GHS ' + parseFloat(item.item_price).toFixed(2);
+            if (item.item_description) out += '\n   ' + item.item_description;
+            out += '\n';
+        });
+        out += '\nTell me what you\'d like to order!';
+        return out;
+    }
 }
 
 async function getBusinessSettings(businessName) {
@@ -710,7 +743,11 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
         return 'Nice to meet you, *' + resolvedName + '*! 👋\n\nHow can I help you today?\n- Ask to see our MENU\n- Place an order\n- Type BACK to choose a different business';
     }
 
-    if (isExplicitMenuKeyword(msgLower)) return await buildMenuReplyForBusiness(selectedBusiness);
+    if (isExplicitMenuKeyword(msgLower)) {
+        const menuResult = await buildMenuReplyForBusiness(selectedBusiness, fromNumber);
+        if (menuResult === '[INTERACTIVE_LIST_SENT]') return ''; // List already sent, don't send text
+        return menuResult;
+    }
 
     // ── AI HANDLES THE REST ──
     const { data: menuItems, error: menuError } = await supabase
@@ -1036,7 +1073,8 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
     let buttonsSent = false;
     
     // Pattern 1: Pickup or Delivery choice
-    if (/\b(pickup|pick.?up|collect)\b/i.test(cleanResponse) && /\b(deliver|delivery)\b/i.test(cleanResponse) && /\b(prefer|like|want|choose|select)\b/i.test(cleanResponse)) {
+    if ((/\bpickup\b/i.test(cleanResponse) || /\bpick.?up\b/i.test(cleanResponse)) && 
+        (/\bdeliver/i.test(cleanResponse) || /\bdelivery\b/i.test(cleanResponse))) {
         buttonsSent = await sendInteractiveButtons(fromNumber, cleanResponse, [
             { id: 'pickup', title: 'Pickup' },
             { id: 'delivery', title: 'Delivery' }
