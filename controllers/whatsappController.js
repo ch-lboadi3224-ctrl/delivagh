@@ -703,30 +703,41 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
 
     // ── SMART RESET DETECTION ──
     if (msgLower === 'hi' || msgLower === 'hello' || msgLower === 'start') {
-        // Check if customer has recent activity (order placed, active conversation)
-        const recentActivityCutoff = new Date(Date.now() - 5 * 60 * 1000).toISOString(); // 5 minutes ago
-        
-        // Check for recent orders
-        const { data: recentOrders } = await supabase
-            .from('orders')
-            .select('id, created_at')
-            .eq('customer_phone', fromNumber)
-            .gte('created_at', recentActivityCutoff)
-            .limit(1);
-        
-        // Check for recent conversation
-        const recentConversation = conversationHistory.length > 0 && 
-            conversationHistory[conversationHistory.length - 1]?.created_at &&
-            new Date(conversationHistory[conversationHistory.length - 1].created_at) > new Date(recentActivityCutoff);
-        
-        // If there's recent activity, treat "hi" as a casual greeting, not a reset
-        if ((recentOrders && recentOrders.length > 0) || recentConversation) {
-            console.log('[smart-reset] Recent activity detected, treating "hi" as greeting, not reset');
-            // Let AI handle it naturally as a greeting
-            // Don't reset session - continue to AI processing below
-        } else {
-            // No recent activity - this is a genuine reset/start
-            console.log('[smart-reset] No recent activity, treating "hi" as reset command');
+        try {
+            // Check if customer has recent activity (order placed, active conversation)
+            const recentActivityCutoff = new Date(Date.now() - 5 * 60 * 1000).toISOString(); // 5 minutes ago
+            
+            // Check for recent orders
+            const { data: recentOrders } = await supabase
+                .from('orders')
+                .select('id, created_at')
+                .eq('customer_phone', fromNumber)
+                .gte('created_at', recentActivityCutoff)
+                .limit(1);
+            
+            // Check for recent conversation
+            const recentConversation = conversationHistory.length > 0 && 
+                conversationHistory[conversationHistory.length - 1]?.created_at &&
+                new Date(conversationHistory[conversationHistory.length - 1].created_at) > new Date(recentActivityCutoff);
+            
+            // If there's recent activity, treat "hi" as a casual greeting, not a reset
+            if ((recentOrders && recentOrders.length > 0) || recentConversation) {
+                console.log('[smart-reset] Recent activity detected, treating "hi" as greeting, not reset');
+                // Let AI handle it naturally as a greeting
+                // Don't reset session - continue to AI processing below
+            } else {
+                // No recent activity - this is a genuine reset/start
+                console.log('[smart-reset] No recent activity, treating "hi" as reset command');
+                await supabase.from('customer_sessions').delete().eq('customer_phone', fromNumber);
+                await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
+                await supabase.from('carts').delete().eq('customer_phone', fromNumber);
+                const result = await sendBusinessSelection(fromNumber, businesses, true);
+                if (result === '[INTERACTIVE_SENT]') return '';
+                return result;
+            }
+        } catch (resetError) {
+            console.error('[smart-reset] Error in reset detection:', resetError.message);
+            // Fallback: just reset
             await supabase.from('customer_sessions').delete().eq('customer_phone', fromNumber);
             await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
             await supabase.from('carts').delete().eq('customer_phone', fromNumber);
