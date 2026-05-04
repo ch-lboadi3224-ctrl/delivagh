@@ -884,8 +884,38 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
 
     // ── HANDLE "DONE" / "CHECKOUT" / "THAT'S ALL" ──
     if (/^(done|checkout|that'?s all|finish|ready|complete)$/i.test(msgLower)) {
-        // Trigger checkout by letting AI handle it with context
-        // AI will see cart and provide checkout summary
+        console.log('[checkout] Customer wants to checkout, cart items:', currentCart?.length || 0);
+        
+        if (!currentCart || currentCart.length === 0) {
+            return "Your cart is empty! Type 'menu' to see what we have.";
+        }
+        
+        // Build checkout summary
+        let checkoutMsg = '📋 *Order Summary*\n\n';
+        let total = 0;
+        currentCart.forEach(item => {
+            const itemTotal = item.price * item.qty;
+            total += itemTotal;
+            checkoutMsg += item.qty + 'x ' + item.name + ' - GHS ' + itemTotal.toFixed(2) + '\n';
+        });
+        checkoutMsg += '\n*Total: GHS ' + total.toFixed(2) + '*\n\n';
+        checkoutMsg += 'How would you like to receive your order?\n\n';
+        checkoutMsg += '1. Pickup 🏪\n2. Delivery 🛵';
+        
+        // Store in conversation history
+        await supabase.from('conversation_history').insert([
+            { customer_phone: fromNumber, business_name: selectedBusiness, role: 'user', content: incomingMsg },
+            { customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: checkoutMsg }
+        ]);
+        
+        // Send with interactive buttons
+        const buttonsSent = await sendInteractiveButtons(fromNumber, checkoutMsg.replace(/1\. Pickup.*\n2\. Delivery.*/s, '').trim(), [
+            { id: 'pickup', title: 'Pickup' },
+            { id: 'delivery', title: 'Delivery' }
+        ]);
+        
+        if (buttonsSent) return '';
+        return checkoutMsg;
     }
 
     // ── AI HANDLES THE REST ──
