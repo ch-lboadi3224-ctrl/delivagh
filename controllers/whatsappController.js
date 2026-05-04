@@ -884,40 +884,8 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
     }
 
     // ── HANDLE "DONE" / "CHECKOUT" / "THAT'S ALL" ──
-    if (/^(done|checkout|that'?s all|finish|ready|complete)$/i.test(msgLower)) {
-        console.log('[checkout] Customer wants to checkout, cart items:', currentCart?.length || 0);
-        
-        if (!currentCart || currentCart.length === 0) {
-            return "Your cart is empty! Type 'menu' to see what we have.";
-        }
-        
-        // Build checkout summary
-        let checkoutMsg = '📋 *Order Summary*\n\n';
-        let total = 0;
-        currentCart.forEach(item => {
-            const itemTotal = item.price * item.qty;
-            total += itemTotal;
-            checkoutMsg += item.qty + 'x ' + item.name + ' - GHS ' + itemTotal.toFixed(2) + '\n';
-        });
-        checkoutMsg += '\n*Total: GHS ' + total.toFixed(2) + '*\n\n';
-        checkoutMsg += 'How would you like to receive your order?\n\n';
-        checkoutMsg += '1. Pickup 🏪\n2. Delivery 🛵';
-        
-        // Store in conversation history
-        await supabase.from('conversation_history').insert([
-            { customer_phone: fromNumber, business_name: selectedBusiness, role: 'user', content: incomingMsg },
-            { customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: checkoutMsg }
-        ]);
-        
-        // Send with interactive buttons
-        const buttonsSent = await sendInteractiveButtons(fromNumber, checkoutMsg.replace(/1\. Pickup.*\n2\. Delivery.*/s, '').trim(), [
-            { id: 'pickup', title: 'Pickup' },
-            { id: 'delivery', title: 'Delivery' }
-        ]);
-        
-        if (buttonsSent) return '';
-        return checkoutMsg;
-    }
+    // Let AI handle checkout naturally - it will see the cart and provide summary
+    // No need for rigid detection here
 
     // ── AI HANDLES THE REST ──
     const { data: menuItems, error: menuError } = await supabase
@@ -930,87 +898,6 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
 
     // Get last bot message for context
     const lastBot = [...conversationHistory].reverse().find(h => h.role === 'assistant')?.content || '';
-
-    // ── DETECT ITEM SELECTION FROM INTERACTIVE LIST ──
-    // When customer selects from interactive list, the message is the item name
-    // Check if this matches a menu item and if we haven't asked for quantity yet
-    const isItemSelection = (menuItems || []).some(item => 
-        item.item_name.toLowerCase() === incomingMsg.trim().toLowerCase()
-    );
-    
-    // If it's an item selection and last bot message wasn't asking for quantity, ask for quantity
-    if (isItemSelection && !/how many/i.test(lastBot)) {
-        const selectedItem = (menuItems || []).find(item => 
-            item.item_name.toLowerCase() === incomingMsg.trim().toLowerCase()
-        );
-        if (selectedItem) {
-            console.log('[item-selection] Customer selected:', selectedItem.item_name);
-            const quantityQuestion = 'How many ' + selectedItem.item_name + ' would you like?';
-            await supabase.from('conversation_history').insert([
-                { customer_phone: fromNumber, business_name: selectedBusiness, role: 'user', content: incomingMsg },
-                { customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: quantityQuestion }
-            ]);
-            return quantityQuestion;
-        }
-    }
-
-    // ── HANDLE QUANTITY REPLY ──
-    // If last bot message asked "How many X would you like?" and customer replies with a number
-    if (/how many .+ would you like\?/i.test(lastBot) && /^\d+$/.test(incomingMsg.trim())) {
-        const itemMatch = lastBot.match(/how many (.+) would you like\?/i);
-        if (itemMatch) {
-            const itemName = itemMatch[1].trim();
-            const quantity = parseInt(incomingMsg.trim());
-            const selectedItem = (menuItems || []).find(item => 
-                item.item_name.toLowerCase() === itemName.toLowerCase()
-            );
-            
-            if (selectedItem && quantity > 0) {
-                console.log('[quantity-reply] Adding', quantity, 'x', selectedItem.item_name, 'to cart');
-                
-                // Add to cart
-                const newCartItem = {
-                    name: selectedItem.item_name,
-                    price: parseFloat(selectedItem.item_price),
-                    qty: quantity
-                };
-                
-                const updatedCart = [...currentCart, newCartItem];
-                const total = updatedCart.reduce((sum, i) => sum + (i.price * i.qty), 0);
-                
-                // Update cart in database
-                const { data: existingCart } = await supabase.from('carts').select('*').eq('customer_phone', fromNumber).eq('business_name', selectedBusiness).limit(1);
-                if (existingCart && existingCart.length > 0) {
-                    await supabase.from('carts').update({ items: updatedCart, total, updated_at: new Date().toISOString() }).eq('id', existingCart[0].id);
-                } else {
-                    await supabase.from('carts').insert([{ customer_phone: fromNumber, business_name: selectedBusiness, items: updatedCart, total }]);
-                }
-                
-                // Build response
-                let response = 'Added! 🛒\n';
-                response += quantity + 'x ' + selectedItem.item_name + ' - GHS ' + (selectedItem.item_price * quantity).toFixed(2) + '\n';
-                response += 'Cart Total: GHS ' + total.toFixed(2) + '\n\n';
-                
-                // Check if item has image
-                const hasValidImage = selectedItem.image_url && String(selectedItem.image_url).trim().length > 0;
-                console.log('[quantity-reply] Item has image:', hasValidImage, 'URL:', selectedItem.image_url);
-                
-                if (hasValidImage) {
-                    response += 'Would you like to see a picture of ' + selectedItem.item_name + '?\n\n';
-                }
-                
-                response += "Type 'menu' to add more or 'checkout' when ready.";
-                
-                // Store in conversation history
-                await supabase.from('conversation_history').insert([
-                    { customer_phone: fromNumber, business_name: selectedBusiness, role: 'user', content: incomingMsg },
-                    { customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: response }
-                ]);
-                
-                return response;
-            }
-        }
-    }
 
     // ── PICTURE REQUEST ──
     if (
