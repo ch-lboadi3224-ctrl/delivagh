@@ -870,6 +870,22 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
     let aiResponse = await processMessage(messageForAi, selectedBusiness, menuItems || [], conversationHistory, currentCart, customerName, aiOptions);
     console.log('AI Response:', aiResponse);
 
+    // ── DETECT MENU LISTING IN AI RESPONSE ──
+    // If AI is listing menu items (e.g., "check our menu: 1. Item..."), send interactive list instead
+    const menuListingPattern = /(?:menu|check|here|items?)[\s\S]*?(?:\n\s*\d+\.\s+\w+|\d+\.\s+\w+.*?GHS)/i;
+    if (menuListingPattern.test(aiResponse) && menuItems && menuItems.length > 0) {
+        console.log('[menu-detect] AI response contains menu listing, sending interactive list instead');
+        const menuResult = await buildMenuReplyForBusiness(selectedBusiness, fromNumber);
+        if (menuResult === '[INTERACTIVE_LIST_SENT]') {
+            // Store a simple message in conversation history instead of the full menu text
+            await supabase.from('conversation_history').insert([
+                { customer_phone: fromNumber, business_name: selectedBusiness, role: 'user', content: incomingMsg },
+                { customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: 'My guy, check our menu: [INTERACTIVE_LIST_SENT]' }
+            ]);
+            return ''; // Interactive list already sent
+        }
+    }
+
     // ── DETECT AND SAVE CORRECTIONS ──
     detectAndSaveCorrection(incomingMsg, conversationHistory, selectedBusiness, fromNumber).catch(() => { });
 

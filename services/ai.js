@@ -189,6 +189,12 @@ INTENT & FLEXIBILITY:
 MENU:${hasVendorIdentity ? ' (this is the shop product list — describe it using BUSINESS IDENTITY, not as food unless identity says food)' : ''}
 ${menuText}
 
+MENU DISPLAY RULE (CRITICAL):
+- When a customer asks to see the menu (e.g., "show menu", "what do you have", "let me see the menu"), do NOT list all items in your response.
+- Instead, say ONLY: "My guy, check our menu:" and STOP. The system will automatically send an interactive menu list.
+- NEVER write out numbered menu items like "1. Item - GHS X.XX" in your response when customer asks for the menu.
+- You can mention specific items when answering questions about them, but don't list the entire menu.
+
 ITEM IMAGES:
 - Some items are marked with [HAS_IMAGE] in the menu above. This means a photo is available for that item.
 - If a customer seems interested in a specific item that has [HAS_IMAGE], you MAY offer to show them a picture by saying exactly: "Would you like to see a picture of [item name]? Reply YES to see it."
