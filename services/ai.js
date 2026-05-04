@@ -311,16 +311,26 @@ ${learningsBlock}
 PREVIOUS CONVERSATION:
 ${historyText}`;
 
-    const response = await groq.chat.completions.create({
-        model: 'llama-3.3-70b-versatile',
-        max_tokens: 512,
-        messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: customerMessage }
-        ]
-    });
+    try {
+        const response = await groq.chat.completions.create({
+            model: 'llama-3.3-70b-versatile',
+            max_tokens: 512,
+            messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: customerMessage }
+            ]
+        });
 
-    return response.choices[0].message.content;
+        return response.choices[0].message.content;
+    } catch (error) {
+        // Handle rate limit errors gracefully
+        if (error.status === 429 || error.message?.includes('rate_limit_exceeded')) {
+            console.error('[AI] Rate limit exceeded:', error.message);
+            return "We're experiencing high demand right now. Please try again in a few minutes. 🙏";
+        }
+        // Re-throw other errors
+        throw error;
+    }
 }
 
 async function forceOrderCompletionGroq({ businessName, menuItems, currentCart, conversationHistory, customerName, businessContext: bcRaw }) {
@@ -359,23 +369,33 @@ Menu prices: ${menuPrices}
 Conversation to extract order details from:
 ${historyText}`;
 
-    const response = await groq.chat.completions.create({
-        model: 'llama-3.3-70b-versatile',
-        max_tokens: 400,
-        messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: 'Extract all order details from the conversation and output the ORDER line now.' }
-        ]
-    });
+    try {
+        const response = await groq.chat.completions.create({
+            model: 'llama-3.3-70b-versatile',
+            max_tokens: 400,
+            messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: 'Extract all order details from the conversation and output the ORDER line now.' }
+            ]
+        });
 
-    const raw = response.choices[0].message.content.trim();
+        const raw = response.choices[0].message.content.trim();
 
-    const match = raw.match(/ORDER:\{[\s\S]*\}/);
-    if (match) return match[0];
+        const match = raw.match(/ORDER:\{[\s\S]*\}/);
+        if (match) return match[0];
 
-    if (raw.startsWith('{')) return 'ORDER:' + raw;
+        if (raw.startsWith('{')) return 'ORDER:' + raw;
 
-    return raw;
+        return raw;
+    } catch (error) {
+        // Handle rate limit errors gracefully
+        if (error.status === 429 || error.message?.includes('rate_limit_exceeded')) {
+            console.error('[AI] Rate limit exceeded in forceOrderCompletion:', error.message);
+            return ''; // Return empty so order doesn't get forced
+        }
+        // Re-throw other errors
+        throw error;
+    }
 }
 
 module.exports = { processMessage, forceOrderCompletionGroq, clampBusinessContext };
