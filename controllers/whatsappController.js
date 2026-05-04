@@ -866,18 +866,20 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
     if (
         /would you like to see a picture/i.test(lastBot) &&
         !/would you like to add/i.test(lastBot) &&
-        /^(yes|yeah|yep|sure|ok|okay|show me|send it|yes please)$/i.test(incomingMsg.trim().toLowerCase())
+        /^(yes|yeah|yep|sure|ok|okay|show me|send it|yes please|yes,? show me)$/i.test(incomingMsg.trim().toLowerCase())
     ) {
         const itemMatch = lastBot.match(/picture of ([^?]+)\?/i);
         if (itemMatch) {
             const itemName = itemMatch[1].trim();
+            console.log('[picture] Looking for item:', itemName);
             const matchedItem = (menuItems || []).find(m => m.item_name.toLowerCase() === itemName.toLowerCase() && m.image_url);
             if (matchedItem) {
+                console.log('[picture] Found item with image:', matchedItem.item_name, 'URL:', matchedItem.image_url);
                 const phoneToken = process.env.META_PHONE_NUMBER_ID;
                 const accessToken = process.env.META_ACCESS_TOKEN;
                 const recipient = fromNumber.replace(/^whatsapp:/i, '').replace(/\D/g, '');
                 try {
-                    await fetch(`https://graph.facebook.com/v19.0/${phoneToken}/messages`, {
+                    const response = await fetch(`https://graph.facebook.com/v19.0/${phoneToken}/messages`, {
                         method: 'POST',
                         headers: { 'Authorization': `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
                         body: JSON.stringify({
@@ -887,9 +889,21 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                             image: { link: matchedItem.image_url, caption: matchedItem.item_name + ' — GHS ' + parseFloat(matchedItem.item_price).toFixed(2) }
                         })
                     });
-                } catch (e) { console.error('Picture send error:', e.message); }
+                    const data = await response.json();
+                    if (!response.ok) {
+                        console.error('[picture] Meta error:', JSON.stringify(data));
+                    } else {
+                        console.log('[picture] Image sent successfully');
+                    }
+                } catch (e) { 
+                    console.error('[picture] Send error:', e.message); 
+                }
                 return 'Here you go! 📸 Would you like to add ' + matchedItem.item_name + ' to your order?';
+            } else {
+                console.log('[picture] Item not found or no image URL');
             }
+        } else {
+            console.log('[picture] Could not extract item name from bot message');
         }
     }
 
