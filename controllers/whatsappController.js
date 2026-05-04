@@ -337,6 +337,8 @@ async function buildMenuReplyForBusiness(businessName, fromNumber) {
         });
     }
     
+    console.log('[menu] Built', sections.length, 'sections with', menuItems.length, 'total items');
+    
     // Send interactive list
     const listSent = await sendInteractiveList(
         fromNumber,
@@ -346,8 +348,10 @@ async function buildMenuReplyForBusiness(businessName, fromNumber) {
     );
     
     if (listSent) {
+        console.log('[menu] Interactive list sent successfully');
         return '[INTERACTIVE_LIST_SENT]'; // Special marker
     } else {
+        console.log('[menu] Interactive list failed, falling back to text menu');
         // Fallback to text menu if list fails
         let out = '📋 *' + businessName + ' — Menu*\n\n';
         menuItems.forEach((item, i) => {
@@ -678,24 +682,59 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
         if (feedbackReply) return feedbackReply;
     }
 
-    // ── RESET ──
+    // ── SMART RESET DETECTION ──
     if (msgLower === 'hi' || msgLower === 'hello' || msgLower === 'start') {
-        await supabase.from('customer_sessions').delete().eq('customer_phone', fromNumber);
-        await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
-        await supabase.from('carts').delete().eq('customer_phone', fromNumber);
-        const result = await sendBusinessSelection(fromNumber, businesses, true);
-        if (result === '[INTERACTIVE_SENT]') return '';
-        return result;
+        // Check if customer has recent activity (order placed, active conversation)
+        const recentActivityCutoff = new Date(Date.now() - 5 * 60 * 1000).toISOString(); // 5 minutes ago
+        
+        // Check for recent orders
+        const { data: recentOrders } = await supabase
+            .from('orders')
+            .select('id, created_at')
+            .eq('customer_phone', fromNumber)
+            .gte('created_at', recentActivityCutoff)
+            .limit(1);
+        
+        // Check for recent conversation
+        const recentConversation = conversationHistory.length > 0 && 
+            conversationHistory[conversationHistory.length - 1]?.created_at &&
+            new Date(conversationHistory[conversationHistory.length - 1].created_at) > new Date(recentActivityCutoff);
+        
+        // If there's recent activity, treat "hi" as a casual greeting, not a reset
+        if ((recentOrders && recentOrders.length > 0) || recentConversation) {
+            console.log('[smart-reset] Recent activity detected, treating "hi" as greeting, not reset');
+            // Let AI handle it naturally as a greeting
+            // Don't reset session - continue to AI processing below
+        } else {
+            // No recent activity - this is a genuine reset/start
+            console.log('[smart-reset] No recent activity, treating "hi" as reset command');
+            await supabase.from('customer_sessions').delete().eq('customer_phone', fromNumber);
+            await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
+            await supabase.from('carts').delete().eq('customer_phone', fromNumber);
+            const result = await sendBusinessSelection(fromNumber, businesses, true);
+            if (result === '[INTERACTIVE_SENT]') return '';
+            return result;
+        }
     }
 
-    // ── BACK ──
+    // ── SMART BACK COMMAND ──
     if (msgLower === 'back') {
-        await supabase.from('customer_sessions').delete().eq('customer_phone', fromNumber);
-        await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
-        await supabase.from('carts').delete().eq('customer_phone', fromNumber);
-        const result = await sendBusinessSelection(fromNumber, businesses, false);
-        if (result === '[INTERACTIVE_SENT]') return '';
-        return result;
+        // Only allow BACK if customer has an active session (something to go back from)
+        if (selectedBusiness) {
+            console.log('[smart-back] Customer has active session, allowing BACK to business selection');
+            await supabase.from('customer_sessions').delete().eq('customer_phone', fromNumber);
+            await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
+            await supabase.from('carts').delete().eq('customer_phone', fromNumber);
+            const result = await sendBusinessSelection(fromNumber, businesses, false);
+            if (result === '[INTERACTIVE_SENT]') return '';
+            return result;
+        } else {
+            // No active session - "back" doesn't make sense, treat as confusion
+            console.log('[smart-back] No active session, treating BACK as confusion');
+            const result = await sendBusinessSelection(fromNumber, businesses, false);
+            if (result === '[INTERACTIVE_SENT]') return '';
+            return result;
+        }
     }
 
     // ── BUSINESS SELECTION ──
@@ -871,18 +910,23 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
     console.log('AI Response:', aiResponse);
 
     // ── DETECT MENU LISTING IN AI RESPONSE ──
-    // If AI is listing menu items (e.g., "check our menu: 1. Item..."), send interactive list instead
+    // If AI is listing menu items OR mentions showing the menu, send interactive list instead
     const menuListingPattern = /(?:menu|check|here|items?)[\s\S]*?(?:\n\s*\d+\.\s+\w+|\d+\.\s+\w+.*?GHS)/i;
-    if (menuListingPattern.test(aiResponse) && menuItems && menuItems.length > 0) {
-        console.log('[menu-detect] AI response contains menu listing, sending interactive list instead');
+    const menuMentionPattern = /(?:check our menu|see our menu|show.*menu|here'?s? (?:the|our) menu)/i;
+    
+    if ((menuListingPattern.test(aiResponse) || menuMentionPattern.test(aiResponse)) && menuItems && menuItems.length > 0) {
+        console.log('[menu-detect] AI response mentions menu, sending interactive list instead');
         const menuResult = await buildMenuReplyForBusiness(selectedBusiness, fromNumber);
         if (menuResult === '[INTERACTIVE_LIST_SENT]') {
             // Store a simple message in conversation history instead of the full menu text
             await supabase.from('conversation_history').insert([
                 { customer_phone: fromNumber, business_name: selectedBusiness, role: 'user', content: incomingMsg },
-                { customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: 'My guy, check our menu: [INTERACTIVE_LIST_SENT]' }
+                { customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: aiResponse.replace(/\n\s*\d+\..*$/gm, '').trim() + ' [INTERACTIVE_LIST_SENT]' }
             ]);
             return ''; // Interactive list already sent
+        } else {
+            // Interactive list failed, return the AI response (which might be fallback text menu)
+            console.log('[menu-detect] Interactive list failed, using AI response as fallback');
         }
     }
 

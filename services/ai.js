@@ -222,8 +222,9 @@ ${orderAlreadySaved ? `
 IMPORTANT - ORDER ALREADY PLACED:
 - Order is placed and waiting for vendor confirmation.
 - Do NOT restart checkout. Do NOT ask for pickup/delivery/payment again.
+- If customer says casual greetings like "hi", "hello", "hey" after order — respond warmly and briefly (e.g., "Hey! 👋 Your order is on the way. Anything else I can help with?")
 - If customer says "yes", "ok", "okay" — just confirm the order is received.
-- If customer wants a new order, tell them to type "Hi".
+- If customer wants a new order, tell them to type "Hi" to start fresh.
 - Keep responses short and reassuring.
 ` : `
 CHECKOUT PHASES (follow in order):
@@ -232,6 +233,11 @@ CHECKOUT PHASES (follow in order):
 3. Pickup → payment choice (MoMo or Cash) → MoMo: ask number → contact phone → ORDER
 4. Delivery → ask address FIRST → payment → MoMo: ask number → contact phone → ORDER
 ${checkoutCashStep}
+
+CASUAL GREETINGS:
+- If customer says "hi", "hello", "hey" during an active conversation (not at the start), respond naturally and briefly.
+- Examples: "Hey! 👋 What can I get you?", "Hello! Ready to order?", "Hi there! 😊"
+- Don't restart the conversation or ask for their name again.
 
 PAYMENT METHOD RULES (CRITICAL):
 - When you ask "Reply 1 or 2" for payment and customer replies "1" → that means MoMo. NOT a menu item.
