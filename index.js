@@ -463,6 +463,41 @@ async function handleCreateVendor(req, res) {
 app.post('/admin/create-vendor', adminLimiter, requireAdminKey, handleCreateVendor);
 app.post('/api/admin/create-vendor', adminLimiter, requireAdminKey, handleCreateVendor);
 
+// ── GET USER EMAILS ──
+app.get('/admin/user-emails', adminLimiter, requireAdminKey, async (req, res) => {
+    try {
+        console.log('Fetching user emails via admin API...');
+        const { data, error } = await adminSupabase.auth.admin.listUsers();
+        
+        console.log('listUsers result:', { 
+            hasData: !!data, 
+            userCount: data?.users?.length || 0,
+            error: error?.message 
+        });
+        
+        if (error) {
+            console.error('Error fetching users:', error);
+            return res.status(500).json({ error: error.message });
+        }
+        
+        // Create a map of user_id to email
+        const userMap = {};
+        if (data?.users) {
+            data.users.forEach(u => {
+                if (u.id && u.email) {
+                    userMap[u.id] = u.email;
+                }
+            });
+            console.log('Created user map with', Object.keys(userMap).length, 'entries');
+        }
+        
+        return res.json({ userMap });
+    } catch (err) {
+        console.error('Error in /admin/user-emails:', err);
+        return res.status(500).json({ error: err.message || 'Failed to fetch user emails' });
+    }
+});
+
 // ── DEBUG ROUTE (restrict to admin key in production) ──
 
 
