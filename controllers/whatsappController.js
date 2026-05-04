@@ -737,6 +737,34 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
         }
     }
 
+    // ── SMART BUSINESS CHANGE DETECTION ──
+    const businessChangePatterns = [
+        /change.*business/i,
+        /switch.*business/i,
+        /different.*business/i,
+        /another.*business/i,
+        /select.*different.*business/i,
+        /choose.*different.*business/i,
+        /want.*different.*business/i,
+        /see.*other.*business/i,
+        /other.*business/i,
+        /switch.*vendor/i,
+        /change.*vendor/i,
+        /different.*vendor/i
+    ];
+    
+    const wantsToChangeBusiness = businessChangePatterns.some(pattern => pattern.test(incomingMsg));
+    
+    if (wantsToChangeBusiness && selectedBusiness) {
+        console.log('[smart-change] Customer wants to change business, showing selection');
+        await supabase.from('customer_sessions').delete().eq('customer_phone', fromNumber);
+        await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
+        await supabase.from('carts').delete().eq('customer_phone', fromNumber);
+        const result = await sendBusinessSelection(fromNumber, businesses, false);
+        if (result === '[INTERACTIVE_SENT]') return '';
+        return result;
+    }
+
     // ── BUSINESS SELECTION ──
     if (!selectedBusiness) {
         const bizNames = businesses.map((b, i) => (i + 1) + '. ' + b.business_name).join('\n');
