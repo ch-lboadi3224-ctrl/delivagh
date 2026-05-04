@@ -609,6 +609,24 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
     const incomingMsg = sanitizeUserInput(rawIncomingMsg);
     if (!incomingMsg) return 'Welcome to DelivaGH! Send "Hi" to get started.';
 
+    // ── GLOBAL BOT STATUS CHECK (HIGHEST PRIORITY) ──
+    try {
+        const { data: botSettings } = await supabase
+            .from('bot_settings')
+            .select('bot_active, offline_message')
+            .eq('id', 1)
+            .maybeSingle();
+        
+        if (botSettings && botSettings.bot_active === false) {
+            console.log('[bot-status] Bot is globally disabled, sending offline message');
+            const offlineMsg = botSettings.offline_message || 'Sorry, we are currently unavailable. Please try again later. 🔴';
+            return offlineMsg;
+        }
+    } catch (e) {
+        console.log('[bot-status] Error checking bot status:', e.message);
+        // If table doesn't exist or error occurs, continue normally (fail open)
+    }
+
     // ── PRIORITY: RATING REPLY ──
     {
         const { data: earlyHistory } = await supabase
