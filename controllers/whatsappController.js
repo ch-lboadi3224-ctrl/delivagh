@@ -981,6 +981,206 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
     const inferredAddress = !sessionPhase && lastBotText && assistantAskedForDeliveryAddress(lastBotText);
     const inferredPayment = !sessionPhase && lastBotText && /reply 1 or 2/i.test(lastBotText) && /momo|cash|pay on/i.test(lastBotText);
 
+    // ── STEP 2: MOMO NUMBER COLLECTION ──
+    if (sessionPhase === 'awaiting_momo_number') {
+        const { detectMomoNetwork } = require('../services/paystack');
+        const momoNumber = incomingMsg.trim();
+        const network = detectMomoNetwork(momoNumber);
+        
+        console.log('[momo-flow] Customer sent MoMo number:', momoNumber, 'detected network:', network);
+        
+        if (network) {
+            // Network detected, proceed to charge
+            const pendingOrderId = activeSession?.pending_order_id;
+            if (!pendingOrderId) {
+                console.error('[momo-flow] No pending_order_id in session');
+                return 'Sorry, I couldn\'t find your pending order. Please contact support.';
+            }
+            
+            // Store MoMo number and network in session
+            await supabase
+                .from('customer_sessions')
+                .update({ 
+                    checkout_phase: 'processing_momo_payment',
+                    momo_number: momoNumber,
+                    momo_network: network
+                })
+                .eq('customer_phone', fromNumber)
+                .eq('business_name', selectedBusiness);
+            
+            // Initiate charge
+            try {
+                const { data: order } = await supabase
+                    .from('orders')
+                    .select('total_amount, business_name')
+                    .eq('id', pendingOrderId)
+                    .single();
+                
+                if (!order) {
+                    console.error('[momo-flow] Order not found:', pendingOrderId);
+                    return 'Sorry, I couldn\'t find your order. Please contact support.';
+                }
+                
+                const { chargeMomo } = require('../services/paystack');
+                const customerEmail = fromNumber.replace('whatsapp:', '').replace('+', '').replace(/\D/g, '') + '@delivagh.com';
+                
+                console.log('[momo-flow] Initiating charge for order:', pendingOrderId);
+                const chargeResult = await chargeMomo(
+                    customerEmail,
+                    order.total_amount,
+                    momoNumber,
+                    network,
+                    pendingOrderId,
+                    order.business_name,
+                    fromNumber
+                );
+                
+                if (chargeResult && chargeResult.status === true) {
+                    // Charge initiated successfully
+                    console.log('[momo-flow] Charge initiated successfully');
+                    
+                    // Update order with paystack reference
+                    if (chargeResult.data?.reference) {
+                        await supabase
+                            .from('orders')
+                            .update({ paystack_reference: chargeResult.data.reference })
+                            .eq('id', pendingOrderId);
+                    }
+                    
+                    // Clear session state
+                    await supabase
+                        .from('customer_sessions')
+                        .update({ 
+                            checkout_phase: null,
+                            pending_order_id: null,
+                            momo_number: null,
+                            momo_network: null
+                        })
+                        .eq('customer_phone', fromNumber)
+                        .eq('business_name', selectedBusiness);
+                    
+                    return 'We\'ve sent a payment prompt to ' + momoNumber + '. Enter your MoMo PIN to confirm payment 🔐. This may take a moment.';
+                } else {
+                    console.error('[momo-flow] Charge failed:', chargeResult);
+                    return 'Sorry, we couldn\'t process your payment. Please try again or contact your vendor directly.';
+                }
+            } catch (e) {
+                console.error('[momo-flow] Charge error:', e.message);
+                return 'Sorry, something went wrong with the payment. Please try again or contact your vendor directly.';
+            }
+        } else {
+            // Network not detected, ask for confirmation
+            console.log('[momo-flow] Network not detected, asking for confirmation');
+            
+            await supabase
+                .from('customer_sessions')
+                .update({ 
+                    checkout_phase: 'awaiting_momo_network',
+                    momo_number: momoNumber
+                })
+                .eq('customer_phone', fromNumber)
+                .eq('business_name', selectedBusiness);
+            
+            const buttonsSent = await sendInteractiveButtons(
+                fromNumber,
+                'Sorry, we couldn\'t detect your network. Please confirm — are you on MTN, Telecel, or AirtelTigo?',
+                [
+                    { id: 'mtn', title: 'MTN' },
+                    { id: 'tgo', title: 'Telecel' },
+                    { id: 'att', title: 'AirtelTigo' }
+                ]
+            );
+            
+            if (buttonsSent) return '';
+            return 'Sorry, we couldn\'t detect your network. Please reply with:\n1. MTN\n2. Telecel\n3. AirtelTigo';
+        }
+    }
+    
+    // ── STEP 2B: MOMO NETWORK CONFIRMATION ──
+    if (sessionPhase === 'awaiting_momo_network') {
+        const networkInput = incomingMsg.trim().toLowerCase();
+        let network = null;
+        
+        if (/mtn/i.test(networkInput) || networkInput === '1') network = 'mtn';
+        else if (/telecel|tgo/i.test(networkInput) || networkInput === '2') network = 'tgo';
+        else if (/airtel|tigo|att/i.test(networkInput) || networkInput === '3') network = 'att';
+        
+        if (!network) {
+            return 'Please select a valid network:\n1. MTN\n2. Telecel\n3. AirtelTigo';
+        }
+        
+        const momoNumber = activeSession?.momo_number;
+        const pendingOrderId = activeSession?.pending_order_id;
+        
+        if (!momoNumber || !pendingOrderId) {
+            console.error('[momo-flow] Missing momo_number or pending_order_id in session');
+            return 'Sorry, something went wrong. Please send your MoMo number again.';
+        }
+        
+        console.log('[momo-flow] Network confirmed:', network, 'for number:', momoNumber);
+        
+        // Initiate charge
+        try {
+            const { data: order } = await supabase
+                .from('orders')
+                .select('total_amount, business_name')
+                .eq('id', pendingOrderId)
+                .single();
+            
+            if (!order) {
+                console.error('[momo-flow] Order not found:', pendingOrderId);
+                return 'Sorry, I couldn\'t find your order. Please contact support.';
+            }
+            
+            const { chargeMomo } = require('../services/paystack');
+            const customerEmail = fromNumber.replace('whatsapp:', '').replace('+', '').replace(/\D/g, '') + '@delivagh.com';
+            
+            console.log('[momo-flow] Initiating charge for order:', pendingOrderId);
+            const chargeResult = await chargeMomo(
+                customerEmail,
+                order.total_amount,
+                momoNumber,
+                network,
+                pendingOrderId,
+                order.business_name,
+                fromNumber
+            );
+            
+            if (chargeResult && chargeResult.status === true) {
+                // Charge initiated successfully
+                console.log('[momo-flow] Charge initiated successfully');
+                
+                // Update order with paystack reference
+                if (chargeResult.data?.reference) {
+                    await supabase
+                        .from('orders')
+                        .update({ paystack_reference: chargeResult.data.reference })
+                        .eq('id', pendingOrderId);
+                }
+                
+                // Clear session state
+                await supabase
+                    .from('customer_sessions')
+                    .update({ 
+                        checkout_phase: null,
+                        pending_order_id: null,
+                        momo_number: null,
+                        momo_network: null
+                    })
+                    .eq('customer_phone', fromNumber)
+                    .eq('business_name', selectedBusiness);
+                
+                return 'We\'ve sent a payment prompt to ' + momoNumber + '. Enter your MoMo PIN to confirm payment 🔐. This may take a moment.';
+            } else {
+                console.error('[momo-flow] Charge failed:', chargeResult);
+                return 'Sorry, we couldn\'t process your payment. Please try again or contact your vendor directly.';
+            }
+        } catch (e) {
+            console.error('[momo-flow] Charge error:', e.message);
+            return 'Sorry, something went wrong with the payment. Please try again or contact your vendor directly.';
+        }
+    }
+
     if (sessionPhase === 'awaiting_contact_phone' || inferredContact) {
         phaseHint = 'contact_phone';
         logBotIntent({ intent: 'phase_contact_phone', fromNumber, business: selectedBusiness, inferred: !!inferredContact });
@@ -1572,24 +1772,52 @@ async function notifyCustomer(req, res) {
 
     if (status === 'confirmed') {
         try {
-            const { initializePayment } = require('../services/paystack');
-            const customerEmail = customerPhone.replace('whatsapp:', '').replace('+', '').replace(/\D/g, '') + '@delivagh.com';
-            const { data: order } = await supabase.from('orders').select('total_amount, id, payment_method, momo_number, business_name').eq('id', orderId).single();
+            const { data: order } = await supabase
+                .from('orders')
+                .select('total_amount, id, payment_method, momo_number, business_name, payment_status')
+                .eq('id', orderId)
+                .single();
+            
             const totalAmount = order?.total_amount || 0;
+            const paymentMethod = order?.payment_method || 'cash';
+            const businessName = order?.business_name || '';
 
-            if (totalAmount > 0 && order?.payment_method !== 'cash') {
-                const { data: bizData } = await supabase.from('businesses').select('split_code').eq('name', order.business_name).single();
-                const splitCode = bizData?.split_code || null;
-                const payment = await initializePayment(customerEmail, totalAmount, orderId, customerPhone, splitCode);
-                if (payment && payment.authorization_url) {
-                    message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! 🎉\n\nPlease pay GHS ' + totalAmount.toFixed(2) + ' here:\n' + payment.authorization_url;
+            // ── STEP 1: VENDOR ACCEPTS ORDER ──
+            if (paymentMethod === 'cash') {
+                // Cash payment flow
+                message = 'Your order has been accepted! 🎉\n\nPlease have GHS ' + totalAmount.toFixed(2) + ' ready on ' + (deliveryType === 'pickup' ? 'pickup' : 'delivery') + '. We\'ll keep you updated!';
+            } else if (paymentMethod === 'momo') {
+                // MoMo payment flow - ask for number
+                message = 'Your order has been accepted! 🎉\n\nTo complete your order, please reply with your MoMo number so we can send you a payment prompt.';
+                
+                // Set session state to awaiting MoMo number
+                await supabase
+                    .from('customer_sessions')
+                    .update({ 
+                        checkout_phase: 'awaiting_momo_number',
+                        pending_order_id: orderId 
+                    })
+                    .eq('customer_phone', customerPhone)
+                    .eq('business_name', businessName);
+                
+                console.log('[momo-flow] Set session to awaiting_momo_number for order:', orderId);
+            } else {
+                // Fallback for other payment methods
+                const { initializePayment } = require('../services/paystack');
+                const customerEmail = customerPhone.replace('whatsapp:', '').replace('+', '').replace(/\D/g, '') + '@delivagh.com';
+                
+                if (totalAmount > 0) {
+                    const { data: bizData } = await supabase.from('businesses').select('split_code').eq('name', businessName).single();
+                    const splitCode = bizData?.split_code || null;
+                    const payment = await initializePayment(customerEmail, totalAmount, orderId, customerPhone, splitCode);
+                    if (payment && payment.authorization_url) {
+                        message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! 🎉\n\nPlease pay GHS ' + totalAmount.toFixed(2) + ' here:\n' + payment.authorization_url;
+                    } else {
+                        message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! We are now preparing your order.';
+                    }
                 } else {
                     message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! We are now preparing your order.';
                 }
-            } else if (order?.payment_method === 'cash') {
-                message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! 🎉 Please have GHS ' + totalAmount.toFixed(2) + ' ready for payment on ' + (deliveryType === 'pickup' ? 'pickup.' : 'delivery.');
-            } else {
-                message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! We are now preparing your order.';
             }
         } catch (e) {
             console.log('Payment gen error:', e.message);

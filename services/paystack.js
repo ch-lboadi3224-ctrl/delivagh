@@ -5,6 +5,31 @@ const BASE_URL = 'https://api.paystack.co';
 const defaultCallbackUrl = 'https://api.delivagh.app/payment/verify';
 const CALLBACK_URL = process.env.PAYSTACK_CALLBACK_URL || defaultCallbackUrl;
 
+// ── MOMO NETWORK DETECTION ──
+function detectMomoNetwork(phone) {
+    let normalized = String(phone || '').replace(/\D/g, '');
+    
+    // Normalize to 0-prefix format for detection
+    if (normalized.startsWith('233')) {
+        normalized = '0' + normalized.substring(3);
+    } else if (!normalized.startsWith('0')) {
+        normalized = '0' + normalized;
+    }
+    
+    if (/^0(24|54|55|59|25|53)/.test(normalized)) return 'mtn';
+    if (/^0(20|50)/.test(normalized)) return 'tgo';
+    if (/^0(26|56|27|57)/.test(normalized)) return 'att';
+    return null;
+}
+
+// ── NORMALIZE PHONE TO 233 FORMAT ──
+function normalizePhoneTo233(phone) {
+    const digits = String(phone || '').replace(/\D/g, '');
+    if (digits.startsWith('233')) return digits;
+    if (digits.startsWith('0')) return '233' + digits.substring(1);
+    return '233' + digits;
+}
+
 async function initializePayment(email, amount, orderId, customerPhone, splitCode = null) {
     try {
         if (!PAYSTACK_SECRET) throw new Error('PAYSTACK_SECRET_KEY not set');
@@ -71,4 +96,50 @@ async function verifyPayment(reference) {
     }
 }
 
-module.exports = { initializePayment, verifyPayment };
+// ── DIRECT MOMO CHARGE ──
+async function chargeMomo(email, amount, momoNumber, network, orderId, businessName, customerPhone) {
+    try {
+        if (!PAYSTACK_SECRET) throw new Error('PAYSTACK_SECRET_KEY not set');
+        if (!amount || amount <= 0) throw new Error('Invalid amount: ' + amount);
+        if (!momoNumber) throw new Error('MoMo number required');
+        if (!network) throw new Error('Network provider required');
+
+        const amountPesewas = Math.round(amount * 100);
+        const phone233 = normalizePhoneTo233(momoNumber);
+        
+        console.log('[paystack-momo] Charging:', { email, amountPesewas, phone233, network, orderId });
+
+        const response = await axios.post(
+            BASE_URL + '/charge',
+            {
+                email,
+                amount: amountPesewas,
+                currency: 'GHS',
+                mobile_money: {
+                    phone: phone233,
+                    provider: network
+                },
+                metadata: {
+                    order_id: orderId,
+                    business_name: businessName,
+                    customer_phone: customerPhone
+                }
+            },
+            {
+                headers: {
+                    Authorization: 'Bearer ' + PAYSTACK_SECRET,
+                    'Content-Type': 'application/json'
+                },
+                timeout: 15000
+            }
+        );
+
+        console.log('[paystack-momo] Response:', response.data);
+        return response.data;
+    } catch (error) {
+        console.error('[paystack-momo] Error:', error.response?.data || error.message);
+        return { success: false, error: error.response?.data?.message || error.message };
+    }
+}
+
+module.exports = { initializePayment, verifyPayment, chargeMomo, detectMomoNetwork, normalizePhoneTo233 };

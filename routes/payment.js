@@ -35,6 +35,7 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
             const { metadata, amount, reference } = event.data;
             const orderId = metadata?.order_id;
             const customerPhone = metadata?.customer_phone;
+            const businessName = metadata?.business_name;
 
             if (!orderId || !customerPhone) {
                 console.log('Missing orderId or customerPhone in webhook metadata');
@@ -51,7 +52,7 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
             // 4. Check order exists and isn't already paid
             const { data: order } = await supabase
                 .from('orders')
-                .select('total_amount, payment_status')
+                .select('total_amount, payment_status, business_name')
                 .eq('id', orderId)
                 .single();
 
@@ -76,7 +77,10 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
             // 6. Mark as paid
             const { error } = await supabase
                 .from('orders')
-                .update({ payment_status: 'paid' })
+                .update({ 
+                    payment_status: 'paid',
+                    paystack_reference: reference 
+                })
                 .eq('id', orderId);
 
             if (error) {
@@ -90,8 +94,42 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
             const shortId = orderId.substring(0, 8).toUpperCase();
             await sendWhatsApp(
                 customerPhone,
-                `DelivaGH: ✅ Payment of GHS ${paidAmountGHS.toFixed(2)} received for order #${shortId}! We are now preparing your order. You'll get a notification when it's ready.`
+                `Payment received ✅\n\nYour vendor has been notified and will prepare your order shortly. Order #${shortId}`
             );
+            
+            // 8. Notify vendor
+            try {
+                const { data: bizData } = await supabase
+                    .from('businesses')
+                    .select('contact_number')
+                    .or(`name.eq.${order.business_name},business_name.eq.${order.business_name}`)
+                    .maybeSingle();
+                
+                if (bizData?.contact_number) {
+                    const vendorPhone = String(bizData.contact_number).trim();
+                    if (vendorPhone) {
+                        await sendWhatsApp(
+                            vendorPhone.startsWith('whatsapp:') ? vendorPhone : 'whatsapp:+' + vendorPhone.replace(/\D/g, ''),
+                            `💰 Payment of GHS ${paidAmountGHS.toFixed(2)} received for order #${shortId}.`
+                        );
+                        console.log('[webhook] Vendor notified:', vendorPhone);
+                    }
+                }
+            } catch (vendorError) {
+                console.log('[webhook] Vendor notification error:', vendorError.message);
+            }
+        } else if (event.event === 'charge.failed') {
+            // Handle failed charge
+            const { metadata } = event.data;
+            const customerPhone = metadata?.customer_phone;
+            
+            if (customerPhone) {
+                await sendWhatsApp(
+                    customerPhone,
+                    'Payment was not completed. Please try again by sending your MoMo number, or contact your vendor directly.'
+                );
+                console.log('[webhook] Customer notified of failed payment');
+            }
         }
     } catch (e) {
         console.log('Webhook processing error:', e.message);
