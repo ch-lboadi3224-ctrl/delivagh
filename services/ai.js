@@ -5,6 +5,11 @@ const groq = new Groq({
     apiKey: process.env.GROQ_API_KEY
 });
 
+// Second Groq account for additional capacity
+const groq2 = process.env.GROQ_API_KEY_2 ? new Groq({
+    apiKey: process.env.GROQ_API_KEY_2
+}) : null;
+
 const MAX_BUSINESS_CONTEXT_CHARS = 6000;
 
 function clampBusinessContext(raw) {
@@ -17,6 +22,19 @@ function clampBusinessContext(raw) {
 // ── GROQ PRIMARY FUNCTION ──
 async function callGroq(messages) {
     const response = await groq.chat.completions.create({
+        model: 'llama-3.3-70b-versatile',
+        max_tokens: 512,
+        messages: messages
+    });
+    return response.choices[0].message.content;
+}
+
+// ── GROQ SECONDARY FUNCTION (Second Account) ──
+async function callGroq2(messages) {
+    if (!groq2) {
+        throw new Error('GROQ_API_KEY_2 not configured');
+    }
+    const response = await groq2.chat.completions.create({
         model: 'llama-3.3-70b-versatile',
         max_tokens: 512,
         messages: messages
@@ -63,21 +81,33 @@ async function callCerebras(messages) {
 
 // ── UNIFIED AI CALL WITH FALLBACK ──
 async function callAI(messages) {
-    // Try Groq first
+    // Try Groq first (Account 1)
     try {
         const groqResponse = await callGroq(messages);
         return groqResponse;
     } catch (groqError) {
         // If Groq fails with rate limit (429), fall back to Cerebras
         if (groqError.status === 429 || groqError.message?.includes('rate_limit')) {
-            console.log('[ai] Groq rate limited, falling back to Cerebras');
+            console.log('[ai] Groq (Account 1) rate limited, falling back to Cerebras');
             try {
                 const cerebrasResponse = await callCerebras(messages);
                 return cerebrasResponse;
             } catch (cerebrasError) {
-                console.error('[ai] Both Groq and Cerebras failed');
-                // Return friendly message to user
-                return "We're experiencing high demand right now. Please try again in a few minutes. 🙏";
+                console.log('[ai] Cerebras failed, trying Groq Account 2');
+                // If Cerebras also fails, try second Groq account
+                if (groq2) {
+                    try {
+                        const groq2Response = await callGroq2(messages);
+                        console.log('[ai] Groq Account 2 succeeded');
+                        return groq2Response;
+                    } catch (groq2Error) {
+                        console.error('[ai] All providers failed (Groq 1, Cerebras, Groq 2)');
+                        return "We're experiencing high demand right now. Please try again in a few minutes. 🙏";
+                    }
+                } else {
+                    console.error('[ai] Both Groq and Cerebras failed (Groq 2 not configured)');
+                    return "We're experiencing high demand right now. Please try again in a few minutes. 🙏";
+                }
             }
         }
         // For non-rate-limit errors, throw the original error
