@@ -27,7 +27,10 @@ async function callGemini(messages) {
     }
 
     try {
-        const model = gemini.getGenerativeModel({ model: 'gemini-1.5-flash' });
+        // Use gemini-1.5-flash-latest for stable API access
+        const model = gemini.getGenerativeModel({ 
+            model: 'gemini-1.5-flash-latest'
+        });
         
         // Convert messages format from OpenAI to Gemini
         // Gemini expects: { role: 'user' | 'model', parts: [{ text: string }] }
