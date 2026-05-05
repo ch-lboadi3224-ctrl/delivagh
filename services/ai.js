@@ -36,6 +36,8 @@ async function callGemini(messages) {
         // Combine system prompt with user message
         const fullPrompt = systemPrompt ? `${systemPrompt}\n\nCustomer: ${userMessage}` : userMessage;
         
+        console.log('[ai] Calling Gemini API...');
+        
         // Use v1beta endpoint with gemini-1.5-flash (standard model name)
         const response = await fetch(
             `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`,
@@ -58,12 +60,14 @@ async function callGemini(messages) {
             }
         );
         
+        const data = await response.json();
+        
         if (!response.ok) {
-            const errorData = await response.json();
-            throw new Error(`Gemini API error: ${JSON.stringify(errorData)}`);
+            console.error('[ai] Gemini API response:', JSON.stringify(data, null, 2));
+            throw new Error(`Gemini API error: ${JSON.stringify(data)}`);
         }
         
-        const data = await response.json();
+        console.log('[ai] Gemini response received successfully');
         return data.candidates[0].content.parts[0].text;
     } catch (error) {
         console.error('[ai] Gemini error:', error.message);
