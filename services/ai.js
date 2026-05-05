@@ -1,15 +1,9 @@
 const Groq = require('groq-sdk');
-const { GoogleGenerativeAI } = require('@google/generative-ai');
 const { getApprovedLearnings } = require('./learningService');
 
 const groq = new Groq({
     apiKey: process.env.GROQ_API_KEY
 });
-
-// Initialize Gemini (fallback AI)
-const gemini = process.env.GEMINI_API_KEY 
-    ? new GoogleGenerativeAI(process.env.GEMINI_API_KEY)
-    : null;
 
 const MAX_BUSINESS_CONTEXT_CHARS = 6000;
 
@@ -20,23 +14,17 @@ function clampBusinessContext(raw) {
     return s.slice(0, MAX_BUSINESS_CONTEXT_CHARS) + '\n[Vendor context truncated for length]';
 }
 
-// ── GEMINI FALLBACK FUNCTION ──
+// ── GEMINI FALLBACK FUNCTION (using REST API directly) ──
 async function callGemini(messages) {
-    if (!gemini) {
+    if (!process.env.GEMINI_API_KEY) {
         throw new Error('Gemini API key not configured');
     }
 
     try {
-        // Use gemini-1.5-flash (stable model, not beta)
-        const model = gemini.getGenerativeModel({ 
-            model: 'gemini-1.5-flash'
-        });
-        
-        // Convert messages format from OpenAI to Gemini
+        // Extract system prompt and user message
         let systemPrompt = '';
         let userMessage = '';
         
-        // Extract system prompt and last user message
         for (const msg of messages) {
             if (msg.role === 'system') {
                 systemPrompt = msg.content;
@@ -48,10 +36,35 @@ async function callGemini(messages) {
         // Combine system prompt with user message
         const fullPrompt = systemPrompt ? `${systemPrompt}\n\nCustomer: ${userMessage}` : userMessage;
         
-        // Generate content directly (simpler approach)
-        const result = await model.generateContent(fullPrompt);
-        const response = await result.response;
-        return response.text();
+        // Use REST API directly (v1 stable endpoint)
+        const response = await fetch(
+            `https://generativelanguage.googleapis.com/v1/models/gemini-1.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`,
+            {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    contents: [{
+                        parts: [{
+                            text: fullPrompt
+                        }]
+                    }],
+                    generationConfig: {
+                        maxOutputTokens: 512,
+                        temperature: 0.7,
+                    }
+                })
+            }
+        );
+        
+        if (!response.ok) {
+            const errorData = await response.json();
+            throw new Error(`Gemini API error: ${JSON.stringify(errorData)}`);
+        }
+        
+        const data = await response.json();
+        return data.candidates[0].content.parts[0].text;
     } catch (error) {
         console.error('[ai] Gemini error:', error.message);
         throw error;
