@@ -125,12 +125,13 @@ async function chargeMomo(email, amount, momoNumber, network, orderId, businessN
             }
         };
 
-        // Only add subaccount split if vendor has one configured
+        // Only add split if vendor has a subaccount configured
         // Never fail payment if subaccount is missing - just charge to main account
-        if (subaccountCode && String(subaccountCode).trim()) {
-            chargePayload.subaccount = String(subaccountCode).trim();
-            chargePayload.bearer = 'subaccount'; // Vendor bears Paystack fees
-            console.log('[paystack-momo] Using vendor subaccount:', subaccountCode);
+        const hasSubaccount = subaccountCode && String(subaccountCode).trim() !== '';
+        
+        if (hasSubaccount) {
+            chargePayload.split_code = String(subaccountCode).trim();
+            console.log('[paystack-momo] Using vendor split_code:', subaccountCode);
         } else {
             console.log('[paystack-momo] No subaccount - charging to main account');
         }

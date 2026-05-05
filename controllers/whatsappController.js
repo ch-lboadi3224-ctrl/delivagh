@@ -1047,6 +1047,84 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
     const inferredAddress = !sessionPhase && lastBotText && assistantAskedForDeliveryAddress(lastBotText);
     const inferredPayment = !sessionPhase && lastBotText && /reply 1 or 2/i.test(lastBotText) && /momo|cash|pay on/i.test(lastBotText);
 
+    // ── STEP 1: OTP SUBMISSION ──
+    if (sessionPhase === 'awaiting_otp') {
+        const otp = incomingMsg.trim();
+        const reference = activeSession?.paystack_reference;
+        const pendingOrderId = activeSession?.pending_order_id;
+        
+        if (!reference) {
+            console.error('[momo-flow] No paystack_reference in session for OTP');
+            return 'Sorry, something went wrong. Please try again or contact support.';
+        }
+        
+        console.log('[momo-flow] Customer sent OTP:', otp, 'for reference:', reference);
+        
+        try {
+            const otpResponse = await fetch('https://api.paystack.co/charge/submit_otp', {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${process.env.PAYSTACK_SECRET_KEY}`,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ otp, reference })
+            });
+            
+            const otpData = await otpResponse.json();
+            console.log('[momo-flow] OTP submission response:', otpData);
+            
+            if (otpData.data?.status === 'success') {
+                console.log('[momo-flow] OTP verified, payment successful');
+                
+                // Clear OTP phase
+                await supabase
+                    .from('customer_sessions')
+                    .update({ 
+                        checkout_phase: null, 
+                        paystack_reference: null,
+                        pending_order_id: null,
+                        momo_number: null,
+                        momo_network: null
+                    })
+                    .eq('customer_phone', fromNumber)
+                    .eq('business_name', selectedBusiness);
+                
+                // Update order status to confirmed
+                if (pendingOrderId) {
+                    await supabase
+                        .from('orders')
+                        .update({ 
+                            payment_status: 'paid',
+                            order_status: 'confirmed'
+                        })
+                        .eq('id', pendingOrderId);
+                }
+                
+                return "Payment confirmed ✅ Your vendor has been notified!";
+            } else if (otpData.data?.status === 'send_otp') {
+                console.log('[momo-flow] Invalid OTP, asking to retry');
+                return "Invalid OTP. Please check and try again 🔐";
+            } else {
+                console.error('[momo-flow] OTP submission failed:', otpData);
+                
+                // Clear OTP phase on failure
+                await supabase
+                    .from('customer_sessions')
+                    .update({ 
+                        checkout_phase: null, 
+                        paystack_reference: null
+                    })
+                    .eq('customer_phone', fromNumber)
+                    .eq('business_name', selectedBusiness);
+                
+                return "Payment could not be completed. Please try again or choose Pay on Delivery.";
+            }
+        } catch (e) {
+            console.error('[momo-flow] OTP submission error:', e.message);
+            return 'Sorry, something went wrong with the payment. Please try again or contact support.';
+        }
+    }
+
     // ── STEP 2: MOMO NUMBER COLLECTION ──
     if (sessionPhase === 'awaiting_momo_number') {
         const { detectMomoNetwork } = require('../services/paystack');
@@ -1118,7 +1196,33 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                 );
                 
                 if (chargeResult && chargeResult.status === true) {
-                    // Charge initiated successfully
+                    // Check if OTP is required
+                    if (chargeResult.data?.status === 'send_otp') {
+                        console.log('[momo-flow] OTP required for payment');
+                        
+                        // Store reference and set OTP phase
+                        await supabase
+                            .from('customer_sessions')
+                            .update({ 
+                                checkout_phase: 'awaiting_otp',
+                                paystack_reference: chargeResult.data.reference,
+                                pending_order_id: pendingOrderId
+                            })
+                            .eq('customer_phone', fromNumber)
+                            .eq('business_name', selectedBusiness);
+                        
+                        // Update order with paystack reference
+                        if (chargeResult.data?.reference) {
+                            await supabase
+                                .from('orders')
+                                .update({ paystack_reference: chargeResult.data.reference })
+                                .eq('id', pendingOrderId);
+                        }
+                        
+                        return "We've sent an OTP to your phone. Please reply with the code to complete payment 🔐";
+                    }
+                    
+                    // Charge initiated successfully (no OTP needed)
                     console.log('[momo-flow] Charge initiated successfully');
                     
                     // Update order with paystack reference
@@ -1245,7 +1349,33 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
             );
             
             if (chargeResult && chargeResult.status === true) {
-                // Charge initiated successfully
+                // Check if OTP is required
+                if (chargeResult.data?.status === 'send_otp') {
+                    console.log('[momo-flow] OTP required for payment');
+                    
+                    // Store reference and set OTP phase
+                    await supabase
+                        .from('customer_sessions')
+                        .update({ 
+                            checkout_phase: 'awaiting_otp',
+                            paystack_reference: chargeResult.data.reference,
+                            pending_order_id: pendingOrderId
+                        })
+                        .eq('customer_phone', fromNumber)
+                        .eq('business_name', selectedBusiness);
+                    
+                    // Update order with paystack reference
+                    if (chargeResult.data?.reference) {
+                        await supabase
+                            .from('orders')
+                            .update({ paystack_reference: chargeResult.data.reference })
+                            .eq('id', pendingOrderId);
+                    }
+                    
+                    return "We've sent an OTP to your phone. Please reply with the code to complete payment 🔐";
+                }
+                
+                // Charge initiated successfully (no OTP needed)
                 console.log('[momo-flow] Charge initiated successfully');
                 
                 // Update order with paystack reference
