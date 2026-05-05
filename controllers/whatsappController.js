@@ -1259,30 +1259,104 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                 );
                 
                 if (chargeResult && chargeResult.status === true) {
-                    // Check if OTP is required
-                    if (chargeResult.data?.status === 'send_otp') {
-                        console.log('[momo-flow] OTP required for payment');
+                    // Check if OTP or PIN is required
+                    if (chargeResult.data?.status === 'send_otp' || chargeResult.data?.status === 'pay_offline') {
+                        console.log('[momo-flow] OTP/PIN required for payment, status:', chargeResult.data?.status);
+                        
+                        const reference = chargeResult.data.reference;
                         
                         // Store reference and set OTP phase
                         await supabase
                             .from('customer_sessions')
                             .update({ 
                                 checkout_phase: 'awaiting_otp',
-                                paystack_reference: chargeResult.data.reference,
+                                paystack_reference: reference,
                                 pending_order_id: pendingOrderId
                             })
                             .eq('customer_phone', fromNumber)
                             .eq('business_name', selectedBusiness);
                         
                         // Update order with paystack reference
-                        if (chargeResult.data?.reference) {
+                        if (reference) {
                             await supabase
                                 .from('orders')
-                                .update({ paystack_reference: chargeResult.data.reference })
+                                .update({ paystack_reference: reference })
                                 .eq('id', pendingOrderId);
                         }
                         
-                        return "We've sent an OTP to your phone. Please reply with the code to complete payment 🔐";
+                        // For pay_offline, start background polling immediately
+                        if (chargeResult.data?.status === 'pay_offline') {
+                            console.log('[momo-flow] Starting background polling for pay_offline');
+                            
+                            // Start polling in background (don't await - let it run async)
+                            (async () => {
+                                let paymentSucceeded = false;
+                                const maxAttempts = 10;
+                                
+                                for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+                                    console.log(`[momo-flow] Background poll ${attempt}/${maxAttempts}...`);
+                                    
+                                    // Wait 3 seconds between checks
+                                    await new Promise(resolve => setTimeout(resolve, 3000));
+                                    
+                                    // Check payment status
+                                    try {
+                                        const verifyResponse = await fetch(`https://api.paystack.co/transaction/verify/${reference}`, {
+                                            method: 'GET',
+                                            headers: {
+                                                'Authorization': `Bearer ${process.env.PAYSTACK_SECRET_KEY}`,
+                                                'Content-Type': 'application/json'
+                                            }
+                                        });
+                                        
+                                        const verifyData = await verifyResponse.json();
+                                        console.log(`[momo-flow] Background poll ${attempt} response:`, verifyData.data?.status);
+                                        
+                                        if (verifyData.data?.status === 'success') {
+                                            console.log('[momo-flow] Payment successful! Sending confirmation...');
+                                            paymentSucceeded = true;
+                                            
+                                            // Clear OTP phase
+                                            await supabase
+                                                .from('customer_sessions')
+                                                .update({ 
+                                                    checkout_phase: null, 
+                                                    paystack_reference: null,
+                                                    pending_order_id: null,
+                                                    momo_number: null,
+                                                    momo_network: null
+                                                })
+                                                .eq('customer_phone', fromNumber)
+                                                .eq('business_name', selectedBusiness);
+                                            
+                                            // Update order status to paid
+                                            await supabase
+                                                .from('orders')
+                                                .update({ 
+                                                    payment_status: 'paid',
+                                                    order_status: 'confirmed'
+                                                })
+                                                .eq('id', pendingOrderId);
+                                            
+                                            // Send confirmation message to customer
+                                            await sendWhatsApp(fromNumber, "Payment confirmed ✅ Your vendor has been notified!");
+                                            
+                                            break;
+                                        }
+                                    } catch (e) {
+                                        console.error('[momo-flow] Background poll error:', e.message);
+                                    }
+                                }
+                                
+                                if (!paymentSucceeded) {
+                                    console.log('[momo-flow] Payment not completed after 30 seconds of background polling');
+                                }
+                            })();
+                            
+                            return "We've sent a payment prompt to your phone. Enter your MoMo PIN to confirm payment 🔐. This may take a moment.";
+                        } else {
+                            return "We've sent an OTP to your phone. Please reply with the code to complete payment 🔐";
+                        }
                     }
                     
                     // Charge initiated successfully (no OTP needed)
@@ -1412,30 +1486,104 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
             );
             
             if (chargeResult && chargeResult.status === true) {
-                // Check if OTP is required
-                if (chargeResult.data?.status === 'send_otp') {
-                    console.log('[momo-flow] OTP required for payment');
+                // Check if OTP or PIN is required
+                if (chargeResult.data?.status === 'send_otp' || chargeResult.data?.status === 'pay_offline') {
+                    console.log('[momo-flow] OTP/PIN required for payment, status:', chargeResult.data?.status);
+                    
+                    const reference = chargeResult.data.reference;
                     
                     // Store reference and set OTP phase
                     await supabase
                         .from('customer_sessions')
                         .update({ 
                             checkout_phase: 'awaiting_otp',
-                            paystack_reference: chargeResult.data.reference,
+                            paystack_reference: reference,
                             pending_order_id: pendingOrderId
                         })
                         .eq('customer_phone', fromNumber)
                         .eq('business_name', selectedBusiness);
                     
                     // Update order with paystack reference
-                    if (chargeResult.data?.reference) {
+                    if (reference) {
                         await supabase
                             .from('orders')
-                            .update({ paystack_reference: chargeResult.data.reference })
+                            .update({ paystack_reference: reference })
                             .eq('id', pendingOrderId);
                     }
                     
-                    return "We've sent an OTP to your phone. Please reply with the code to complete payment 🔐";
+                    // For pay_offline, start background polling immediately
+                    if (chargeResult.data?.status === 'pay_offline') {
+                        console.log('[momo-flow] Starting background polling for pay_offline');
+                        
+                        // Start polling in background (don't await - let it run async)
+                        (async () => {
+                            let paymentSucceeded = false;
+                            const maxAttempts = 10;
+                            
+                            for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+                                console.log(`[momo-flow] Background poll ${attempt}/${maxAttempts}...`);
+                                
+                                // Wait 3 seconds between checks
+                                await new Promise(resolve => setTimeout(resolve, 3000));
+                                
+                                // Check payment status
+                                try {
+                                    const verifyResponse = await fetch(`https://api.paystack.co/transaction/verify/${reference}`, {
+                                        method: 'GET',
+                                        headers: {
+                                            'Authorization': `Bearer ${process.env.PAYSTACK_SECRET_KEY}`,
+                                            'Content-Type': 'application/json'
+                                        }
+                                    });
+                                    
+                                    const verifyData = await verifyResponse.json();
+                                    console.log(`[momo-flow] Background poll ${attempt} response:`, verifyData.data?.status);
+                                    
+                                    if (verifyData.data?.status === 'success') {
+                                        console.log('[momo-flow] Payment successful! Sending confirmation...');
+                                        paymentSucceeded = true;
+                                        
+                                        // Clear OTP phase
+                                        await supabase
+                                            .from('customer_sessions')
+                                            .update({ 
+                                                checkout_phase: null, 
+                                                paystack_reference: null,
+                                                pending_order_id: null,
+                                                momo_number: null,
+                                                momo_network: null
+                                            })
+                                            .eq('customer_phone', fromNumber)
+                                            .eq('business_name', selectedBusiness);
+                                        
+                                        // Update order status to paid
+                                        await supabase
+                                            .from('orders')
+                                            .update({ 
+                                                payment_status: 'paid',
+                                                order_status: 'confirmed'
+                                            })
+                                            .eq('id', pendingOrderId);
+                                        
+                                        // Send confirmation message to customer
+                                        await sendWhatsApp(fromNumber, "Payment confirmed ✅ Your vendor has been notified!");
+                                        
+                                        break;
+                                    }
+                                } catch (e) {
+                                    console.error('[momo-flow] Background poll error:', e.message);
+                                }
+                            }
+                            
+                            if (!paymentSucceeded) {
+                                console.log('[momo-flow] Payment not completed after 30 seconds of background polling');
+                            }
+                        })();
+                        
+                        return "We've sent a payment prompt to your phone. Enter your MoMo PIN to confirm payment 🔐. This may take a moment.";
+                    } else {
+                        return "We've sent an OTP to your phone. Please reply with the code to complete payment 🔐";
+                    }
                 }
                 
                 // Charge initiated successfully (no OTP needed)
