@@ -97,7 +97,7 @@ async function callOpenRouter(messages) {
                     'X-Title': 'DelivaGH Bot'
                 },
                 body: JSON.stringify({
-                    model: 'meta-llama/llama-3.2-3b-instruct:free',
+                    model: 'qwen/qwen-2-7b-instruct:free',
                     messages: messages,
                     max_tokens: 512,
                     temperature: 0.7
