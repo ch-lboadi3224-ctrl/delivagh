@@ -635,7 +635,7 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
             .select('*')
             .eq('customer_phone', fromNumber)
             .order('created_at', { ascending: true })
-            .limit(10); // CRITICAL: Reduced from 28 to save tokens
+            .limit(20); // History cleared after each order
         const earlyConvHistory = earlyHistory || [];
         if (earlyConvHistory.length > 0) {
             const { data: earlySession } = await supabase
@@ -679,7 +679,7 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
         .eq('customer_phone', fromNumber)
         .eq('business_name', selectedBusiness || '')
         .order('created_at', { ascending: true })
-        .limit(10); // CRITICAL: Reduced from 28 to save tokens
+        .limit(20); // History cleared after each order
 
     const conversationHistory = history || [];
 
@@ -1414,7 +1414,16 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                 }
 
                 if (orderSavedOk) {
+                    // Clear cart after successful order
                     await supabase.from('carts').delete().eq('customer_phone', fromNumber).eq('business_name', selectedBusiness);
+                    
+                    // CRITICAL: Clear conversation history after order to save tokens
+                    await supabase
+                        .from('conversation_history')
+                        .delete()
+                        .eq('customer_phone', fromNumber)
+                        .eq('business_name', selectedBusiness);
+                    console.log('[history] Cleared after order placed');
                 }
 
                 if (settings.auto_accept && savedOrder && savedOrder.length > 0) {
@@ -1583,7 +1592,7 @@ async function processInBackground(incomingMsg, fromNumber) {
             .eq('customer_phone', fromNumber)
             .eq('business_name', selectedBusiness || '')
             .order('created_at', { ascending: true })
-            .limit(10); // CRITICAL: Reduced from 28 to save tokens
+            .limit(20); // History cleared after each order
 
         const conversationHistory = history || [];
 

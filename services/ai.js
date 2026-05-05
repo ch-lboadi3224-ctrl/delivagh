@@ -33,9 +33,9 @@ async function processMessage(customerMessage, businessName, menuItems, conversa
         ? currentCart.reduce((sum, i) => sum + (i.price * i.qty), 0).toFixed(2)
         : '0.00';
 
-    // CRITICAL: Limit conversation history to last 10 messages to reduce token usage
-    // A single conversation was consuming 13K tokens, exhausting daily limit in <8 conversations
-    const historyTail = conversationHistory.slice(-10);
+    // Cap conversation history to last 20 messages to balance context vs token usage
+    // History is cleared after each order, so this won't accumulate indefinitely
+    const historyTail = conversationHistory.slice(-20);
     const historyText = historyTail.length > 0
         ? historyTail.map(h => (h.role === 'user' ? 'Customer: ' : 'Bot: ') + h.content).join('\n')
         : 'No previous messages';
@@ -337,8 +337,8 @@ ${historyText}`;
 
 async function forceOrderCompletionGroq({ businessName, menuItems, currentCart, conversationHistory, customerName, businessContext: bcRaw }) {
     const businessContext = clampBusinessContext(bcRaw);
-    // CRITICAL: Limit to last 10 messages to reduce token usage
-    const historyTail = conversationHistory.slice(-10);
+    // Cap to last 20 messages (history cleared after each order)
+    const historyTail = conversationHistory.slice(-20);
     const historyText = historyTail.length > 0
         ? historyTail.map(h => (h.role === 'user' ? 'Customer: ' : 'Bot: ') + h.content).join('\n')
         : '';
