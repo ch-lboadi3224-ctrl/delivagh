@@ -113,6 +113,21 @@ async function processMessage(customerMessage, businessName, menuItems, conversa
         ? historyTail.map(h => (h.role === 'user' ? 'Customer: ' : 'Bot: ') + h.content).join('\n')
         : 'No previous messages';
 
+    // Check if last bot message was asking for quantity
+    let waitingForQuantity = false;
+    let itemWaitingFor = '';
+    if (historyTail.length > 0) {
+        const lastBotMessage = historyTail.slice().reverse().find(h => h.role === 'assistant');
+        if (lastBotMessage && lastBotMessage.content.includes('How many')) {
+            waitingForQuantity = true;
+            // Extract item name from "How many [item] would you like?"
+            const match = lastBotMessage.content.match(/How many (.+?) would you like/i);
+            if (match) {
+                itemWaitingFor = match[1];
+            }
+        }
+    }
+
     let orderAlreadySaved = false;
     for (const msg of conversationHistory) {
         if (msg.role === 'assistant' && msg.content.includes('[ORDER_SAVED]')) {
@@ -144,6 +159,15 @@ SERVER PHASE — PAYMENT METHOD (MANDATORY, HIGHEST PRIORITY):
 - Do NOT treat "1" or "2" as menu item numbers.
 - For MoMo: ask for MoMo number or "same".
 - For Cash: ask for special requests then contact phone then OUTPUT ORDER immediately.
+` : waitingForQuantity ? `
+SERVER PHASE — WAITING FOR QUANTITY (MANDATORY, HIGHEST PRIORITY):
+- You just asked "How many ${itemWaitingFor} would you like?"
+- The customer's current message is the QUANTITY: "${customerMessage}"
+- This is NOT a new item selection. This is the quantity for ${itemWaitingFor}.
+- Parse the quantity from their message (e.g., "1", "Just 1", "2 please" → extract the number).
+- Add ${itemWaitingFor} to cart with that quantity using CART_UPDATE.
+- Show cart summary and say: "Added! 🛒 Type 'menu' to add more or 'checkout' when ready."
+- DO NOT ask "How many" again. DO NOT treat their number as a new item.
 ` : '';
 
     const hasVendorIdentity = businessContext.length > 0;
@@ -331,12 +355,16 @@ ITEM DESCRIPTIONS:
 QUANTITY HANDLING (CRITICAL - SMOOTH FLOW):
 - When customer selects an item from menu list, their message will be the item name.
 - IMMEDIATELY ask: "How many [item name] would you like?" (short and simple)
-- When they reply with a number, add that quantity to cart with CART_UPDATE
+- When they reply with a number (e.g., "1", "2", "Just 1", "3 please"), that is the QUANTITY for the item you just asked about.
+- DO NOT ask "How many [number] would you like?" - if they say "1", that IS the quantity, not a new item.
+- Recognize quantity responses: "1", "2", "just 1", "one", "two", "3 please", etc.
+- After receiving quantity, add that quantity to cart with CART_UPDATE immediately.
 - After adding to cart, show cart summary and say ONLY: "Added! 🛒 Type 'menu' to add more or 'checkout' when ready."
 - Keep it SHORT - 2 lines max after adding to cart
 - If they say "menu", they'll see the menu again
 - If they say "done", "checkout", "that's all", show checkout summary with "Pickup or Delivery?"
 - NEVER say "You haven't selected an item yet" when customer gives quantity - the quantity is for the item they just selected
+- NEVER ask for quantity twice in a row - if you just asked "How many X would you like?" and they replied with a number, ADD TO CART, don't ask again.
 
 CUSTOMER'S CURRENT CART:
 ${cartText}
