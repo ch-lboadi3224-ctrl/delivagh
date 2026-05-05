@@ -579,6 +579,72 @@ function isBusinessOpen(settings) {
     return currentMinutes >= openMinutes && currentMinutes < closeMinutes;
 }
 
+// ── TRACK CUSTOMER FAVORITES ──
+async function trackCustomerFavorites(customerPhone, businessName, orderItems) {
+    try {
+        // Parse order items to extract individual items
+        // Format: "2x Jollof Rice - GHS 70.00, 1x Chicken - GHS 30.00"
+        const itemMatches = orderItems.match(/\d+x\s+([^-]+)/g) || [];
+        
+        for (const match of itemMatches) {
+            const itemName = match.replace(/^\d+x\s+/, '').trim();
+            
+            // Check if favorite already exists
+            const { data: existing } = await supabase
+                .from('customer_favorites')
+                .select('*')
+                .eq('customer_phone', customerPhone)
+                .eq('business_name', businessName)
+                .eq('item_name', itemName)
+                .maybeSingle();
+            
+            if (existing) {
+                // Increment order count
+                await supabase
+                    .from('customer_favorites')
+                    .update({ 
+                        order_count: existing.order_count + 1,
+                        last_ordered: new Date().toISOString()
+                    })
+                    .eq('id', existing.id);
+            } else {
+                // Create new favorite entry
+                await supabase
+                    .from('customer_favorites')
+                    .insert([{
+                        customer_phone: customerPhone,
+                        business_name: businessName,
+                        item_name: itemName,
+                        order_count: 1,
+                        last_ordered: new Date().toISOString()
+                    }]);
+            }
+        }
+        console.log('[favorites] Tracked items for', customerPhone);
+    } catch (e) {
+        console.log('[favorites] Error tracking:', e.message);
+    }
+}
+
+// ── GET CUSTOMER FAVORITES ──
+async function getCustomerFavorites(customerPhone, businessName) {
+    try {
+        const { data } = await supabase
+            .from('customer_favorites')
+            .select('item_name, order_count')
+            .eq('customer_phone', customerPhone)
+            .eq('business_name', businessName)
+            .gte('order_count', 2) // Items ordered 2+ times
+            .order('order_count', { ascending: false })
+            .limit(3); // Top 3 favorites
+        
+        return data || [];
+    } catch (e) {
+        console.log('[favorites] Error fetching:', e.message);
+        return [];
+    }
+}
+
 function isInActiveCheckoutFlow(activeSession, conversationHistory, currentCart) {
     if (activeSession && activeSession.checkout_phase) return true;
     const lastAssistant = [...conversationHistory].reverse().find(h => h.role === 'assistant');
@@ -1251,6 +1317,13 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
             last_order_time: activeSession.last_order_time
         };
     }
+    
+    // ── ADD CUSTOMER FAVORITES ──
+    // Get customer's favorite items (ordered 2+ times)
+    const favorites = await getCustomerFavorites(fromNumber, selectedBusiness);
+    if (favorites && favorites.length > 0) {
+        aiOptions.favorites = favorites;
+    }
 
     let aiResponse = await processMessage(messageForAi, selectedBusiness, menuItems || [], conversationHistory, currentCart, customerName, aiOptions);
     console.log('AI Response:', aiResponse);
@@ -1422,6 +1495,9 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
 
                     // ── TRACK POPULAR ITEMS (learning) ──
                     trackPopularItem(selectedBusiness, order.items, orderCustomerName).catch(() => { });
+                    
+                    // ── TRACK CUSTOMER FAVORITES ──
+                    trackCustomerFavorites(fromNumber, selectedBusiness, order.items).catch(() => { });
                     
                     // ── STORE ORDER SUMMARY IN SESSION FOR CONTEXT ──
                     // This allows AI to reference the order even after history is cleared

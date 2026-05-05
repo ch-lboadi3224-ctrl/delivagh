@@ -18,6 +18,7 @@ async function processMessage(customerMessage, businessName, menuItems, conversa
     const phaseHint = options.phaseHint || null;
     const businessContext = clampBusinessContext(options.businessContext);
     const recentOrder = options.recentOrder || null; // Recent order context
+    const favorites = options.favorites || []; // Customer favorites
 
     const menuText = menuItems.map((item, i) => {
         // Only mark as HAS_IMAGE if image_url exists AND is not empty/null
@@ -198,12 +199,25 @@ RECENT ORDER (placed ${minutesAgo} minutes ago):
 `;
         }
     }
+    
+    // Build customer favorites context if available
+    let favoritesContext = '';
+    if (favorites && favorites.length > 0) {
+        const favoritesList = favorites.map(f => `${f.item_name} (ordered ${f.order_count} times)`).join(', ');
+        favoritesContext = `
+CUSTOMER FAVORITES:
+- This customer frequently orders: ${favoritesList}
+- You can suggest these: "Want your usual ${favorites[0].item_name}?" or "The ${favorites[0].item_name} again?"
+- Be natural and friendly, not pushy
+- Only suggest if customer seems unsure or asks for recommendations
+`;
+    }
 
     const systemPrompt = `${roleAndOverride}
 ${identityBlock}
 CUSTOMER NAME: ${customerName || 'Unknown'}
 - Address the customer by name naturally when it fits — not every message.
-${recentOrderContext}
+${recentOrderContext}${favoritesContext}
 INTENT & FLEXIBILITY:
 - Understand messy human messages: typos, Pidgin, short replies ("1", "same", "deliver here"), corrections.
 - Prefer helping over refusing. If unsure, ask ONE short clarifying question.
