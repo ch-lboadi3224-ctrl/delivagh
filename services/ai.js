@@ -17,6 +17,7 @@ function clampBusinessContext(raw) {
 async function processMessage(customerMessage, businessName, menuItems, conversationHistory, currentCart, customerName, options = {}) {
     const phaseHint = options.phaseHint || null;
     const businessContext = clampBusinessContext(options.businessContext);
+    const recentOrder = options.recentOrder || null; // Recent order context
 
     const menuText = menuItems.map((item, i) => {
         // Only mark as HAS_IMAGE if image_url exists AND is not empty/null
@@ -181,11 +182,28 @@ Customer: "same"
 Bot: "Order placed! ✅ The vendor will confirm shortly.
 ORDER:{"items":"1x Jollof Rice - GHS 35.00","delivery_type":"delivery","address":"platinum","notes":"","total":"35","payment_method":"cash","momo_number":"","contact_phone":"same"}"`;
 
+    // Build recent order context if available
+    let recentOrderContext = '';
+    if (recentOrder && recentOrder.last_order_items && recentOrder.last_order_time) {
+        const orderTime = new Date(recentOrder.last_order_time);
+        const minutesAgo = Math.floor((Date.now() - orderTime.getTime()) / (1000 * 60));
+        if (minutesAgo <= 30) { // Only include if within last 30 minutes
+            recentOrderContext = `
+RECENT ORDER (placed ${minutesAgo} minutes ago):
+- Order ID: ${recentOrder.last_order_id}
+- Items: ${recentOrder.last_order_items}
+- Total: GHS ${recentOrder.last_order_total}
+- Customer can reference this order (e.g., "add extra sauce", "change my address", "what was my total")
+- If they ask about "my order" or "the order", they mean this recent order
+`;
+        }
+    }
+
     const systemPrompt = `${roleAndOverride}
 ${identityBlock}
 CUSTOMER NAME: ${customerName || 'Unknown'}
 - Address the customer by name naturally when it fits — not every message.
-
+${recentOrderContext}
 INTENT & FLEXIBILITY:
 - Understand messy human messages: typos, Pidgin, short replies ("1", "same", "deliver here"), corrections.
 - Prefer helping over refusing. If unsure, ask ONE short clarifying question.

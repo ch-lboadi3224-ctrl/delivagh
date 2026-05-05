@@ -1240,6 +1240,17 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
     const businessContext = await getBusinessAiContext(selectedBusiness);
     const aiOptions = { businessContext };
     if (phaseHint) aiOptions.phaseHint = phaseHint;
+    
+    // ── ADD RECENT ORDER CONTEXT ──
+    // If customer placed an order recently, include it so AI can reference it
+    if (activeSession && activeSession.last_order_id && activeSession.last_order_time) {
+        aiOptions.recentOrder = {
+            last_order_id: activeSession.last_order_id,
+            last_order_items: activeSession.last_order_items,
+            last_order_total: activeSession.last_order_total,
+            last_order_time: activeSession.last_order_time
+        };
+    }
 
     let aiResponse = await processMessage(messageForAi, selectedBusiness, menuItems || [], conversationHistory, currentCart, customerName, aiOptions);
     console.log('AI Response:', aiResponse);
@@ -1411,19 +1422,51 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
 
                     // ── TRACK POPULAR ITEMS (learning) ──
                     trackPopularItem(selectedBusiness, order.items, orderCustomerName).catch(() => { });
+                    
+                    // ── STORE ORDER SUMMARY IN SESSION FOR CONTEXT ──
+                    // This allows AI to reference the order even after history is cleared
+                    await supabase.from('customer_sessions').update({
+                        last_order_id: savedOrder[0].id,
+                        last_order_items: order.items,
+                        last_order_total: order.total,
+                        last_order_time: new Date().toISOString()
+                    }).eq('customer_phone', fromNumber).eq('business_name', selectedBusiness);
+                    console.log('[session] Stored order summary for context');
                 }
 
                 if (orderSavedOk) {
                     // Clear cart after successful order
                     await supabase.from('carts').delete().eq('customer_phone', fromNumber).eq('business_name', selectedBusiness);
                     
-                    // CRITICAL: Clear conversation history after order to save tokens
-                    await supabase
-                        .from('conversation_history')
-                        .delete()
-                        .eq('customer_phone', fromNumber)
-                        .eq('business_name', selectedBusiness);
-                    console.log('[history] Cleared after order placed');
+                    // Smart history clearing: Only clear after 10 minutes of inactivity
+                    // This keeps context for immediate follow-ups while saving tokens long-term
+                    setTimeout(async () => {
+                        try {
+                            // Check if customer has sent any messages in last 10 minutes
+                            const { data: recentMessages } = await supabase
+                                .from('conversation_history')
+                                .select('created_at')
+                                .eq('customer_phone', fromNumber)
+                                .eq('business_name', selectedBusiness)
+                                .gte('created_at', new Date(Date.now() - 10 * 60 * 1000).toISOString())
+                                .limit(1);
+                            
+                            // Only clear if no recent activity
+                            if (!recentMessages || recentMessages.length === 0) {
+                                await supabase
+                                    .from('conversation_history')
+                                    .delete()
+                                    .eq('customer_phone', fromNumber)
+                                    .eq('business_name', selectedBusiness);
+                                console.log('[history] Cleared after 10 minutes of inactivity');
+                            } else {
+                                console.log('[history] Keeping history - customer still active');
+                            }
+                        } catch (e) {
+                            console.log('[history] Clear error:', e.message);
+                        }
+                    }, 10 * 60 * 1000); // 10 minutes
+                    console.log('[history] Scheduled clear in 10 minutes if inactive');
                 }
 
                 if (settings.auto_accept && savedOrder && savedOrder.length > 0) {
