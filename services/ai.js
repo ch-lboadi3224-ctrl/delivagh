@@ -36,10 +36,9 @@ async function callGemini(messages) {
         // Combine system prompt with user message
         const fullPrompt = systemPrompt ? `${systemPrompt}\n\nCustomer: ${userMessage}` : userMessage;
         
-        // Use REST API directly (v1 stable endpoint)
-        // Model: gemini-pro (stable v1 model)
+        // Use v1beta endpoint with gemini-1.5-flash-8b (smaller, faster, available in v1beta)
         const response = await fetch(
-            `https://generativelanguage.googleapis.com/v1/models/gemini-pro:generateContent?key=${process.env.GEMINI_API_KEY}`,
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-8b:generateContent?key=${process.env.GEMINI_API_KEY}`,
             {
                 method: 'POST',
                 headers: {
