@@ -1,9 +1,15 @@
 const Groq = require('groq-sdk');
+const { GoogleGenerativeAI } = require('@google/generative-ai');
 const { getApprovedLearnings } = require('./learningService');
 
 const groq = new Groq({
     apiKey: process.env.GROQ_API_KEY
 });
+
+// Initialize Gemini (fallback AI)
+const gemini = process.env.GEMINI_API_KEY 
+    ? new GoogleGenerativeAI(process.env.GEMINI_API_KEY)
+    : null;
 
 const MAX_BUSINESS_CONTEXT_CHARS = 6000;
 
@@ -12,6 +18,96 @@ function clampBusinessContext(raw) {
     if (!s) return '';
     if (s.length <= MAX_BUSINESS_CONTEXT_CHARS) return s;
     return s.slice(0, MAX_BUSINESS_CONTEXT_CHARS) + '\n[Vendor context truncated for length]';
+}
+
+// ── GEMINI FALLBACK FUNCTION ──
+async function callGemini(messages) {
+    if (!gemini) {
+        throw new Error('Gemini API key not configured');
+    }
+
+    try {
+        const model = gemini.getGenerativeModel({ model: 'gemini-1.5-flash' });
+        
+        // Convert messages format from OpenAI to Gemini
+        // Gemini expects: { role: 'user' | 'model', parts: [{ text: string }] }
+        const geminiMessages = [];
+        let systemPrompt = '';
+        
+        for (const msg of messages) {
+            if (msg.role === 'system') {
+                systemPrompt = msg.content;
+            } else if (msg.role === 'user') {
+                geminiMessages.push({
+                    role: 'user',
+                    parts: [{ text: msg.content }]
+                });
+            } else if (msg.role === 'assistant') {
+                geminiMessages.push({
+                    role: 'model',
+                    parts: [{ text: msg.content }]
+                });
+            }
+        }
+        
+        // Prepend system prompt to first user message if exists
+        if (systemPrompt && geminiMessages.length > 0 && geminiMessages[0].role === 'user') {
+            geminiMessages[0].parts[0].text = systemPrompt + '\n\n' + geminiMessages[0].parts[0].text;
+        }
+        
+        // Start chat with history (all messages except the last one)
+        const history = geminiMessages.slice(0, -1);
+        const lastMessage = geminiMessages[geminiMessages.length - 1];
+        
+        const chat = model.startChat({
+            history: history,
+            generationConfig: {
+                maxOutputTokens: 512,
+                temperature: 0.7,
+            },
+        });
+        
+        const result = await chat.sendMessage(lastMessage.parts[0].text);
+        const response = await result.response;
+        return response.text();
+    } catch (error) {
+        console.error('[ai] Gemini error:', error.message);
+        throw error;
+    }
+}
+
+// ── GROQ PRIMARY FUNCTION ──
+async function callGroq(messages) {
+    const response = await groq.chat.completions.create({
+        model: 'llama-3.3-70b-versatile',
+        max_tokens: 512,
+        messages: messages
+    });
+    return response.choices[0].message.content;
+}
+
+// ── UNIFIED AI CALL WITH FALLBACK ──
+async function callAI(messages) {
+    // Try Groq first
+    try {
+        const groqResponse = await callGroq(messages);
+        return groqResponse;
+    } catch (groqError) {
+        // If Groq fails with rate limit (429), fall back to Gemini
+        if (groqError.status === 429 || groqError.message?.includes('rate_limit')) {
+            console.log('[ai] Groq rate limited, falling back to Gemini');
+            try {
+                const geminiResponse = await callGemini(messages);
+                return geminiResponse;
+            } catch (geminiError) {
+                console.error('[ai] Both Groq and Gemini failed');
+                // Return friendly message to user
+                return "We're experiencing high demand right now. Please try again in a few minutes. 🙏";
+            }
+        }
+        // For non-rate-limit errors, throw the original error
+        throw groqError;
+    }
 }
 
 async function processMessage(customerMessage, businessName, menuItems, conversationHistory, currentCart, customerName, options = {}) {
@@ -346,24 +442,16 @@ PREVIOUS CONVERSATION:
 ${historyText}`;
 
     try {
-        const response = await groq.chat.completions.create({
-            model: 'llama-3.3-70b-versatile',
-            max_tokens: 512,
-            messages: [
-                { role: 'system', content: systemPrompt },
-                { role: 'user', content: customerMessage }
-            ]
-        });
-
-        return response.choices[0].message.content;
+        const messages = [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: customerMessage }
+        ];
+        
+        const response = await callAI(messages);
+        return response;
     } catch (error) {
-        // Handle rate limit errors gracefully
-        if (error.status === 429 || error.message?.includes('rate_limit_exceeded')) {
-            console.error('[AI] Rate limit exceeded:', error.message);
-            return "We're experiencing high demand right now. Please try again in a few minutes. 🙏";
-        }
-        // Re-throw other errors
-        throw error;
+        console.error('[AI] Unexpected error:', error.message);
+        return "Sorry, something went wrong. Please try again. 🙏";
     }
 }
 
@@ -405,16 +493,12 @@ Conversation to extract order details from:
 ${historyText}`;
 
     try {
-        const response = await groq.chat.completions.create({
-            model: 'llama-3.3-70b-versatile',
-            max_tokens: 400,
-            messages: [
-                { role: 'system', content: systemPrompt },
-                { role: 'user', content: 'Extract all order details from the conversation and output the ORDER line now.' }
-            ]
-        });
-
-        const raw = response.choices[0].message.content.trim();
+        const messages = [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: 'Extract all order details from the conversation and output the ORDER line now.' }
+        ];
+        
+        const raw = await callAI(messages);
 
         const match = raw.match(/ORDER:\{[\s\S]*\}/);
         if (match) return match[0];
@@ -423,13 +507,8 @@ ${historyText}`;
 
         return raw;
     } catch (error) {
-        // Handle rate limit errors gracefully
-        if (error.status === 429 || error.message?.includes('rate_limit_exceeded')) {
-            console.error('[AI] Rate limit exceeded in forceOrderCompletion:', error.message);
-            return ''; // Return empty so order doesn't get forced
-        }
-        // Re-throw other errors
-        throw error;
+        console.error('[AI] Error in forceOrderCompletion:', error.message);
+        return ''; // Return empty so order doesn't get forced
     }
 }
 
