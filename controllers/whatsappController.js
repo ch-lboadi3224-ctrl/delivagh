@@ -1095,9 +1095,11 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                         .from('orders')
                         .update({ 
                             payment_status: 'paid',
-                            order_status: 'confirmed'
+                            status: 'confirmed'
                         })
                         .eq('id', pendingOrderId);
+                    
+                    console.log('[momo-flow] Updated order payment_status to paid and status to confirmed');
                 }
                 
                 return "Payment confirmed ✅ Your vendor has been notified!";
@@ -1334,9 +1336,11 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                                                 .from('orders')
                                                 .update({ 
                                                     payment_status: 'paid',
-                                                    order_status: 'confirmed'
+                                                    status: 'confirmed'
                                                 })
                                                 .eq('id', pendingOrderId);
+                                            
+                                            console.log('[momo-flow] Updated order payment_status to paid and status to confirmed');
                                             
                                             // Send confirmation message to customer
                                             await sendWhatsApp(fromNumber, "Payment confirmed ✅ Your vendor has been notified!");
@@ -1747,6 +1751,18 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
         if (isMomo) {
             aiResponse = "MoMo it is! 📱 What's your MoMo number or would you like to use the same number on your WhatsApp?";
             
+            // CRITICAL FIX: Update checkout_phase to prevent loop
+            try {
+                await supabase
+                    .from('customer_sessions')
+                    .update({ checkout_phase: 'awaiting_momo_number' })
+                    .eq('customer_phone', fromNumber)
+                    .eq('business_name', selectedBusiness);
+                console.log('[shortcut] Updated checkout_phase to awaiting_momo_number');
+            } catch (e) {
+                console.log('[shortcut] Could not update checkout_phase:', e.message);
+            }
+            
             // Send as buttons
             const buttons = [
                 { id: 'same_number', title: 'Same number' },
@@ -1767,6 +1783,44 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                 aiResponse = "Cash on delivery it is! Any special requests for the kitchen, or none?";
             } else {
                 aiResponse = "Cash on pickup it is! Any special requests, or none?";
+            }
+        }
+    }
+    
+    // ── FALLBACK QUANTITY DETECTION (for Cerebras and other AI providers) ──
+    // If last bot message asked "How many X would you like?" and customer replied with a number,
+    // but AI didn't output CART_UPDATE, force it here
+    if (!aiResponse) {
+        const lastBotMessage = [...conversationHistory].reverse().find(h => h.role === 'assistant');
+        if (lastBotMessage && /how many (.+?) would you like/i.test(lastBotMessage.content)) {
+            const quantityMatch = messageForAi.match(/^\s*(\d+)\s*$/);
+            if (quantityMatch) {
+                const quantity = parseInt(quantityMatch[1], 10);
+                const itemMatch = lastBotMessage.content.match(/how many (.+?) would you like/i);
+                const itemName = itemMatch ? itemMatch[1].trim() : null;
+                
+                if (itemName && quantity > 0) {
+                    console.log('[quantity-fallback] Detected quantity response:', quantity, 'for item:', itemName);
+                    
+                    // Find item in menu to get price
+                    const menuItem = (menuItems || []).find(m => 
+                        m.item_name.toLowerCase() === itemName.toLowerCase()
+                    );
+                    
+                    if (menuItem) {
+                        const price = parseFloat(menuItem.item_price);
+                        const total = (price * quantity).toFixed(2);
+                        
+                        console.log('[quantity-fallback] Found menu item, price:', price, 'total:', total);
+                        
+                        // Build CART_UPDATE response
+                        aiResponse = `Got it! 🛒\nCART_UPDATE:{"items":[{"name":"${itemName}","price":${price},"qty":${quantity}}]}\n${quantity}x ${itemName} - GHS ${total}\nTotal: GHS ${total}\n\nAdded! Type 'menu' to add more or 'checkout' when ready.`;
+                        
+                        console.log('[quantity-fallback] Generated CART_UPDATE response');
+                    } else {
+                        console.log('[quantity-fallback] Item not found in menu:', itemName);
+                    }
+                }
             }
         }
     }
