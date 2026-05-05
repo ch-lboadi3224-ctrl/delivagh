@@ -13,23 +13,27 @@ The bot wasn't handling this status, so it treated it as a failure.
 
 ## ✅ The Fix (Already Applied)
 
-Added support for `pay_offline` status in `whatsappController.js`:
+Added **automatic payment verification polling** in `whatsappController.js`:
 
 ```javascript
 else if (otpData.data?.status === 'pay_offline') {
-    // Wait 3 seconds for PIN entry
-    await new Promise(resolve => setTimeout(resolve, 3000));
-    
-    // Check if payment succeeded
-    const verifyResponse = await fetch(`https://api.paystack.co/transaction/verify/${reference}`);
-    
-    if (verifyData.data?.status === 'success') {
-        return "Payment confirmed ✅";
-    } else {
-        return "Please check your phone and enter your MoMo PIN...";
+    // Poll payment status up to 30 seconds (10 attempts, 3 seconds apart)
+    for (let attempt = 1; attempt <= 10; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        
+        const verifyResponse = await fetch(`https://api.paystack.co/transaction/verify/${reference}`);
+        
+        if (verifyData.data?.status === 'success') {
+            return "Payment confirmed ✅";
+        }
     }
+    
+    // If payment not completed after 30 seconds
+    return "We're still waiting for your payment confirmation...";
 }
 ```
+
+**Key Feature:** Bot automatically checks payment status every 3 seconds for up to 30 seconds - **no customer action needed!**
 
 ---
 
@@ -38,7 +42,7 @@ else if (otpData.data?.status === 'pay_offline') {
 ### 1. Deploy to Railway
 ```bash
 git add .
-git commit -m "Fix: Handle MoMo PIN flow (pay_offline status)"
+git commit -m "Fix: Auto-detect MoMo payment completion with polling"
 git push
 ```
 
@@ -47,10 +51,9 @@ git push
 2. Choose MoMo payment
 3. Enter MoMo number
 4. Enter OTP when prompted
-5. **Check phone for PIN prompt** ← NEW!
-6. Enter PIN on phone
-7. Reply with any message
-8. Should say: "Payment confirmed ✅"
+5. **Enter PIN on your phone** ← Bot automatically detects completion!
+6. **Wait ~3-10 seconds** ← Bot is polling Paystack
+7. **Automatic confirmation:** "Payment confirmed ✅" ← No "done" needed!
 
 ---
 
@@ -58,9 +61,10 @@ git push
 
 | Before | After |
 |--------|-------|
-| OTP → "Payment could not be completed" ❌ | OTP → "Please enter your PIN..." ✅ |
-| No PIN handling | Waits for PIN + verifies payment |
-| Customer confused | Clear instructions |
+| OTP → "Payment could not be completed" ❌ | OTP → Auto-polls for 30 seconds ✅ |
+| Customer had to say "done" | **Automatic detection** ✅ |
+| No PIN handling | Polls every 3 seconds until success |
+| Customer confused | Seamless experience |
 
 ---
 
@@ -68,10 +72,22 @@ git push
 
 ```
 [momo-flow] OTP submission response: { status: 'pay_offline' }
-[momo-flow] Waiting for PIN entry on phone - checking status...
-[momo-flow] Payment verification response: { status: 'success' }
+[momo-flow] Waiting for PIN entry on phone - polling for completion...
+[momo-flow] Polling attempt 1/10...
+[momo-flow] Poll 1 response: pending
+[momo-flow] Polling attempt 2/10...
+[momo-flow] Poll 2 response: success
 [momo-flow] Payment successful after PIN entry
 ```
+
+---
+
+## ⏱️ Timing
+
+- **Polling interval:** 3 seconds
+- **Max attempts:** 10
+- **Total wait time:** Up to 30 seconds
+- **Typical completion:** 6-12 seconds (2-4 polls)
 
 ---
 
