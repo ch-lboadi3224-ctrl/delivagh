@@ -1458,26 +1458,106 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
     // ── RULE-BASED SHORTCUTS (avoid unnecessary AI calls) ──
     let aiResponse = null;
     const lastBotMsg = [...conversationHistory].reverse().find(h => h.role === 'assistant')?.content || '';
+    const msgLowerTrimmed = messageForAi.toLowerCase().trim();
     
-    // Skip AI for simple quantity responses (if last message asked "How many")
-    if (!aiResponse && /How many .+ would you like/i.test(lastBotMsg)) {
-        const qtyMatch = messageForAi.match(/(\d+)/);
-        if (qtyMatch) {
-            // Extract item name from last bot message
-            const itemMatch = lastBotMsg.match(/How many (.+?) would you like/i);
-            if (itemMatch && currentCart) {
-                const itemName = itemMatch[1];
-                const qty = parseInt(qtyMatch[1]);
-                // This will be handled by AI with the quantity phase hint, but we can log it
-                console.log(`[shortcut] Detected quantity ${qty} for ${itemName}`);
+    // ── SHORTCUT 1: CHECKOUT KEYWORDS ──
+    if (!aiResponse && /^(checkout|done|that'?s all|finish|complete|ready)$/i.test(msgLowerTrimmed)) {
+        console.log('[shortcut] Checkout keyword detected, bypassing AI');
+        
+        if (!currentCart || currentCart.length === 0) {
+            aiResponse = "Your cart is empty. Type 'menu' to see what we have! 🛒";
+        } else {
+            // Build order summary
+            const cartSummary = currentCart.map(item => 
+                `${item.qty}x ${item.name} - GHS ${(item.price * item.qty).toFixed(2)}`
+            ).join('\n');
+            const total = currentCart.reduce((sum, item) => sum + (item.price * item.qty), 0).toFixed(2);
+            
+            aiResponse = `Order summary:\n${cartSummary}\nTotal: GHS ${total}\n\nPickup or Delivery?`;
+            
+            // Send as buttons
+            const buttons = [
+                { id: 'pickup', title: 'Pickup' },
+                { id: 'delivery', title: 'Delivery' }
+            ];
+            
+            try {
+                await sendButtonsToCustomer(fromNumber, aiResponse, buttons);
+                aiResponse = ''; // Buttons sent, don't send text
+            } catch (e) {
+                console.log('[shortcut] Button send failed, will send as text');
             }
         }
     }
     
-    // Skip AI for OTP/verification codes (6 digits after MoMo prompt)
-    if (!aiResponse && /\d{6}/.test(messageForAi) && /approve|otp|code|prompt/i.test(lastBotMsg)) {
-        console.log('[shortcut] Detected OTP/verification code, skipping AI');
-        aiResponse = "Thanks! We're processing your payment. You'll get a confirmation shortly. ⏳";
+    // ── SHORTCUT 2: DELIVERY/PICKUP CHOICE ──
+    if (!aiResponse && /pickup or delivery/i.test(lastBotMsg) && /^(delivery|pickup|1|2)$/i.test(msgLowerTrimmed)) {
+        console.log('[shortcut] Delivery/Pickup choice detected, bypassing AI');
+        
+        const isDelivery = /^(delivery|1)$/i.test(msgLowerTrimmed);
+        
+        if (isDelivery) {
+            aiResponse = "What's your delivery address?";
+            
+            // Set phase hint for next message
+            try {
+                await supabase
+                    .from('customer_sessions')
+                    .update({ checkout_phase: 'awaiting_delivery_address' })
+                    .eq('customer_phone', fromNumber)
+                    .eq('business_name', selectedBusiness);
+            } catch (e) {
+                console.log('[shortcut] Could not set delivery address phase');
+            }
+        } else {
+            aiResponse = "Great! Pickup order. How would you like to pay?\n1. MoMo 📱\n2. Cash on pickup\nReply 1 or 2";
+            
+            // Send as buttons
+            const buttons = [
+                { id: 'momo', title: 'MoMo' },
+                { id: 'cash', title: 'Cash' }
+            ];
+            
+            try {
+                await sendButtonsToCustomer(fromNumber, aiResponse, buttons);
+                aiResponse = ''; // Buttons sent
+            } catch (e) {
+                console.log('[shortcut] Button send failed, will send as text');
+            }
+        }
+    }
+    
+    // ── SHORTCUT 3: PAYMENT METHOD CHOICE ──
+    if (!aiResponse && /momo.*cash|pay.*method|reply 1 or 2/i.test(lastBotMsg) && /^(momo|cash|1|2)$/i.test(msgLowerTrimmed)) {
+        console.log('[shortcut] Payment method choice detected, bypassing AI');
+        
+        const isMomo = /^(momo|1)$/i.test(msgLowerTrimmed);
+        
+        if (isMomo) {
+            aiResponse = "MoMo it is! 📱 What's your MoMo number or would you like to use the same number on your WhatsApp?";
+            
+            // Send as buttons
+            const buttons = [
+                { id: 'same_number', title: 'Same number' },
+                { id: 'different_number', title: 'Different number' }
+            ];
+            
+            try {
+                await sendButtonsToCustomer(fromNumber, aiResponse, buttons);
+                aiResponse = ''; // Buttons sent
+            } catch (e) {
+                console.log('[shortcut] Button send failed, will send as text');
+            }
+        } else {
+            // Cash payment - ask for special requests
+            const deliveryType = lastBotMsg.includes('pickup') ? 'pickup' : 'delivery';
+            
+            if (deliveryType === 'delivery') {
+                aiResponse = "Cash on delivery it is! Any special requests for the kitchen, or none?";
+            } else {
+                aiResponse = "Cash on pickup it is! Any special requests, or none?";
+            }
+        }
     }
     
     // If no shortcut matched, call AI
