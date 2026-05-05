@@ -155,6 +155,7 @@ async function processMessage(customerMessage, businessName, menuItems, conversa
             if (match) {
                 itemWaitingFor = match[1];
             }
+            console.log('[quantity-detect] Detected quantity request for:', itemWaitingFor, 'Customer message:', customerMessage);
         }
     }
 
