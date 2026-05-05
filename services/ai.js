@@ -97,7 +97,7 @@ async function callOpenRouter(messages) {
                     'X-Title': 'DelivaGH Bot'
                 },
                 body: JSON.stringify({
-                    model: 'google/gemini-2.0-flash-exp:free',
+                    model: 'meta-llama/llama-3.2-3b-instruct:free',
                     messages: messages,
                     max_tokens: 512,
                     temperature: 0.7
