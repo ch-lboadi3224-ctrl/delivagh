@@ -148,10 +148,10 @@ async function processMessage(customerMessage, businessName, menuItems, conversa
     let itemWaitingFor = '';
     if (historyTail.length > 0) {
         const lastBotMessage = historyTail.slice().reverse().find(h => h.role === 'assistant');
-        if (lastBotMessage && lastBotMessage.content.includes('How many')) {
+        if (lastBotMessage && /how many/i.test(lastBotMessage.content)) {
             waitingForQuantity = true;
-            // Extract item name from "How many [item] would you like?"
-            const match = lastBotMessage.content.match(/How many (.+?) would you like/i);
+            // Extract item name from "How many [item] would you like?" (case-insensitive)
+            const match = lastBotMessage.content.match(/how many (.+?) would you like/i);
             if (match) {
                 itemWaitingFor = match[1];
             }
@@ -195,9 +195,16 @@ SERVER PHASE — WAITING FOR QUANTITY (MANDATORY, HIGHEST PRIORITY):
 - The customer's current message is the QUANTITY: "${customerMessage}"
 - This is NOT a new item selection. This is the quantity for ${itemWaitingFor}.
 - Parse the quantity from their message (e.g., "1", "Just 1", "2 please" → extract the number).
-- Add ${itemWaitingFor} to cart with that quantity using CART_UPDATE.
-- Show cart summary and say: "Added! 🛒 Type 'menu' to add more or 'checkout' when ready."
+- **CRITICAL**: You MUST output CART_UPDATE on its own line IMMEDIATELY after this instruction block.
+- Format: CART_UPDATE:{"items":[{"name":"${itemWaitingFor}","price":[PRICE],"qty":[QUANTITY]}]}
+- Then show cart summary and say: "Added! 🛒 Type 'menu' to add more or 'checkout' when ready."
 - DO NOT ask "How many" again. DO NOT treat their number as a new item.
+- **EXAMPLE RESPONSE**:
+  Got it! 🛒
+  CART_UPDATE:{"items":[{"name":"${itemWaitingFor}","price":1,"qty":1}]}
+  1x ${itemWaitingFor} - GHS 1.00
+  Total: GHS 1.00
+  Added! Type 'menu' to add more or 'checkout' when ready.
 ` : '';
 
     const hasVendorIdentity = businessContext.length > 0;
