@@ -635,7 +635,7 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
             .select('*')
             .eq('customer_phone', fromNumber)
             .order('created_at', { ascending: true })
-            .limit(28);
+            .limit(10); // CRITICAL: Reduced from 28 to save tokens
         const earlyConvHistory = earlyHistory || [];
         if (earlyConvHistory.length > 0) {
             const { data: earlySession } = await supabase
@@ -679,7 +679,7 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
         .eq('customer_phone', fromNumber)
         .eq('business_name', selectedBusiness || '')
         .order('created_at', { ascending: true })
-        .limit(28);
+        .limit(10); // CRITICAL: Reduced from 28 to save tokens
 
     const conversationHistory = history || [];
 
@@ -1583,7 +1583,7 @@ async function processInBackground(incomingMsg, fromNumber) {
             .eq('customer_phone', fromNumber)
             .eq('business_name', selectedBusiness || '')
             .order('created_at', { ascending: true })
-            .limit(28);
+            .limit(10); // CRITICAL: Reduced from 28 to save tokens
 
         const conversationHistory = history || [];
 
