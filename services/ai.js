@@ -16,8 +16,14 @@ function clampBusinessContext(raw) {
 
 // ── GEMINI FALLBACK FUNCTION (using REST API directly) ──
 async function callGemini(messages) {
+    // Try OpenRouter first (more reliable, multiple free models)
+    if (process.env.OPENROUTER_API_KEY) {
+        return await callOpenRouter(messages);
+    }
+    
+    // Fallback to Gemini if OpenRouter not configured
     if (!process.env.GEMINI_API_KEY) {
-        throw new Error('Gemini API key not configured');
+        throw new Error('No fallback AI configured (need GEMINI_API_KEY or OPENROUTER_API_KEY)');
     }
 
     try {
@@ -38,9 +44,9 @@ async function callGemini(messages) {
         
         console.log('[ai] Calling Gemini API...');
         
-        // Use v1beta endpoint with gemini-1.5-flash (standard model name)
+        // Use v1beta endpoint with gemini-flash-latest (latest stable flash model)
         const response = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`,
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${process.env.GEMINI_API_KEY}`,
             {
                 method: 'POST',
                 headers: {
@@ -71,6 +77,45 @@ async function callGemini(messages) {
         return data.candidates[0].content.parts[0].text;
     } catch (error) {
         console.error('[ai] Gemini error:', error.message);
+        throw error;
+    }
+}
+
+// ── OPENROUTER FALLBACK (more reliable alternative) ──
+async function callOpenRouter(messages) {
+    try {
+        console.log('[ai] Calling OpenRouter API...');
+        
+        const response = await fetch(
+            'https://openrouter.ai/api/v1/chat/completions',
+            {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${process.env.OPENROUTER_API_KEY}`,
+                    'Content-Type': 'application/json',
+                    'HTTP-Referer': 'https://delivagh.app',
+                    'X-Title': 'DelivaGH Bot'
+                },
+                body: JSON.stringify({
+                    model: 'google/gemini-flash-1.5',
+                    messages: messages,
+                    max_tokens: 512,
+                    temperature: 0.7
+                })
+            }
+        );
+        
+        const data = await response.json();
+        
+        if (!response.ok) {
+            console.error('[ai] OpenRouter error:', JSON.stringify(data, null, 2));
+            throw new Error(`OpenRouter error: ${JSON.stringify(data)}`);
+        }
+        
+        console.log('[ai] OpenRouter response received successfully');
+        return data.choices[0].message.content;
+    } catch (error) {
+        console.error('[ai] OpenRouter error:', error.message);
         throw error;
     }
 }
