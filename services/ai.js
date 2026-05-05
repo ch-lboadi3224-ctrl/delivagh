@@ -27,50 +27,29 @@ async function callGemini(messages) {
     }
 
     try {
-        // Use gemini-1.5-flash-latest for stable API access
+        // Use gemini-1.5-flash (stable model, not beta)
         const model = gemini.getGenerativeModel({ 
-            model: 'gemini-1.5-flash-latest'
+            model: 'gemini-1.5-flash'
         });
         
         // Convert messages format from OpenAI to Gemini
-        // Gemini expects: { role: 'user' | 'model', parts: [{ text: string }] }
-        const geminiMessages = [];
         let systemPrompt = '';
+        let userMessage = '';
         
+        // Extract system prompt and last user message
         for (const msg of messages) {
             if (msg.role === 'system') {
                 systemPrompt = msg.content;
             } else if (msg.role === 'user') {
-                geminiMessages.push({
-                    role: 'user',
-                    parts: [{ text: msg.content }]
-                });
-            } else if (msg.role === 'assistant') {
-                geminiMessages.push({
-                    role: 'model',
-                    parts: [{ text: msg.content }]
-                });
+                userMessage = msg.content;
             }
         }
         
-        // Prepend system prompt to first user message if exists
-        if (systemPrompt && geminiMessages.length > 0 && geminiMessages[0].role === 'user') {
-            geminiMessages[0].parts[0].text = systemPrompt + '\n\n' + geminiMessages[0].parts[0].text;
-        }
+        // Combine system prompt with user message
+        const fullPrompt = systemPrompt ? `${systemPrompt}\n\nCustomer: ${userMessage}` : userMessage;
         
-        // Start chat with history (all messages except the last one)
-        const history = geminiMessages.slice(0, -1);
-        const lastMessage = geminiMessages[geminiMessages.length - 1];
-        
-        const chat = model.startChat({
-            history: history,
-            generationConfig: {
-                maxOutputTokens: 512,
-                temperature: 0.7,
-            },
-        });
-        
-        const result = await chat.sendMessage(lastMessage.parts[0].text);
+        // Generate content directly (simpler approach)
+        const result = await model.generateContent(fullPrompt);
         const response = await result.response;
         return response.text();
     } catch (error) {
