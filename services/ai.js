@@ -14,112 +14,6 @@ function clampBusinessContext(raw) {
     return s.slice(0, MAX_BUSINESS_CONTEXT_CHARS) + '\n[Vendor context truncated for length]';
 }
 
-// ── GEMINI FALLBACK FUNCTION (using REST API directly) ──
-async function callGemini(messages) {
-    // Try OpenRouter first (more reliable, multiple free models)
-    if (process.env.OPENROUTER_API_KEY) {
-        return await callOpenRouter(messages);
-    }
-    
-    // Fallback to Gemini if OpenRouter not configured
-    if (!process.env.GEMINI_API_KEY) {
-        throw new Error('No fallback AI configured (need GEMINI_API_KEY or OPENROUTER_API_KEY)');
-    }
-
-    try {
-        // Extract system prompt and user message
-        let systemPrompt = '';
-        let userMessage = '';
-        
-        for (const msg of messages) {
-            if (msg.role === 'system') {
-                systemPrompt = msg.content;
-            } else if (msg.role === 'user') {
-                userMessage = msg.content;
-            }
-        }
-        
-        // Combine system prompt with user message
-        const fullPrompt = systemPrompt ? `${systemPrompt}\n\nCustomer: ${userMessage}` : userMessage;
-        
-        console.log('[ai] Calling Gemini API...');
-        
-        // Use v1beta endpoint with gemini-flash-latest (latest stable flash model)
-        const response = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${process.env.GEMINI_API_KEY}`,
-            {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                    contents: [{
-                        parts: [{
-                            text: fullPrompt
-                        }]
-                    }],
-                    generationConfig: {
-                        maxOutputTokens: 512,
-                        temperature: 0.7,
-                    }
-                })
-            }
-        );
-        
-        const data = await response.json();
-        
-        if (!response.ok) {
-            console.error('[ai] Gemini API response:', JSON.stringify(data, null, 2));
-            throw new Error(`Gemini API error: ${JSON.stringify(data)}`);
-        }
-        
-        console.log('[ai] Gemini response received successfully');
-        return data.candidates[0].content.parts[0].text;
-    } catch (error) {
-        console.error('[ai] Gemini error:', error.message);
-        throw error;
-    }
-}
-
-// ── OPENROUTER FALLBACK (more reliable alternative) ──
-async function callOpenRouter(messages) {
-    try {
-        console.log('[ai] Calling OpenRouter API...');
-        
-        const response = await fetch(
-            'https://openrouter.ai/api/v1/chat/completions',
-            {
-                method: 'POST',
-                headers: {
-                    'Authorization': `Bearer ${process.env.OPENROUTER_API_KEY}`,
-                    'Content-Type': 'application/json',
-                    'HTTP-Referer': 'https://delivagh.app',
-                    'X-Title': 'DelivaGH Bot'
-                },
-                body: JSON.stringify({
-                    model: 'qwen/qwen-2-7b-instruct:free',
-                    messages: messages,
-                    max_tokens: 512,
-                    temperature: 0.7
-                })
-            }
-        );
-        
-        const data = await response.json();
-        
-        if (!response.ok) {
-            console.error('[ai] OpenRouter error:', JSON.stringify(data, null, 2));
-            throw new Error(`OpenRouter error: ${JSON.stringify(data)}`);
-        }
-        
-        console.log('[ai] OpenRouter response received successfully');
-        return data.choices[0].message.content;
-    } catch (error) {
-        console.error('[ai] OpenRouter error:', error.message);
-        throw error;
-    }
-}
-
 // ── GROQ PRIMARY FUNCTION ──
 async function callGroq(messages) {
     const response = await groq.chat.completions.create({
@@ -130,6 +24,43 @@ async function callGroq(messages) {
     return response.choices[0].message.content;
 }
 
+// ── CEREBRAS FALLBACK FUNCTION ──
+async function callCerebras(messages) {
+    try {
+        console.log('[ai] Calling Cerebras API...');
+        
+        const response = await fetch(
+            'https://api.cerebras.ai/v1/chat/completions',
+            {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${process.env.CEREBRAS_API_KEY}`,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    model: 'llama3.1-8b',
+                    messages: messages,
+                    max_tokens: 512,
+                    temperature: 0.7
+                })
+            }
+        );
+        
+        const data = await response.json();
+        
+        if (!response.ok) {
+            console.error('[ai] Cerebras error:', JSON.stringify(data, null, 2));
+            throw new Error(`Cerebras API error: ${JSON.stringify(data)}`);
+        }
+        
+        console.log('[ai] Cerebras response received successfully');
+        return data.choices[0].message.content;
+    } catch (error) {
+        console.error('[ai] Cerebras error:', error.message);
+        throw error;
+    }
+}
+
 // ── UNIFIED AI CALL WITH FALLBACK ──
 async function callAI(messages) {
     // Try Groq first
@@ -137,14 +68,14 @@ async function callAI(messages) {
         const groqResponse = await callGroq(messages);
         return groqResponse;
     } catch (groqError) {
-        // If Groq fails with rate limit (429), fall back to Gemini
+        // If Groq fails with rate limit (429), fall back to Cerebras
         if (groqError.status === 429 || groqError.message?.includes('rate_limit')) {
-            console.log('[ai] Groq rate limited, falling back to Gemini');
+            console.log('[ai] Groq rate limited, falling back to Cerebras');
             try {
-                const geminiResponse = await callGemini(messages);
-                return geminiResponse;
-            } catch (geminiError) {
-                console.error('[ai] Both Groq and Gemini failed');
+                const cerebrasResponse = await callCerebras(messages);
+                return cerebrasResponse;
+            } catch (cerebrasError) {
+                console.error('[ai] Both Groq and Cerebras failed');
                 // Return friendly message to user
                 return "We're experiencing high demand right now. Please try again in a few minutes. 🙏";
             }
