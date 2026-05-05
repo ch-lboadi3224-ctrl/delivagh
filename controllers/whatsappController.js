@@ -1325,7 +1325,36 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
         aiOptions.favorites = favorites;
     }
 
-    let aiResponse = await processMessage(messageForAi, selectedBusiness, menuItems || [], conversationHistory, currentCart, customerName, aiOptions);
+    // ── RULE-BASED SHORTCUTS (avoid unnecessary AI calls) ──
+    let aiResponse = null;
+    const lastBotMsg = [...conversationHistory].reverse().find(h => h.role === 'assistant')?.content || '';
+    
+    // Skip AI for simple quantity responses (if last message asked "How many")
+    if (!aiResponse && /How many .+ would you like/i.test(lastBotMsg)) {
+        const qtyMatch = messageForAi.match(/(\d+)/);
+        if (qtyMatch) {
+            // Extract item name from last bot message
+            const itemMatch = lastBotMsg.match(/How many (.+?) would you like/i);
+            if (itemMatch && currentCart) {
+                const itemName = itemMatch[1];
+                const qty = parseInt(qtyMatch[1]);
+                // This will be handled by AI with the quantity phase hint, but we can log it
+                console.log(`[shortcut] Detected quantity ${qty} for ${itemName}`);
+            }
+        }
+    }
+    
+    // Skip AI for OTP/verification codes (6 digits after MoMo prompt)
+    if (!aiResponse && /\d{6}/.test(messageForAi) && /approve|otp|code|prompt/i.test(lastBotMsg)) {
+        console.log('[shortcut] Detected OTP/verification code, skipping AI');
+        aiResponse = "Thanks! We're processing your payment. You'll get a confirmation shortly. ⏳";
+    }
+    
+    // If no shortcut matched, call AI
+    if (!aiResponse) {
+        aiResponse = await processMessage(messageForAi, selectedBusiness, menuItems || [], conversationHistory, currentCart, customerName, aiOptions);
+    }
+    
     console.log('AI Response:', aiResponse);
 
     // ── DETECT MENU LISTING IN AI RESPONSE ──
