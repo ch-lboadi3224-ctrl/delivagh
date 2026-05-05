@@ -1101,6 +1101,56 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                 }
                 
                 return "Payment confirmed ✅ Your vendor has been notified!";
+            } else if (otpData.data?.status === 'pay_offline') {
+                console.log('[momo-flow] Waiting for PIN entry on phone - checking status...');
+                
+                // Wait 3 seconds for customer to enter PIN
+                await new Promise(resolve => setTimeout(resolve, 3000));
+                
+                // Check payment status
+                const verifyResponse = await fetch(`https://api.paystack.co/transaction/verify/${reference}`, {
+                    method: 'GET',
+                    headers: {
+                        'Authorization': `Bearer ${process.env.PAYSTACK_SECRET_KEY}`,
+                        'Content-Type': 'application/json'
+                    }
+                });
+                
+                const verifyData = await verifyResponse.json();
+                console.log('[momo-flow] Payment verification response:', verifyData);
+                
+                if (verifyData.data?.status === 'success') {
+                    console.log('[momo-flow] Payment successful after PIN entry');
+                    
+                    // Clear OTP phase
+                    await supabase
+                        .from('customer_sessions')
+                        .update({ 
+                            checkout_phase: null, 
+                            paystack_reference: null,
+                            pending_order_id: null,
+                            momo_number: null,
+                            momo_network: null
+                        })
+                        .eq('customer_phone', fromNumber)
+                        .eq('business_name', selectedBusiness);
+                    
+                    // Update order status to confirmed
+                    if (pendingOrderId) {
+                        await supabase
+                            .from('orders')
+                            .update({ 
+                                payment_status: 'paid',
+                                order_status: 'confirmed'
+                            })
+                            .eq('id', pendingOrderId);
+                    }
+                    
+                    return "Payment confirmed ✅ Your vendor has been notified!";
+                } else {
+                    // Keep session in awaiting_otp state - customer needs to enter PIN
+                    return "Please check your phone and enter your MoMo PIN to complete the payment 📱\n\nOnce done, reply with any message to confirm.";
+                }
             } else if (otpData.data?.status === 'send_otp') {
                 console.log('[momo-flow] Invalid OTP, asking to retry');
                 return "Invalid OTP. Please check and try again 🔐";
