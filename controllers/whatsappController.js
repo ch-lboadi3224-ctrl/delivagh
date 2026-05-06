@@ -1230,19 +1230,19 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                     return 'Sorry, I couldn\'t find your order. Please contact support.';
                 }
                 
-                // Fetch vendor subaccount code (graceful fallback if missing)
-                let subaccountCode = null;
+                // Fetch vendor split code (graceful fallback if missing)
+                let splitCode = null;
                 try {
                     const { data: bizData } = await supabase
                         .from('businesses')
-                        .select('subaccount_code')
+                        .select('split_code')
                         .or(`name.eq.${order.business_name},business_name.eq.${order.business_name}`)
                         .maybeSingle();
                     
-                    subaccountCode = bizData?.subaccount_code || null;
-                    console.log('[momo-flow] Vendor subaccount:', subaccountCode || 'none (will use main account)');
+                    splitCode = bizData?.split_code || null;
+                    console.log('[momo-flow] Vendor split_code:', splitCode || 'none (will use main account)');
                 } catch (subErr) {
-                    console.log('[momo-flow] Could not fetch subaccount (will use main account):', subErr.message);
+                    console.log('[momo-flow] Could not fetch split_code (will use main account):', subErr.message);
                 }
                 
                 const { chargeMomo } = require('../services/paystack');
@@ -1257,7 +1257,7 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                     pendingOrderId,
                     order.business_name,
                     fromNumber,
-                    subaccountCode
+                    splitCode
                 );
                 
                 if (chargeResult && chargeResult.status === true) {

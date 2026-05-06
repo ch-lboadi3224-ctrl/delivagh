@@ -97,7 +97,7 @@ async function verifyPayment(reference) {
 }
 
 // ── DIRECT MOMO CHARGE ──
-async function chargeMomo(email, amount, momoNumber, network, orderId, businessName, customerPhone, subaccountCode = null) {
+async function chargeMomo(email, amount, momoNumber, network, orderId, businessName, customerPhone, splitCode = null) {
     try {
         if (!PAYSTACK_SECRET) throw new Error('PAYSTACK_SECRET_KEY not set');
         if (!amount || amount <= 0) throw new Error('Invalid amount: ' + amount);
@@ -107,7 +107,7 @@ async function chargeMomo(email, amount, momoNumber, network, orderId, businessN
         const amountPesewas = Math.round(amount * 100);
         const phone233 = normalizePhoneTo233(momoNumber);
         
-        console.log('[paystack-momo] Charging:', { email, amountPesewas, phone233, network, orderId, hasSubaccount: !!subaccountCode });
+        console.log('[paystack-momo] Charging:', { email, amountPesewas, phone233, network, orderId, hasSplitCode: !!splitCode });
 
         // Build charge payload
         const chargePayload = {
@@ -125,15 +125,15 @@ async function chargeMomo(email, amount, momoNumber, network, orderId, businessN
             }
         };
 
-        // Only add split if vendor has a subaccount configured
-        // Never fail payment if subaccount is missing - just charge to main account
-        const hasSubaccount = subaccountCode && String(subaccountCode).trim() !== '';
+        // Only add split if vendor has a split_code configured
+        // Never fail payment if split_code is missing - just charge to main account
+        const hasSplitCode = splitCode && String(splitCode).trim() !== '';
         
-        if (hasSubaccount) {
-            chargePayload.split_code = String(subaccountCode).trim();
-            console.log('[paystack-momo] Using vendor split_code:', subaccountCode);
+        if (hasSplitCode) {
+            chargePayload.split_code = String(splitCode).trim();
+            console.log('[paystack-momo] Using vendor split_code:', splitCode);
         } else {
-            console.log('[paystack-momo] No subaccount - charging to main account');
+            console.log('[paystack-momo] No split_code - charging to main account');
         }
 
         const response = await axios.post(
