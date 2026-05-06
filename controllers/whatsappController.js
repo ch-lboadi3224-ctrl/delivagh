@@ -2134,7 +2134,8 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
 
         if (!orderSavedOk) {
             cleanResponse = 'Sorry, I could not place your order right now due to a temporary issue. Please reply *Place order* and I will retry.';
-        } else if (!cleanResponse.toLowerCase().includes('order received') && !cleanResponse.toLowerCase().includes('placed')) {
+        } else {
+            // Always add vendor contact number after order is placed
             let contactLine = '';
             try {
                 let bizContact = null;
@@ -2145,9 +2146,16 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                     if (d2) bizContact = d2;
                 }
                 if (bizContact?.contact_number && String(bizContact.contact_number).trim()) {
-                    contactLine = '\n📞 You can reach *' + selectedBusiness + '* directly on ' + String(bizContact.contact_number).trim();
+                    contactLine = '\n📞 Vendor: ' + String(bizContact.contact_number).trim();
+                    console.log('[order-placed] Adding vendor contact to confirmation:', bizContact.contact_number);
                 }
             } catch (e) { console.log('contact fetch error:', e.message); }
+            
+            // Add vendor contact to the response
+            if (contactLine) {
+                cleanResponse = cleanResponse.trim() + contactLine;
+            }
+        }
             cleanResponse = cleanResponse + '\n\n✅ *Order received!* The vendor will see it on their dashboard. You\'ll get updates here.' + contactLine;
         }
 
@@ -2472,13 +2480,30 @@ async function notifyCustomer(req, res) {
             const paymentMethod = order?.payment_method || 'cash';
             const businessName = order?.business_name || '';
 
+            // Fetch vendor contact number
+            let vendorContact = '';
+            try {
+                const { data: bizData } = await supabase
+                    .from('businesses')
+                    .select('contact_number')
+                    .eq('name', businessName)
+                    .maybeSingle();
+                
+                if (bizData?.contact_number) {
+                    vendorContact = '\n📞 Vendor: ' + String(bizData.contact_number).trim();
+                    console.log('[order-confirm] Vendor contact:', bizData.contact_number);
+                }
+            } catch (e) {
+                console.log('[order-confirm] Could not fetch vendor contact:', e.message);
+            }
+
             // ── STEP 1: VENDOR ACCEPTS ORDER ──
             if (paymentMethod === 'cash') {
                 // Cash payment flow
-                message = 'Your order has been accepted! 🎉\n\nPlease have GHS ' + totalAmount.toFixed(2) + ' ready on ' + (deliveryType === 'pickup' ? 'pickup' : 'delivery') + '. We\'ll keep you updated!';
+                message = 'Your order has been accepted! 🎉\n\nPlease have GHS ' + totalAmount.toFixed(2) + ' ready on ' + (deliveryType === 'pickup' ? 'pickup' : 'delivery') + '. We\'ll keep you updated!' + vendorContact;
             } else if (paymentMethod === 'momo') {
                 // MoMo payment flow - ask for number
-                message = 'Your order has been accepted! 🎉\n\nTo complete your order, please reply with your MoMo number so we can send you a payment prompt.';
+                message = 'Your order has been accepted! 🎉\n\nTo complete your order, please reply with your MoMo number so we can send you a payment prompt.' + vendorContact;
                 
                 // Set session state to awaiting MoMo number
                 await supabase
@@ -2501,12 +2526,12 @@ async function notifyCustomer(req, res) {
                     const splitCode = bizData?.split_code || null;
                     const payment = await initializePayment(customerEmail, totalAmount, orderId, customerPhone, splitCode);
                     if (payment && payment.authorization_url) {
-                        message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! 🎉\n\nPlease pay GHS ' + totalAmount.toFixed(2) + ' here:\n' + payment.authorization_url;
+                        message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! 🎉\n\nPlease pay GHS ' + totalAmount.toFixed(2) + ' here:\n' + payment.authorization_url + vendorContact;
                     } else {
-                        message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! We are now preparing your order.';
+                        message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! We are now preparing your order.' + vendorContact;
                     }
                 } else {
-                    message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! We are now preparing your order.';
+                    message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! We are now preparing your order.' + vendorContact;
                 }
             }
         } catch (e) {
