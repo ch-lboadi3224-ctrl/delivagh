@@ -131,10 +131,14 @@ async function chargeMomo(email, amount, momoNumber, network, orderId, businessN
         
         if (hasSplitCode) {
             chargePayload.split_code = String(splitCode).trim();
-            console.log('[paystack-momo] Using vendor split_code:', splitCode);
+            console.log('[paystack-momo] ✅ Using vendor split_code:', splitCode);
+            console.log('[paystack-momo] Split will be applied to this charge');
         } else {
-            console.log('[paystack-momo] No split_code - charging to main account');
+            console.log('[paystack-momo] ⚠️ No split_code - charging to main account');
+            console.log('[paystack-momo] Vendor will NOT receive split for this payment');
         }
+        
+        console.log('[paystack-momo] Final charge payload:', JSON.stringify(chargePayload, null, 2));
 
         const response = await axios.post(
             BASE_URL + '/charge',

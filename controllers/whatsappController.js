@@ -1233,14 +1233,27 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                 // Fetch vendor split code (graceful fallback if missing)
                 let splitCode = null;
                 try {
-                    const { data: bizData } = await supabase
+                    console.log('[momo-flow] Fetching split_code for business:', order.business_name);
+                    
+                    const { data: bizData, error: bizError } = await supabase
                         .from('businesses')
-                        .select('split_code')
+                        .select('split_code, name')
                         .or(`name.eq.${order.business_name},business_name.eq.${order.business_name}`)
                         .maybeSingle();
                     
+                    if (bizError) {
+                        console.log('[momo-flow] Error fetching business:', bizError.message);
+                    }
+                    
+                    console.log('[momo-flow] Business data:', JSON.stringify(bizData));
+                    
                     splitCode = bizData?.split_code || null;
                     console.log('[momo-flow] Vendor split_code:', splitCode || 'none (will use main account)');
+                    
+                    if (!splitCode) {
+                        console.log('[momo-flow] WARNING: No split_code found for business:', order.business_name);
+                        console.log('[momo-flow] Check admin dashboard to ensure split_code is saved');
+                    }
                 } catch (subErr) {
                     console.log('[momo-flow] Could not fetch split_code (will use main account):', subErr.message);
                 }
