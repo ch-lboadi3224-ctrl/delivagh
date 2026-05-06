@@ -1274,6 +1274,9 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                 );
                 
                 if (chargeResult && chargeResult.status === true) {
+                    console.log('[momo-flow] Charge successful, checking status:', chargeResult.data?.status);
+                    console.log('[momo-flow] Charge response:', JSON.stringify(chargeResult, null, 2));
+                    
                     // Check if OTP or PIN is required
                     if (chargeResult.data?.status === 'send_otp' || chargeResult.data?.status === 'pay_offline') {
                         console.log('[momo-flow] OTP/PIN required for payment, status:', chargeResult.data?.status);
@@ -1401,7 +1404,17 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                     
                     return 'We\'ve sent a payment prompt to ' + momoNumber + '. Enter your MoMo PIN to confirm payment 🔐. This may take a moment.';
                 } else {
-                    console.error('[momo-flow] Charge failed:', chargeResult);
+                    console.error('[momo-flow] Charge failed:', JSON.stringify(chargeResult, null, 2));
+                    
+                    // Check for specific error messages
+                    const errorMsg = chargeResult?.message || chargeResult?.data?.message || 'Unknown error';
+                    console.error('[momo-flow] Error message:', errorMsg);
+                    
+                    // Check if it's a network/provider issue
+                    if (errorMsg.toLowerCase().includes('provider') || errorMsg.toLowerCase().includes('network')) {
+                        return `Sorry, there was an issue with ${network === 'tgo' ? 'Telecel' : network === 'mtn' ? 'MTN' : 'your network provider'}. Please try again or use a different number.`;
+                    }
+                    
                     return 'Sorry, we couldn\'t process your payment. Please try again or contact your vendor directly.';
                 }
             } catch (e) {

@@ -16,9 +16,27 @@ function detectMomoNetwork(phone) {
         normalized = '0' + normalized;
     }
     
-    if (/^0(24|54|55|59|25|53)/.test(normalized)) return 'mtn';
-    if (/^0(20|50)/.test(normalized)) return 'tgo';
-    if (/^0(26|56|27|57)/.test(normalized)) return 'att';
+    console.log('[network-detect] Normalized phone:', normalized);
+    
+    // MTN Ghana: 024, 054, 055, 059, 025, 053
+    if (/^0(24|54|55|59|25|53)/.test(normalized)) {
+        console.log('[network-detect] Detected: MTN');
+        return 'mtn';
+    }
+    
+    // Telecel Ghana (formerly Vodafone): 020, 050
+    if (/^0(20|50)/.test(normalized)) {
+        console.log('[network-detect] Detected: Telecel (tgo)');
+        return 'tgo';
+    }
+    
+    // AirtelTigo: 026, 056, 027, 057
+    if (/^0(26|56|27|57)/.test(normalized)) {
+        console.log('[network-detect] Detected: AirtelTigo (att)');
+        return 'att';
+    }
+    
+    console.log('[network-detect] ⚠️ Unknown network for prefix:', normalized.substring(0, 3));
     return null;
 }
 
