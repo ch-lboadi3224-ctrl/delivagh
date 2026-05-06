@@ -1238,7 +1238,7 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                     const { data: bizData, error: bizError } = await supabase
                         .from('businesses')
                         .select('split_code, name')
-                        .or(`name.eq.${order.business_name},business_name.eq.${order.business_name}`)
+                        .eq('name', order.business_name)
                         .maybeSingle();
                     
                     if (bizError) {
