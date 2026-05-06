@@ -26,14 +26,14 @@ function detectMomoNetwork(phone) {
     
     // Telecel Ghana (formerly Vodafone): 020, 050
     if (/^0(20|50)/.test(normalized)) {
-        console.log('[network-detect] Detected: Telecel (tgo)');
-        return 'tgo';
+        console.log('[network-detect] Detected: Telecel (vod)');
+        return 'vod';
     }
     
     // AirtelTigo: 026, 056, 027, 057
     if (/^0(26|56|27|57)/.test(normalized)) {
-        console.log('[network-detect] Detected: AirtelTigo (att)');
-        return 'att';
+        console.log('[network-detect] Detected: AirtelTigo (atl)');
+        return 'atl';
     }
     
     console.log('[network-detect] ⚠️ Unknown network for prefix:', normalized.substring(0, 3));
