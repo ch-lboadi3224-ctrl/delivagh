@@ -2156,8 +2156,6 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                 cleanResponse = cleanResponse.trim() + contactLine;
             }
         }
-            cleanResponse = cleanResponse + '\n\n✅ *Order received!* The vendor will see it on their dashboard. You\'ll get updates here.' + contactLine;
-        }
 
         const assistantStore = orderSavedOk ? cleanResponse + '\n[ORDER_SAVED]' : cleanResponse;
         await supabase.from('conversation_history').insert([{ customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: assistantStore }]);
