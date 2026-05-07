@@ -994,7 +994,7 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
     }
     
     // ── HANDLE "YES" TO ORDER AGAIN ──
-    if (activeSession?.last_order_items && /^(yes|yeah|yep|yup|sure|ok|okay|y)$/i.test(msgLowerTrimmed)) {
+    if (activeSession?.last_order_items && /^(yes+|yeah+|yep+|yup+|sure|ok+|okay|y)$/i.test(msgLowerTrimmed)) {
         console.log('[order-again] Customer confirmed repeat order');
         
         // Parse last order items to rebuild cart
