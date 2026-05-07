@@ -21,6 +21,9 @@ function clampBusinessContext(raw) {
 
 // ── GROQ PRIMARY FUNCTION ──
 async function callGroq(messages) {
+    // TEMPORARY: Disabled for Gemini testing
+    throw { status: 429, message: 'Testing Gemini - Groq temporarily disabled' };
+    
     const response = await groq.chat.completions.create({
         model: 'llama-3.3-70b-versatile',
         max_tokens: 512,
@@ -31,6 +34,9 @@ async function callGroq(messages) {
 
 // ── GROQ SECONDARY FUNCTION (Second Account) ──
 async function callGroq2(messages) {
+    // TEMPORARY: Disabled for Gemini testing
+    throw new Error('Testing Gemini - Groq2 temporarily disabled');
+    
     if (!groq2) {
         throw new Error('GROQ_API_KEY_2 not configured');
     }
@@ -44,6 +50,9 @@ async function callGroq2(messages) {
 
 // ── CEREBRAS FALLBACK FUNCTION ──
 async function callCerebras(messages) {
+    // TEMPORARY: Disabled for Gemini testing
+    throw new Error('Testing Gemini - Cerebras temporarily disabled');
+    
     try {
         console.log('[ai] Calling Cerebras API...');
         
