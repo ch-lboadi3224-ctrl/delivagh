@@ -79,8 +79,62 @@ async function callCerebras(messages) {
     }
 }
 
+// ── GEMINI FALLBACK FUNCTION ──
+async function callGemini(messages, businessName) {
+    try {
+        console.log(`[ai] Falling back to Gemini for business: ${businessName}`);
+        
+        // Extract system prompt from messages
+        const systemMessage = messages.find(m => m.role === 'system');
+        const systemPrompt = systemMessage ? systemMessage.content : '';
+        
+        // Convert messages to Gemini format (skip system message, convert "assistant" to "model")
+        const geminiContents = messages
+            .filter(m => m.role !== 'system')
+            .map(m => ({
+                role: m.role === 'assistant' ? 'model' : 'user',
+                parts: [{ text: m.content }]
+            }));
+        
+        const response = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${process.env.GOOGLE_AI_KEY}`,
+            {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    system_instruction: {
+                        parts: [{ text: systemPrompt }]
+                    },
+                    contents: geminiContents
+                })
+            }
+        );
+        
+        const data = await response.json();
+        
+        if (!response.ok) {
+            console.error('[ai] Gemini error:', JSON.stringify(data, null, 2));
+            throw new Error(`Gemini API error: ${JSON.stringify(data)}`);
+        }
+        
+        const geminiReply = data.candidates?.[0]?.content?.parts?.[0]?.text;
+        
+        if (!geminiReply) {
+            throw new Error('Gemini returned empty response');
+        }
+        
+        console.log('[ai] Gemini response received successfully');
+        return geminiReply;
+    } catch (error) {
+        console.error('[ai] Gemini error:', error.message);
+        throw error;
+    }
+}
+
 // ── UNIFIED AI CALL WITH FALLBACK ──
-async function callAI(messages) {
+async function callAI(messages, businessName = 'unknown') {
     // Try Groq first (Account 1)
     try {
         const groqResponse = await callGroq(messages);
@@ -101,12 +155,26 @@ async function callAI(messages) {
                         console.log('[ai] Groq Account 2 succeeded');
                         return groq2Response;
                     } catch (groq2Error) {
-                        console.error('[ai] All providers failed (Groq 1, Cerebras, Groq 2)');
-                        return "We're experiencing high demand right now. Please try again in a few minutes. 🙏";
+                        console.log('[ai] Groq Account 2 failed, trying Gemini');
+                        // If Groq 2 also fails, try Gemini as final fallback
+                        try {
+                            const geminiResponse = await callGemini(messages, businessName);
+                            return geminiResponse;
+                        } catch (geminiError) {
+                            console.error('[ai] All providers failed (Groq 1, Cerebras, Groq 2, Gemini)');
+                            return "Sorry, I'm having trouble right now. Please try again in a moment 🙏";
+                        }
                     }
                 } else {
-                    console.error('[ai] Both Groq and Cerebras failed (Groq 2 not configured)');
-                    return "We're experiencing high demand right now. Please try again in a few minutes. 🙏";
+                    console.log('[ai] Groq 2 not configured, trying Gemini');
+                    // If Groq 2 not configured, try Gemini
+                    try {
+                        const geminiResponse = await callGemini(messages, businessName);
+                        return geminiResponse;
+                    } catch (geminiError) {
+                        console.error('[ai] All providers failed (Groq 1, Cerebras, Gemini)');
+                        return "Sorry, I'm having trouble right now. Please try again in a moment 🙏";
+                    }
                 }
             }
         }
@@ -494,7 +562,7 @@ ${historyText}`;
             { role: 'user', content: customerMessage }
         ];
         
-        const response = await callAI(messages);
+        const response = await callAI(messages, businessName);
         return response;
     } catch (error) {
         console.error('[AI] Unexpected error:', error.message);
@@ -545,7 +613,7 @@ ${historyText}`;
             { role: 'user', content: 'Extract all order details from the conversation and output the ORDER line now.' }
         ];
         
-        const raw = await callAI(messages);
+        const raw = await callAI(messages, businessName);
 
         const match = raw.match(/ORDER:\{[\s\S]*\}/);
         if (match) return match[0];
