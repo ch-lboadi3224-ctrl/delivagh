@@ -994,12 +994,18 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
     }
     
     // ── HANDLE "YES" TO ORDER AGAIN ──
-    if (activeSession?.last_order_items && /^(yes+|yeah+|yep+|yup+|sure|ok+|okay|y)$/i.test(msgLowerTrimmed)) {
-        console.log('[order-again] Customer confirmed repeat order');
+    // Match any affirmative response (yes, yeah, yep, yup, sure, ok, etc. with any repetition)
+    const isAffirmative = /^(y+e+s+|y+e+a+h+|y+e+p+|y+u+p+|s+u+r+e+|o+k+a*y*|y+)$/i.test(msgLowerTrimmed);
+    
+    if (activeSession?.last_order_items && isAffirmative) {
+        console.log('[order-again] Customer confirmed repeat order with:', incomingMsg);
         
         // Parse last order items to rebuild cart
         // Format: "1x Water - GHS 1.00, 1x Kelewele - GHS 15.00"
         const itemMatches = activeSession.last_order_items.match(/(\d+)x\s+([^-]+)\s+-\s+GHS\s+([\d.]+)/g);
+        
+        console.log('[order-again] Parsing last_order_items:', activeSession.last_order_items);
+        console.log('[order-again] Found matches:', itemMatches);
         
         if (itemMatches && itemMatches.length > 0) {
             const cartItems = [];
@@ -1051,7 +1057,7 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
         }
         
         // If parsing failed, fall through to normal flow
-        console.log('[order-again] Failed to parse last order items');
+        console.log('[order-again] Failed to parse last order items, falling through to AI');
     }
 
     // ── HANDLE "DONE" / "CHECKOUT" / "THAT'S ALL" ──
