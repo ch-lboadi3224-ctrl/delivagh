@@ -995,7 +995,8 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
     
     // ── HANDLE "YES" TO ORDER AGAIN ──
     // Match any affirmative response (yes, yeah, yep, yup, sure, ok, etc. with any repetition)
-    const isAffirmative = /^(y+e+s+|y+e+a+h+|y+e+p+|y+u+p+|s+u+r+e+|o+k+a*y*|y+)$/i.test(msgLowerTrimmed);
+    const msgTrimmed = incomingMsg.toLowerCase().trim();
+    const isAffirmative = /^(y+e+s+|y+e+a+h+|y+e+p+|y+u+p+|s+u+r+e+|o+k+a*y*|y+)$/i.test(msgTrimmed);
     
     if (activeSession?.last_order_items && isAffirmative) {
         console.log('[order-again] Customer confirmed repeat order with:', incomingMsg);
