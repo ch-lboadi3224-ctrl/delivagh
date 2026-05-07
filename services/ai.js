@@ -97,7 +97,7 @@ async function callGemini(messages, businessName) {
             }));
         
         const response = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${process.env.GOOGLE_AI_KEY}`,
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${process.env.GOOGLE_AI_KEY}`,
             {
                 method: 'POST',
                 headers: {
@@ -107,7 +107,11 @@ async function callGemini(messages, businessName) {
                     system_instruction: {
                         parts: [{ text: systemPrompt }]
                     },
-                    contents: geminiContents
+                    contents: geminiContents,
+                    generationConfig: {
+                        maxOutputTokens: 512,
+                        temperature: 0.7
+                    }
                 })
             }
         );
