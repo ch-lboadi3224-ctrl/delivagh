@@ -780,9 +780,9 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
         .order('created_at', { ascending: false })
         .limit(1);
 
-    const activeSession = sessionData && sessionData.length > 0 ? sessionData[0] : null;
-    const selectedBusiness = activeSession ? activeSession.business_name : null;
-    const customerName = activeSession ? activeSession.customer_name : null;
+    let activeSession = sessionData && sessionData.length > 0 ? sessionData[0] : null;
+    let selectedBusiness = activeSession ? activeSession.business_name : null;
+    let customerName = activeSession ? activeSession.customer_name : null;
 
     const { data: history } = await supabase
         .from('conversation_history')
