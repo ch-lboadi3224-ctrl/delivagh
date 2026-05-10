@@ -302,6 +302,48 @@ Reply with ONLY one word: CONFIRM if they are confirming they are still ${prevNa
     }
 }
 
+async function extractNameFromMessage(incomingMsg) {
+    const trimmed = incomingMsg.trim();
+    
+    // If it's a simple single word, use it as-is
+    if (!/\s/.test(trimmed) && trimmed.length <= 20) {
+        return trimmed;
+    }
+    
+    // Use AI to extract the actual name from natural language
+    try {
+        const response = await groq.chat.completions.create({
+            model: 'llama-3.3-70b-versatile',
+            max_tokens: 20,
+            messages: [
+                {
+                    role: 'system',
+                    content: `Extract ONLY the person's name from their message. Return just the name, nothing else.
+
+Examples:
+"no I am Leonard" → "Leonard"
+"my name is John" → "John"
+"call me Mike" → "Mike"
+"it's Sarah" → "Sarah"
+"I'm David" → "David"
+"Kwame" → "Kwame"
+
+Customer message: "${incomingMsg}"
+
+Reply with ONLY the name:`
+                },
+                { role: 'user', content: incomingMsg }
+            ]
+        });
+        const extractedName = response.choices[0].message.content.trim();
+        console.log('[name-extract] Input:', incomingMsg, '→ Extracted:', extractedName);
+        return extractedName;
+    } catch (e) {
+        console.log('[name-extract] AI error, using full message:', e.message);
+        return trimmed;
+    }
+}
+
 async function buildMenuReplyForBusiness(businessName, fromNumber) {
     const { data: menuItems, error: menuError } = await supabase
         .from('menus')
@@ -936,7 +978,8 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
         if (prevOrders && prevOrders.length > 0 && prevOrders[0].customer_name) {
             resolvedName = await resolveNameFromReply(incomingMsg, prevOrders[0].customer_name);
         } else {
-            resolvedName = incomingMsg.trim();
+            // Use AI to extract name from natural language
+            resolvedName = await extractNameFromMessage(incomingMsg);
         }
 
         await supabase.from('customer_sessions')
