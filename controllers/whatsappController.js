@@ -295,7 +295,10 @@ Reply with ONLY one word: CONFIRM if they are confirming they are still ${prevNa
         });
         const decision = response.choices[0].message.content.trim().toUpperCase();
         if (decision.includes('CONFIRM')) return prevName;
-        return incomingMsg.trim();
+        
+        // Customer is providing a new name - extract it using AI
+        console.log('[name-resolve] Customer providing new name, extracting from:', incomingMsg);
+        return await extractNameFromMessage(incomingMsg);
     } catch (e) {
         console.log('resolveNameFromReply AI error:', e.message);
         return t.length <= 4 ? prevName : incomingMsg.trim();
