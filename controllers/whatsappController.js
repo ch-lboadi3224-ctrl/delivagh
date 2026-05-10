@@ -1016,6 +1016,18 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                     .eq('customer_phone', fromNumber)
                     .eq('business_name', selectedBusiness);
                 
+                // Re-fetch session to get updated last_order_items
+                const { data: updatedSession } = await supabase
+                    .from('customer_sessions')
+                    .select('*')
+                    .eq('customer_phone', fromNumber)
+                    .eq('business_name', selectedBusiness)
+                    .single();
+                
+                if (updatedSession) {
+                    activeSession = updatedSession; // Update in-memory session
+                }
+                
                 return `Nice to meet you, *${resolvedName}*! 👋\n\nWelcome back! Want the same as last time?\n\n${order.items}\nTotal: GHS ${order.total_amount}\n\nReply *YES* to order again or *MENU* to see all items.`;
             }
         }
