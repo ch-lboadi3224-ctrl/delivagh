@@ -52,7 +52,7 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
             // 4. Check order exists and isn't already paid
             const { data: order } = await supabase
                 .from('orders')
-                .select('total_amount, payment_status, business_name')
+                .select('total_amount, payment_status, business_name, payment_link')
                 .eq('id', orderId)
                 .single();
 
@@ -79,6 +79,8 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
                 .from('orders')
                 .update({ 
                     payment_status: 'paid',
+                    payment_method: order.payment_link ? 'momo_link' : 'momo',
+                    paid_at: new Date().toISOString(),
                     paystack_reference: reference 
                 })
                 .eq('id', orderId);
@@ -88,7 +90,7 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
                 return;
             }
 
-            console.log('Order marked as paid:', orderId, 'amount GHS:', paidAmountGHS);
+            console.log('Order marked as paid:', orderId, 'amount GHS:', paidAmountGHS, 'method:', order.payment_link ? 'momo_link' : 'momo');
 
             // 7. Notify customer
             const shortId = orderId.substring(0, 8).toUpperCase();

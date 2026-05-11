@@ -1460,6 +1460,48 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                     console.log('[momo-flow] Could not fetch split_code (will use main account):', subErr.message);
                 }
                 
+                // ── PAYMENT ROUTING: MTN uses STK push, others use payment link ──
+                const { routePayment } = require('../utils/paymentRouter');
+                const paymentRoute = await routePayment(
+                    fromNumber,
+                    momoNumber,
+                    order.total_amount,
+                    pendingOrderId,
+                    order.business_name
+                );
+                
+                if (paymentRoute.method === 'payment_link') {
+                    // AirtelTigo, Telecel, or Unknown network - send payment link
+                    if (paymentRoute.error) {
+                        console.error('[payment-link] Generation failed:', paymentRoute.error);
+                        return 'Sorry, payment link generation failed. Please try again or contact the vendor directly. 🙏';
+                    }
+                    
+                    // Update order with payment link info
+                    await supabase
+                        .from('orders')
+                        .update({
+                            payment_status: 'pending_link',
+                            payment_link: paymentRoute.link,
+                            payment_link_sent_at: new Date().toISOString(),
+                            paystack_reference: paymentRoute.reference
+                        })
+                        .eq('id', pendingOrderId);
+                    
+                    // Clear checkout phase
+                    await supabase
+                        .from('customer_sessions')
+                        .update({ checkout_phase: null, pending_order_id: null })
+                        .eq('customer_phone', fromNumber)
+                        .eq('business_name', selectedBusiness);
+                    
+                    // Send payment link to customer
+                    const linkMessage = `To complete your order, please make payment of GHS ${order.total_amount.toFixed(2)} using the secure link below 👇\n\n${paymentRoute.link}\n\nYour order will be confirmed automatically once payment is received. 😊\n\nLink expires in 30 minutes.`;
+                    
+                    return linkMessage;
+                }
+                
+                // MTN network - use existing STK push flow
                 const { chargeMomo } = require('../services/paystack');
                 const customerEmail = fromNumber.replace('whatsapp:', '').replace('+', '').replace(/\D/g, '') + '@delivagh.com';
                 
@@ -1702,6 +1744,48 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                 console.log('[momo-flow] Could not fetch subaccount (will use main account):', subErr.message);
             }
             
+            // ── PAYMENT ROUTING: MTN uses STK push, others use payment link ──
+            const { routePayment } = require('../utils/paymentRouter');
+            const paymentRoute = await routePayment(
+                fromNumber,
+                momoNumber,
+                order.total_amount,
+                pendingOrderId,
+                order.business_name
+            );
+            
+            if (paymentRoute.method === 'payment_link') {
+                // AirtelTigo, Telecel, or Unknown network - send payment link
+                if (paymentRoute.error) {
+                    console.error('[payment-link] Generation failed:', paymentRoute.error);
+                    return 'Sorry, payment link generation failed. Please try again or contact the vendor directly. 🙏';
+                }
+                
+                // Update order with payment link info
+                await supabase
+                    .from('orders')
+                    .update({
+                        payment_status: 'pending_link',
+                        payment_link: paymentRoute.link,
+                        payment_link_sent_at: new Date().toISOString(),
+                        paystack_reference: paymentRoute.reference
+                    })
+                    .eq('id', pendingOrderId);
+                
+                // Clear checkout phase
+                await supabase
+                    .from('customer_sessions')
+                    .update({ checkout_phase: null, pending_order_id: null })
+                    .eq('customer_phone', fromNumber)
+                    .eq('business_name', selectedBusiness);
+                
+                // Send payment link to customer
+                const linkMessage = `To complete your order, please make payment of GHS ${order.total_amount.toFixed(2)} using the secure link below 👇\n\n${paymentRoute.link}\n\nYour order will be confirmed automatically once payment is received. 😊\n\nLink expires in 30 minutes.`;
+                
+                return linkMessage;
+            }
+            
+            // MTN network - use existing STK push flow
             const { chargeMomo } = require('../services/paystack');
             const customerEmail = fromNumber.replace('whatsapp:', '').replace('+', '').replace(/\D/g, '') + '@delivagh.com';
             

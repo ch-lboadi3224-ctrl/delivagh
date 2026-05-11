@@ -1,0 +1,113 @@
+const { detectNetwork } = require('./detectNetwork');
+const axios = require('axios');
+
+/**
+ * Generate temporary email from phone number for Paystack
+ */
+function generateTempEmail(phone) {
+    const num = phone.replace(/\D/g, '');
+    return `${num}@delivagh.app`;
+}
+
+/**
+ * Generate Paystack payment link
+ */
+async function generatePaystackLink(amount, orderId, customerPhone, businessName) {
+    try {
+        const response = await axios.post(
+            'https://api.paystack.co/transaction/initialize',
+            {
+                email: generateTempEmail(customerPhone),
+                amount: Math.round(amount * 100), // Convert to pesewas
+                reference: `DLVGH_${orderId}`,
+                callback_url: `${process.env.API_BASE_URL || 'https://api.delivagh.app'}/paystack/verify`,
+                metadata: {
+                    orderId: orderId,
+                    customerPhone: customerPhone,
+                    businessName: businessName,
+                    custom_fields: [
+                        {
+                            display_name: 'Order ID',
+                            variable_name: 'order_id',
+                            value: orderId
+                        },
+                        {
+                            display_name: 'Business',
+                            variable_name: 'business_name',
+                            value: businessName
+                        }
+                    ]
+                }
+            },
+            {
+                headers: {
+                    Authorization: `Bearer ${process.env.PAYSTACK_SECRET_KEY}`,
+                    'Content-Type': 'application/json'
+                }
+            }
+        );
+
+        if (response.data.status && response.data.data.authorization_url) {
+            console.log('[Paystack] Link generated successfully for order:', orderId);
+            return {
+                success: true,
+                link: response.data.data.authorization_url,
+                reference: response.data.data.reference,
+                access_code: response.data.data.access_code
+            };
+        } else {
+            console.error('[Paystack] Link generation failed:', response.data);
+            return { success: false, error: 'Invalid response from Paystack' };
+        }
+    } catch (error) {
+        console.error('[Paystack] Link generation error:', error.response?.data || error.message);
+        return { 
+            success: false, 
+            error: error.response?.data?.message || error.message 
+        };
+    }
+}
+
+/**
+ * Route payment based on network
+ * @returns {Object} - { method: 'stk_push' | 'payment_link', network: string, link?: string }
+ */
+async function routePayment(customerPhone, momoNumber, amount, orderId, businessName) {
+    const network = detectNetwork(momoNumber);
+    
+    console.log(`[Payment] Network: ${network} Method: ${network === 'MTN' ? 'stk_push' : 'payment_link'} Order: ${orderId}`);
+    
+    if (network === 'MTN') {
+        // Use existing STK push - do NOT change MTN implementation
+        return {
+            method: 'stk_push',
+            network: 'MTN'
+        };
+    } else {
+        // Generate Paystack payment link for AirtelTigo, Telecel, and Unknown
+        const linkResult = await generatePaystackLink(amount, orderId, customerPhone, businessName);
+        
+        if (linkResult.success) {
+            return {
+                method: 'payment_link',
+                network: network,
+                link: linkResult.link,
+                reference: linkResult.reference,
+                access_code: linkResult.access_code
+            };
+        } else {
+            return {
+                method: 'payment_link',
+                network: network,
+                error: linkResult.error
+            };
+        }
+    }
+}
+
+module.exports = {
+    routePayment,
+    generatePaystackLink,
+    generateTempEmail,
+    detectNetwork
+};
