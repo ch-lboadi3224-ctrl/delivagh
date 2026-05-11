@@ -305,6 +305,42 @@ Reply with ONLY one word: CONFIRM if they are confirming they are still ${prevNa
     }
 }
 
+// Get most recent customer name from both sessions and orders
+async function getMostRecentCustomerName(fromNumber, businessName) {
+    // Check customer_sessions for most recent name (even if order wasn't completed)
+    const { data: recentSession } = await supabase
+        .from('customer_sessions')
+        .select('customer_name, updated_at')
+        .eq('customer_phone', fromNumber)
+        .eq('business_name', businessName)
+        .not('customer_name', 'is', null)
+        .order('updated_at', { ascending: false })
+        .limit(1);
+    
+    // Check orders for most recent completed order name
+    const { data: recentOrder } = await supabase
+        .from('orders')
+        .select('customer_name, created_at')
+        .eq('customer_phone', fromNumber)
+        .eq('business_name', businessName)
+        .not('customer_name', 'is', null)
+        .order('created_at', { ascending: false })
+        .limit(1);
+    
+    // Return whichever is more recent
+    if (recentSession && recentSession.length > 0 && recentOrder && recentOrder.length > 0) {
+        const sessionTime = new Date(recentSession[0].updated_at);
+        const orderTime = new Date(recentOrder[0].created_at);
+        return sessionTime > orderTime ? recentSession[0].customer_name : recentOrder[0].customer_name;
+    }
+    
+    if (recentSession && recentSession.length > 0) return recentSession[0].customer_name;
+    if (recentOrder && recentOrder.length > 0) return recentOrder[0].customer_name;
+    
+    return null;
+}
+
+
 async function extractNameFromMessage(incomingMsg) {
     const trimmed = incomingMsg.trim();
     
@@ -950,16 +986,9 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
         await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
         await supabase.from('carts').delete().eq('customer_phone', fromNumber);
 
-        const { data: prevOrders } = await supabase
-            .from('orders').select('customer_name')
-            .eq('customer_phone', fromNumber)
-            .eq('business_name', matchedBiz.business_name)
-            .not('customer_name', 'is', null)
-            .order('created_at', { ascending: false })
-            .limit(1);
+        const prevName = await getMostRecentCustomerName(fromNumber, matchedBiz.business_name);
 
-        if (prevOrders && prevOrders.length > 0 && prevOrders[0].customer_name) {
-            const prevName = prevOrders[0].customer_name;
+        if (prevName) {
             return 'You selected ' + matchedBiz.business_name + '! 🎉\n\nWelcome back! Are you still *' + prevName + '*?\n\nReply *Yes* to confirm or send your name if it\'s different.';
         }
         return 'You selected ' + matchedBiz.business_name + '! 🎉\n\nWhat\'s your name? 😊';
@@ -969,17 +998,11 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
     if (!customerName) {
         if (isExplicitMenuKeyword(msgLower)) return await buildMenuReplyForBusiness(selectedBusiness);
 
-        const { data: prevOrders } = await supabase
-            .from('orders').select('customer_name')
-            .eq('customer_phone', fromNumber)
-            .eq('business_name', selectedBusiness)
-            .not('customer_name', 'is', null)
-            .order('created_at', { ascending: false })
-            .limit(1);
+        const prevName = await getMostRecentCustomerName(fromNumber, selectedBusiness);
 
         let resolvedName = null;
-        if (prevOrders && prevOrders.length > 0 && prevOrders[0].customer_name) {
-            resolvedName = await resolveNameFromReply(incomingMsg, prevOrders[0].customer_name);
+        if (prevName) {
+            resolvedName = await resolveNameFromReply(incomingMsg, prevName);
         } else {
             // Use AI to extract name from natural language
             resolvedName = await extractNameFromMessage(incomingMsg);
