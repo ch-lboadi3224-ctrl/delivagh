@@ -200,7 +200,7 @@ function recordProcessedMetaTimestamp(fromNumber, timestampSec) {
     lastProcessedMetaTimestamp.set(fromNumber, next);
 }
 
-function dispatchMetaIncomingMessage({ fromNumber, incomingMsg, messageId, timestampSec: timestampRaw }) {
+function dispatchMetaIncomingMessage({ fromNumber, incomingMsg, messageId, timestampSec: timestampRaw, type, mediaId }) {
     const metaTs = parseMetaTimestampSec(timestampRaw);
     const orderingSec = metaTs != null ? metaTs : Date.now() / 1000;
 
@@ -224,7 +224,7 @@ function dispatchMetaIncomingMessage({ fromNumber, incomingMsg, messageId, times
 
     return enqueueMetaMessage(fromNumber, async () => {
         try {
-            await handleMetaMessage(fromNumber, incomingMsg, false, { messageId, timestampSec: metaTs });
+            await handleMetaMessage(fromNumber, incomingMsg, false, { messageId, timestampSec: metaTs, type, mediaId });
         } finally {
             recordProcessedMetaTimestamp(fromNumber, orderingSec);
         }
@@ -250,14 +250,44 @@ function collectWhatsAppTextMessagesFromPayload(body) {
                         interactiveMsg = rowTitle || rowId.replace(/^biz_\d+_/, '').replace(/_/g, ' ');
                     }
                     if (interactiveMsg) {
-                        out.push({ fromNumber: 'whatsapp:+' + message.from, incomingMsg: interactiveMsg, messageId: message.id, timestampSec: message.timestamp });
+                        out.push({ 
+                            fromNumber: 'whatsapp:+' + message.from, 
+                            incomingMsg: interactiveMsg, 
+                            messageId: message.id, 
+                            timestampSec: message.timestamp,
+                            type: 'text'
+                        });
                     }
                     continue;
                 }
+                
+                // Handle image messages
+                if (message.type === 'image') {
+                    const mediaId = message.image?.id;
+                    const caption = message.image?.caption || '[Image]';
+                    if (mediaId) {
+                        out.push({ 
+                            fromNumber: 'whatsapp:+' + message.from, 
+                            incomingMsg: caption,
+                            messageId: message.id, 
+                            timestampSec: message.timestamp,
+                            type: 'image',
+                            mediaId: mediaId
+                        });
+                    }
+                    continue;
+                }
+                
                 if (message.type !== 'text') continue;
                 const incomingMsg = message.text?.body;
                 if (!incomingMsg) continue;
-                out.push({ fromNumber: 'whatsapp:+' + message.from, incomingMsg, messageId: message.id, timestampSec: message.timestamp });
+                out.push({ 
+                    fromNumber: 'whatsapp:+' + message.from, 
+                    incomingMsg, 
+                    messageId: message.id, 
+                    timestampSec: message.timestamp,
+                    type: 'text'
+                });
             }
         }
     }
@@ -1392,6 +1422,193 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
         }
     }
 
+    // ── STEP 1B: PAYMENT METHOD CHOICE (for AirtelTigo alternatives) ──
+    if (sessionPhase === 'awaiting_payment_method_choice') {
+        const choice = incomingMsg.trim();
+        const pendingOrderId = activeSession?.pending_order_id;
+        
+        if (!pendingOrderId) {
+            console.error('[payment-choice] No pending order ID found');
+            return 'Sorry, something went wrong. Please start a new order.';
+        }
+        
+        // Fetch order details
+        const { data: order } = await supabase
+            .from('orders')
+            .select('*')
+            .eq('id', pendingOrderId)
+            .single();
+        
+        if (!order) {
+            console.error('[payment-choice] Order not found:', pendingOrderId);
+            return 'Sorry, order not found. Please start a new order.';
+        }
+        
+        if (choice === '1' || choice === '2') {
+            // Cash on Delivery or Cash on Pickup
+            const paymentMethod = 'cash';
+            const deliveryMethod = choice === '1' ? 'delivery' : 'pickup';
+            
+            console.log(`[payment-choice] Customer chose cash on ${deliveryMethod}`);
+            
+            // Update order
+            await supabase
+                .from('orders')
+                .update({
+                    payment_method: paymentMethod,
+                    payment_status: 'pending'
+                })
+                .eq('id', pendingOrderId);
+            
+            // Clear checkout phase
+            await supabase
+                .from('customer_sessions')
+                .update({ checkout_phase: null, pending_order_id: null })
+                .eq('customer_phone', fromNumber)
+                .eq('business_name', selectedBusiness);
+            
+            const shortId = pendingOrderId.substring(0, 8).toUpperCase();
+            return `✅ Order confirmed!\n\nPayment method: Cash on ${deliveryMethod === 'delivery' ? 'Delivery' : 'Pickup'}\nAmount to pay: GHS ${order.total_amount.toFixed(2)}\n\nOrder #${shortId}\n\nPay when you ${deliveryMethod === 'delivery' ? 'receive' : 'collect'} your order. 💰`;
+            
+        } else if (choice === '3') {
+            // Manual MoMo payment
+            console.log('[payment-choice] Customer chose manual MoMo');
+            
+            // Fetch vendor's MoMo number
+            const { data: bizData } = await supabase
+                .from('businesses')
+                .select('momo_number, name')
+                .eq('name', order.business_name)
+                .maybeSingle();
+            
+            const vendorMomoNumber = bizData?.momo_number;
+            
+            if (!vendorMomoNumber || vendorMomoNumber === 'Not set') {
+                return 'Sorry, vendor MoMo number is not available. Please choose option 1 or 2.';
+            }
+            
+            // Update order
+            await supabase
+                .from('orders')
+                .update({
+                    payment_method: 'manual_momo',
+                    payment_status: 'pending'
+                })
+                .eq('id', pendingOrderId);
+            
+            // Set phase to await screenshot
+            await supabase
+                .from('customer_sessions')
+                .update({ 
+                    checkout_phase: 'awaiting_payment_screenshot',
+                    pending_order_id: pendingOrderId
+                })
+                .eq('customer_phone', fromNumber)
+                .eq('business_name', selectedBusiness);
+            
+            return `Please send GHS ${order.total_amount.toFixed(2)} to:\n📱 ${vendorMomoNumber} (${order.business_name})\n\nAfter payment, send a screenshot of the transaction here.\n\nThe vendor will verify and confirm your order. ✅`;
+            
+        } else {
+            return 'Please reply with 1, 2, or 3 to choose your payment method.';
+        }
+    }
+
+    // ── STEP 1C: PAYMENT SCREENSHOT UPLOAD (for manual MoMo) ──
+    if (sessionPhase === 'awaiting_payment_screenshot') {
+        const pendingOrderId = activeSession?.pending_order_id;
+        const messageType = metadata?.type;
+        const mediaId = metadata?.mediaId;
+        
+        console.log('[screenshot] Received message, type:', messageType, 'mediaId:', mediaId);
+        
+        if (messageType !== 'image' || !mediaId) {
+            return 'Please send a screenshot of your payment transaction. 📸';
+        }
+        
+        if (!pendingOrderId) {
+            console.error('[screenshot] No pending order ID found');
+            return 'Sorry, something went wrong. Please contact the vendor directly.';
+        }
+        
+        try {
+            console.log('[screenshot] Processing image for order:', pendingOrderId);
+            
+            // Download image from WhatsApp
+            const mediaResponse = await fetch(
+                `https://graph.facebook.com/v18.0/${mediaId}`,
+                {
+                    headers: {
+                        'Authorization': `Bearer ${process.env.META_ACCESS_TOKEN}`
+                    }
+                }
+            );
+            
+            if (!mediaResponse.ok) {
+                throw new Error('Failed to fetch media URL');
+            }
+            
+            const mediaData = await mediaResponse.json();
+            const mediaUrl = mediaData.url;
+            
+            console.log('[screenshot] Media URL obtained, downloading file...');
+            
+            // Download actual file
+            const fileResponse = await fetch(mediaUrl, {
+                headers: {
+                    'Authorization': `Bearer ${process.env.META_ACCESS_TOKEN}`
+                }
+            });
+            
+            if (!fileResponse.ok) {
+                throw new Error('Failed to download media file');
+            }
+            
+            const fileBuffer = await fileResponse.arrayBuffer();
+            const fileName = `${pendingOrderId}.jpg`;
+            
+            console.log('[screenshot] File downloaded, uploading to Supabase Storage...');
+            
+            // Upload to Supabase Storage
+            const { data: uploadData, error: uploadError } = await supabase.storage
+                .from('payment-screenshots')
+                .upload(fileName, fileBuffer, {
+                    contentType: 'image/jpeg',
+                    upsert: true
+                });
+            
+            if (uploadError) {
+                console.error('[screenshot] Upload error:', uploadError);
+                throw new Error('Failed to upload screenshot');
+            }
+            
+            // Get public URL
+            const { data: { publicUrl } } = supabase.storage
+                .from('payment-screenshots')
+                .getPublicUrl(fileName);
+            
+            console.log('[screenshot] Screenshot uploaded successfully:', publicUrl);
+            
+            // Update order with screenshot URL
+            await supabase
+                .from('orders')
+                .update({ payment_screenshot_url: publicUrl })
+                .eq('id', pendingOrderId);
+            
+            // Clear checkout phase
+            await supabase
+                .from('customer_sessions')
+                .update({ checkout_phase: null, pending_order_id: null })
+                .eq('customer_phone', fromNumber)
+                .eq('business_name', selectedBusiness);
+            
+            return '📸 Screenshot received!\n\nThe vendor will verify your payment and confirm your order shortly.\n\nThank you! 😊';
+            
+        } catch (error) {
+            console.error('[screenshot] Error processing screenshot:', error.message);
+            return 'Sorry, we couldn\'t process your screenshot. Please try again or contact the vendor directly.';
+        }
+    }
+
     // ── STEP 2: MOMO NUMBER COLLECTION ──
     if (sessionPhase === 'awaiting_momo_number') {
         const { detectMomoNetwork } = require('../services/paystack');
@@ -1460,7 +1677,7 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                     console.log('[momo-flow] Could not fetch split_code (will use main account):', subErr.message);
                 }
                 
-                // ── PAYMENT ROUTING: MTN uses STK push, others use payment link ──
+                // ── PAYMENT ROUTING: MTN uses STK push, AirtelTigo uses alternatives, others use payment link ──
                 const { routePayment } = require('../utils/paymentRouter');
                 const paymentRoute = await routePayment(
                     fromNumber,
@@ -1470,8 +1687,46 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
                     order.business_name
                 );
                 
+                if (paymentRoute.method === 'alternatives') {
+                    // AirtelTigo - offer alternative payment methods
+                    console.log('[payment-alternatives] Offering alternatives for AirtelTigo');
+                    
+                    // Fetch vendor's MoMo number
+                    const { data: bizData } = await supabase
+                        .from('businesses')
+                        .select('momo_number, name')
+                        .eq('name', order.business_name)
+                        .maybeSingle();
+                    
+                    const vendorMomoNumber = bizData?.momo_number || 'Not set';
+                    
+                    // Set checkout phase to await payment method choice
+                    await supabase
+                        .from('customer_sessions')
+                        .update({ 
+                            checkout_phase: 'awaiting_payment_method_choice',
+                            pending_order_id: pendingOrderId
+                        })
+                        .eq('customer_phone', fromNumber)
+                        .eq('business_name', selectedBusiness);
+                    
+                    // Send alternatives message
+                    let alternativesMsg = `✅ Order accepted by ${order.business_name}!\n\n⚠️ Please choose a payment method:\n\n`;
+                    alternativesMsg += `1️⃣ Cash on Delivery\n`;
+                    alternativesMsg += `2️⃣ Cash on Pickup\n`;
+                    
+                    if (vendorMomoNumber && vendorMomoNumber !== 'Not set') {
+                        alternativesMsg += `3️⃣ MoMo to: ${vendorMomoNumber}\n   (Send screenshot after payment)\n\n`;
+                        alternativesMsg += `Reply 1, 2, or 3`;
+                    } else {
+                        alternativesMsg += `\nReply 1 or 2`;
+                    }
+                    
+                    return alternativesMsg;
+                }
+                
                 if (paymentRoute.method === 'payment_link') {
-                    // AirtelTigo, Telecel, or Unknown network - send payment link
+                    // Telecel or Unknown network - send payment link
                     if (paymentRoute.error) {
                         console.error('[payment-link] Generation failed:', paymentRoute.error);
                         return 'Sorry, payment link generation failed. Please try again or contact the vendor directly. 🙏';

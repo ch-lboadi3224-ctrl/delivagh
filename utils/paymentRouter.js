@@ -70,12 +70,12 @@ async function generatePaystackLink(amount, orderId, customerPhone, businessName
 
 /**
  * Route payment based on network
- * @returns {Object} - { method: 'stk_push' | 'payment_link', network: string, link?: string }
+ * @returns {Object} - { method: 'stk_push' | 'payment_link' | 'alternatives', network: string, link?: string }
  */
 async function routePayment(customerPhone, momoNumber, amount, orderId, businessName) {
     const network = detectNetwork(momoNumber);
     
-    console.log(`[Payment] Network: ${network} Method: ${network === 'MTN' ? 'stk_push' : 'payment_link'} Order: ${orderId}`);
+    console.log(`[Payment] Network: ${network} Method: ${network === 'MTN' ? 'stk_push' : network === 'AIRTELTIGO' ? 'alternatives' : 'payment_link'} Order: ${orderId}`);
     
     if (network === 'MTN') {
         // Use existing STK push - do NOT change MTN implementation
@@ -83,8 +83,14 @@ async function routePayment(customerPhone, momoNumber, amount, orderId, business
             method: 'stk_push',
             network: 'MTN'
         };
+    } else if (network === 'AIRTELTIGO') {
+        // AirtelTigo has OTP delivery issues - offer alternatives immediately
+        return {
+            method: 'alternatives',
+            network: 'AIRTELTIGO'
+        };
     } else {
-        // Generate Paystack payment link for AirtelTigo, Telecel, and Unknown
+        // Telecel and Unknown - try payment link (Telecel works with WhatsApp OTP)
         const linkResult = await generatePaystackLink(amount, orderId, customerPhone, businessName);
         
         if (linkResult.success) {

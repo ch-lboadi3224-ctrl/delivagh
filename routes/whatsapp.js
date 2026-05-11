@@ -28,12 +28,14 @@ router.post('/webhook', express.json(), async (req, res) => {
     try {
         const items = collectWhatsAppTextMessagesFromPayload(req.body);
         for (const item of items) {
-            console.log('Meta message from ' + item.fromNumber + ': ' + item.incomingMsg);
+            console.log('Meta message from ' + item.fromNumber + ': ' + (item.type === 'image' ? '[Image]' : item.incomingMsg));
             dispatchMetaIncomingMessage({
                 fromNumber: item.fromNumber,
                 incomingMsg: item.incomingMsg,
                 messageId: item.messageId,
-                timestampSec: item.timestampSec
+                timestampSec: item.timestampSec,
+                type: item.type,
+                mediaId: item.mediaId
             }).catch(e => {
                 console.error('Webhook message processing error:', e.message, e.stack);
             });
