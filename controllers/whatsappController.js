@@ -1444,6 +1444,16 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
             return 'Sorry, order not found. Please start a new order.';
         }
         
+        // Check if vendor has MoMo number set
+        const { data: bizData } = await supabase
+            .from('businesses')
+            .select('momo_number, name')
+            .eq('name', order.business_name)
+            .maybeSingle();
+        
+        const vendorMomoNumber = bizData?.momo_number;
+        const hasMomoNumber = vendorMomoNumber && vendorMomoNumber.trim() !== '';
+        
         if (choice === '1' || choice === '2') {
             // Cash on Delivery or Cash on Pickup
             const paymentMethod = 'cash';
@@ -1471,21 +1481,12 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
             return `✅ Order confirmed!\n\nPayment method: Cash on ${deliveryMethod === 'delivery' ? 'Delivery' : 'Pickup'}\nAmount to pay: GHS ${order.total_amount.toFixed(2)}\n\nOrder #${shortId}\n\nPay when you ${deliveryMethod === 'delivery' ? 'receive' : 'collect'} your order. 💰`;
             
         } else if (choice === '3') {
-            // Manual MoMo payment
-            console.log('[payment-choice] Customer chose manual MoMo');
-            
-            // Fetch vendor's MoMo number
-            const { data: bizData } = await supabase
-                .from('businesses')
-                .select('momo_number, name')
-                .eq('name', order.business_name)
-                .maybeSingle();
-            
-            const vendorMomoNumber = bizData?.momo_number;
-            
-            if (!vendorMomoNumber || vendorMomoNumber === 'Not set') {
-                return 'Sorry, vendor MoMo number is not available. Please choose option 1 or 2.';
+            // Manual MoMo payment - only if vendor has MoMo number
+            if (!hasMomoNumber) {
+                return 'Sorry, this option is not available. Please choose option 1 or 2.';
             }
+            
+            console.log('[payment-choice] Customer chose manual MoMo');
             
             // Update order
             await supabase
@@ -1509,7 +1510,12 @@ async function getBotReply(rawIncomingMsg, fromNumber) {
             return `Please send GHS ${order.total_amount.toFixed(2)} to:\n📱 ${vendorMomoNumber} (${order.business_name})\n\nAfter payment, send a screenshot of the transaction here.\n\nThe vendor will verify and confirm your order. ✅`;
             
         } else {
-            return 'Please reply with 1, 2, or 3 to choose your payment method.';
+            // Invalid choice
+            if (hasMomoNumber) {
+                return 'Please reply with 1, 2, or 3 to choose your payment method.';
+            } else {
+                return 'Please reply with 1 or 2 to choose your payment method.';
+            }
         }
     }
 
