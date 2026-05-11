@@ -1172,9 +1172,13 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
                 );
                 
                 // Clear last_order_items from session so this doesn't trigger again
+                // Also set a flag to indicate we're in order-again mode
                 await supabase
                     .from('customer_sessions')
-                    .update({ last_order_items: null })
+                    .update({ 
+                        last_order_items: null,
+                        in_order_again_flow: true 
+                    })
                     .eq('customer_phone', fromNumber)
                     .eq('business_name', selectedBusiness);
                 
@@ -1184,7 +1188,21 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
                 const orderSummary = cartItems.map(i => `${i.qty}x ${i.name} - GHS ${(i.price * i.qty).toFixed(2)}`).join('\n');
                 const total = cartItems.reduce((sum, i) => sum + (i.price * i.qty), 0).toFixed(2);
                 
-                return `Perfect! 🛒\n\nOrder summary:\n${orderSummary}\nTotal: GHS ${total}\n\nPickup or Delivery?`;
+                // Send buttons for pickup/delivery
+                const buttons = [
+                    { id: 'pickup', title: 'Pickup' },
+                    { id: 'delivery', title: 'Delivery' }
+                ];
+                
+                const summaryText = `Perfect! 🛒\n\nOrder summary:\n${orderSummary}\nTotal: GHS ${total}\n\nPickup or Delivery?`;
+                
+                try {
+                    await sendButtonsToCustomer(fromNumber, summaryText, buttons);
+                    return '[INTERACTIVE_SENT]';
+                } catch (e) {
+                    console.log('[order-again] Button send failed, will send as text');
+                    return summaryText;
+                }
             }
         }
         
@@ -2284,6 +2302,17 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
         
         const isDelivery = /^(delivery|1)$/i.test(msgLowerTrimmed);
         
+        // Clear order-again flag if it was set
+        try {
+            await supabase
+                .from('customer_sessions')
+                .update({ in_order_again_flow: false })
+                .eq('customer_phone', fromNumber)
+                .eq('business_name', selectedBusiness);
+        } catch (e) {
+            console.log('[shortcut] Could not clear order-again flag');
+        }
+        
         if (isDelivery) {
             aiResponse = "What's your delivery address?";
             
@@ -2322,25 +2351,32 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
         const isMomo = /^(momo|1)$/i.test(msgLowerTrimmed);
         
         if (isMomo) {
-            // MoMo payment - ask for notes FIRST, then MoMo number
-            const deliveryType = lastBotMsg.includes('pickup') ? 'pickup' : 'delivery';
+            // MoMo payment - ask for MoMo number FIRST (not notes)
+            aiResponse = "MoMo it is! 📱 What's your MoMo number or would you like to use the same number on your WhatsApp?";
             
-            if (deliveryType === 'delivery') {
-                aiResponse = "MoMo it is! 📱 Any special requests for the kitchen, or none?";
-            } else {
-                aiResponse = "MoMo it is! 📱 Any special requests, or none?";
-            }
-            
-            // Update checkout_phase to awaiting_momo_notes
+            // Update checkout_phase to awaiting_momo_number
             try {
                 await supabase
                     .from('customer_sessions')
-                    .update({ checkout_phase: 'awaiting_momo_notes' })
+                    .update({ checkout_phase: 'awaiting_momo_number' })
                     .eq('customer_phone', fromNumber)
                     .eq('business_name', selectedBusiness);
-                console.log('[shortcut] Updated checkout_phase to awaiting_momo_notes');
+                console.log('[shortcut] Updated checkout_phase to awaiting_momo_number');
             } catch (e) {
                 console.log('[shortcut] Could not update checkout_phase:', e.message);
+            }
+            
+            // Send as buttons
+            const buttons = [
+                { id: 'same_number', title: 'Same number' },
+                { id: 'different_number', title: 'Different number' }
+            ];
+            
+            try {
+                await sendButtonsToCustomer(fromNumber, aiResponse, buttons);
+                aiResponse = ''; // Buttons sent
+            } catch (e) {
+                console.log('[shortcut] Button send failed, will send as text');
             }
         } else {
             // Cash payment - ask for special requests
@@ -2351,29 +2387,43 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
             } else {
                 aiResponse = "Cash on pickup it is! Any special requests, or none?";
             }
+            
+            // Update checkout_phase to awaiting_cash_notes
+            try {
+                await supabase
+                    .from('customer_sessions')
+                    .update({ checkout_phase: 'awaiting_cash_notes' })
+                    .eq('customer_phone', fromNumber)
+                    .eq('business_name', selectedBusiness);
+                console.log('[shortcut] Updated checkout_phase to awaiting_cash_notes');
+            } catch (e) {
+                console.log('[shortcut] Could not update checkout_phase:', e.message);
+            }
         }
     }
     
-    // ── SHORTCUT 3B: MOMO NOTES RECEIVED → ASK FOR MOMO NUMBER ──
-    if (!aiResponse && activeSession?.checkout_phase === 'awaiting_momo_notes') {
-        console.log('[shortcut] MoMo notes received, asking for MoMo number');
+    // ── SHORTCUT 3B: CASH NOTES RECEIVED → ASK FOR CONTACT PHONE ──
+    if (!aiResponse && activeSession?.checkout_phase === 'awaiting_cash_notes') {
+        console.log('[shortcut] Cash notes received, asking for contact phone');
         
         // Store notes in session
+        const notesText = /^(none|no|nope|nothing|nah|na)$/i.test(incomingMsg.trim()) ? '' : incomingMsg;
+        
         try {
             await supabase
                 .from('customer_sessions')
                 .update({ 
-                    draft_notes: incomingMsg.toLowerCase() === 'none' ? '' : incomingMsg,
-                    checkout_phase: 'awaiting_momo_number' 
+                    draft_notes: notesText,
+                    checkout_phase: 'awaiting_contact_phone' 
                 })
                 .eq('customer_phone', fromNumber)
                 .eq('business_name', selectedBusiness);
-            console.log('[shortcut] Stored notes and updated phase to awaiting_momo_number');
+            console.log('[shortcut] Stored notes and updated phase to awaiting_contact_phone');
         } catch (e) {
             console.log('[shortcut] Could not store notes:', e.message);
         }
         
-        aiResponse = "Got it! What's your MoMo number or would you like to use the same number on your WhatsApp?";
+        aiResponse = "Should we reach you on this WhatsApp number, or a different one? 😊";
         
         // Send as buttons
         const buttons = [
