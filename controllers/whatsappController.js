@@ -307,14 +307,15 @@ Reply with ONLY one word: CONFIRM if they are confirming they are still ${prevNa
 
 // Get most recent customer name from both sessions and orders
 async function getMostRecentCustomerName(fromNumber, businessName) {
-    // Check customer_sessions for most recent name (even if order wasn't completed)
-    const { data: recentSession } = await supabase
+    // First, check if there's a CURRENT active session with a name
+    // (This handles the case where customer just updated their name in this session)
+    const { data: currentSession } = await supabase
         .from('customer_sessions')
-        .select('customer_name, updated_at')
+        .select('customer_name, created_at')
         .eq('customer_phone', fromNumber)
         .eq('business_name', businessName)
         .not('customer_name', 'is', null)
-        .order('updated_at', { ascending: false })
+        .order('created_at', { ascending: false })
         .limit(1);
     
     // Check orders for most recent completed order name
@@ -327,16 +328,33 @@ async function getMostRecentCustomerName(fromNumber, businessName) {
         .order('created_at', { ascending: false })
         .limit(1);
     
-    // Return whichever is more recent
-    if (recentSession && recentSession.length > 0 && recentOrder && recentOrder.length > 0) {
-        const sessionTime = new Date(recentSession[0].updated_at);
-        const orderTime = new Date(recentOrder[0].created_at);
-        return sessionTime > orderTime ? recentSession[0].customer_name : recentOrder[0].customer_name;
+    // If there's a current session with a name, check if it's from today
+    // (Sessions are typically cleared after orders, so a session with a name means it's recent)
+    if (currentSession && currentSession.length > 0) {
+        const sessionTime = new Date(currentSession[0].created_at);
+        const hoursSinceSession = (Date.now() - sessionTime.getTime()) / (1000 * 60 * 60);
+        
+        // If session is less than 24 hours old, prioritize it over orders
+        // (This means customer recently updated their name)
+        if (hoursSinceSession < 24) {
+            console.log('[name-lookup] Using recent session name:', currentSession[0].customer_name, '(', hoursSinceSession.toFixed(1), 'hours old)');
+            return currentSession[0].customer_name;
+        }
     }
     
-    if (recentSession && recentSession.length > 0) return recentSession[0].customer_name;
-    if (recentOrder && recentOrder.length > 0) return recentOrder[0].customer_name;
+    // Otherwise, use the most recent order name
+    if (recentOrder && recentOrder.length > 0) {
+        console.log('[name-lookup] Using order name:', recentOrder[0].customer_name);
+        return recentOrder[0].customer_name;
+    }
     
+    // Fallback to session name if no orders exist
+    if (currentSession && currentSession.length > 0) {
+        console.log('[name-lookup] Using session name (no orders):', currentSession[0].customer_name);
+        return currentSession[0].customer_name;
+    }
+    
+    console.log('[name-lookup] No previous name found');
     return null;
 }
 
