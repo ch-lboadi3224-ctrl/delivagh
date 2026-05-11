@@ -800,7 +800,7 @@ async function handleIncomingMessage(req, res) {
     await processInBackground(incomingMsg, fromNumber);
 }
 
-async function getBotReply(rawIncomingMsg, fromNumber) {
+async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
     try {
         const incomingMsg = sanitizeUserInput(rawIncomingMsg);
         if (!incomingMsg) return 'Welcome to DelivaGH! Send "Hi" to get started.';
@@ -3241,7 +3241,7 @@ async function handleMetaMessage(fromNumber, incomingMsg, returnReply = false, m
     console.log('Meta message from ' + fromNumber + ': ' + incomingMsg);
     try {
         console.log('handleMetaMessage calling getBotReply for ' + fromNumber);
-        reply = await getBotReply(incomingMsg, fromNumber);
+        reply = await getBotReply(incomingMsg, fromNumber, meta);
         console.log('handleMetaMessage getBotReply completed for ' + fromNumber + ' with reply length: ' + (reply ? reply.length : 0));
         if (returnReply) return reply;
         if (!reply || !String(reply).trim()) outcome = 'no_reply';
