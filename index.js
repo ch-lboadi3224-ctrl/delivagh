@@ -7,6 +7,7 @@ const multer = require('multer');
 const supabase = require('./services/supabase');
 const { createClient } = require('@supabase/supabase-js');
 const whatsappRoutes = require('./routes/whatsapp');
+const koraWebhookRoutes = require('./routes/koraWebhook');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -66,6 +67,7 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use('/', whatsappRoutes);
 app.use('/whatsapp', whatsappRoutes);
+app.use('/kora', koraWebhookRoutes);
 
 // Admin Supabase client — uses service role key, bypasses RLS
 const adminSupabase = createClient(

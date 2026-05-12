@@ -1,0 +1,195 @@
+const axios = require('axios');
+
+/**
+ * Initiate Kora Mobile Money Charge
+ * @param {Object} order - Order object with momo_number, momo_network, total_amount, customer_phone, id
+ * @returns {Promise<Object>} - Kora charge response data
+ */
+async function initiateKoraMoMoCharge(order) {
+    // Step A — Validate inputs
+    if (!order.momo_number || !order.momo_network) {
+        throw new Error('Missing required fields: momo_number and momo_network');
+    }
+
+    if (order.momo_network.toLowerCase() === 'airteltigo') {
+        throw new Error('AirtelTigo not routed through Kora — should not reach here');
+    }
+
+    // Step B — Sanitize phone number
+    let sanitizedNumber = order.momo_number;
+    
+    // Strip "whatsapp:" prefix first
+    sanitizedNumber = sanitizedNumber.replace(/^whatsapp:/i, '');
+    
+    // Strip all non-digit characters
+    sanitizedNumber = sanitizedNumber.replace(/\D/g, '');
+    
+    // Handle leading "0" → replace with "233"
+    if (sanitizedNumber.startsWith('0')) {
+        sanitizedNumber = '233' + sanitizedNumber.substring(1);
+    }
+    
+    // Handle "+233" → strip the "+"
+    if (sanitizedNumber.startsWith('+233')) {
+        sanitizedNumber = sanitizedNumber.substring(1);
+    }
+    
+    // If already starts with "233", leave as-is
+    
+    console.log('[Kora] Phone sanitized:', order.momo_number, '→', sanitizedNumber);
+
+    // Step C — Map network to Kora operator slug
+    const networkLower = order.momo_network.toLowerCase();
+    let koraOperatorSlug;
+    
+    if (networkLower === 'mtn') {
+        koraOperatorSlug = 'mtn';
+    } else if (networkLower === 'telecel') {
+        koraOperatorSlug = 'telecel';
+    } else {
+        throw new Error(`Unsupported network: ${order.momo_network}`);
+    }
+
+    // Step D — Initiate the charge
+    const chargePayload = {
+        reference: 'DELIVAGH-' + order.id,
+        amount: parseFloat(order.total_amount),
+        currency: 'GHS',
+        customer: {
+            name: order.customer_phone.replace(/^whatsapp:/i, ''),
+            email: order.id + '@delivagh.app'
+        },
+        mobile_money: {
+            operator: koraOperatorSlug,
+            mobile_number: sanitizedNumber
+        },
+        merchant_bears_cost: true,
+        notification_url: process.env.KORA_WEBHOOK_URL
+    };
+
+    console.log('[Kora] Initiating charge:', JSON.stringify(chargePayload, null, 2));
+
+    try {
+        const response = await axios.post(
+            'https://api.korapay.com/merchant/api/v1/charges/mobile-money',
+            chargePayload,
+            {
+                headers: {
+                    'Authorization': `Bearer ${process.env.KORA_SECRET_KEY}`,
+                    'Content-Type': 'application/json'
+                },
+                timeout: 15000
+            }
+        );
+
+        const chargeData = response.data.data || response.data;
+        const authModel = chargeData.auth_model;
+        const transactionRef = chargeData.transaction_reference;
+
+        console.log('[Kora] Charge initiated | order:', order.id, '| network:', order.momo_network, '| auth_model:', authModel, '| ref:', transactionRef);
+
+        // Step E — Handle auth_model from the charge response
+        
+        // CASE 1: STK_PROMPT
+        if (authModel === 'STK_PROMPT') {
+            console.log('[Kora] STK prompt sent to customer | order:', order.id);
+            return chargeData;
+        }
+        
+        // CASE 2: OTP
+        if (authModel === 'OTP') {
+            console.log('[Kora] OTP required for order:', order.id, '— submitting sandbox OTP');
+            
+            // SANDBOX_ONLY: Auto-submit OTP in non-production environments
+            // In production, customer must provide OTP via bot before calling authorize endpoint
+            const isProduction = process.env.NODE_ENV === 'production';
+            
+            if (isProduction) {
+                // TODO: Implement real OTP collection flow in production
+                console.log('[Kora] OTP auth_model received in production — OTP collection not yet implemented | order:', order.id);
+                console.log('[Kora] Returning charge data without authorize call — implement OTP collection flow');
+                return chargeData;
+            }
+            
+            try {
+                const authorizeResponse = await axios.post(
+                    'https://api.korapay.com/merchant/api/v1/charges/mobile-money/authorize',
+                    {
+                        reference: transactionRef,
+                        token: '123456' // SANDBOX_ONLY: hardcoded test OTP
+                    },
+                    {
+                        headers: {
+                            'Authorization': `Bearer ${process.env.KORA_SECRET_KEY}`,
+                            'Content-Type': 'application/json'
+                        },
+                        timeout: 15000
+                    }
+                );
+
+                const authorizeData = authorizeResponse.data.data || authorizeResponse.data;
+                const newAuthModel = authorizeData.auth_model;
+
+                if (newAuthModel === 'STK_PROMPT') {
+                    console.log('[Kora] OTP accepted, STK prompt sent | order:', order.id);
+                } else if (newAuthModel === 'REDIRECT') {
+                    console.log('[Kora] REDIRECT auth model returned | order:', order.id, '| this may require additional handling in production');
+                } else {
+                    console.log('[Kora] Unexpected auth_model after OTP:', newAuthModel, '| order:', order.id);
+                }
+
+                return authorizeData;
+            } catch (authorizeError) {
+                const errorMsg = authorizeError.response?.data?.message || authorizeError.message;
+                console.log('[Kora] Authorize call failed:', errorMsg);
+                // Do not throw — return the original charge data
+                return chargeData;
+            }
+        }
+        
+        // CASE 3: REDIRECT
+        if (authModel === 'REDIRECT') {
+            console.log('[Kora] REDIRECT auth model — not yet handled | order:', order.id);
+            return chargeData;
+        }
+        
+        // CASE 4: Unknown or missing auth_model
+        console.log('[Kora] Unknown auth_model:', authModel, '| order:', order.id);
+        return chargeData;
+
+    } catch (error) {
+        const errorMsg = error.response?.data?.message || error.message;
+        console.error('[Kora] Charge failed:', errorMsg);
+        throw new Error('[Kora] Charge failed: ' + errorMsg);
+    }
+}
+
+/**
+ * Verify Kora Charge
+ * @param {string} reference - Kora transaction reference
+ * @returns {Promise<Object>} - Kora charge verification data
+ */
+async function verifyKoraCharge(reference) {
+    try {
+        const response = await axios.get(
+            `https://api.korapay.com/merchant/api/v1/charges/${reference}`,
+            {
+                headers: {
+                    'Authorization': `Bearer ${process.env.KORA_SECRET_KEY}`
+                },
+                timeout: 10000
+            }
+        );
+
+        return response.data.data || response.data;
+    } catch (error) {
+        const errorMsg = error.response?.data?.message || error.message;
+        console.error('[Kora] Verify failed:', errorMsg);
+        throw new Error('[Kora] Verify failed: ' + errorMsg);
+    }
+}
+
+module.exports = {
+    initiateKoraMoMoCharge,
+    verifyKoraCharge
+};

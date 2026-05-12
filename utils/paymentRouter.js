@@ -1,5 +1,6 @@
 const { detectNetwork } = require('./detectNetwork');
 const axios = require('axios');
+const { initiateKoraMoMoCharge } = require('../services/koraPayment');
 
 /**
  * Generate temporary email from phone number for Paystack
@@ -78,10 +79,26 @@ async function routePayment(customerPhone, momoNumber, amount, orderId, business
     console.log(`[Payment] Network: ${network} Method: ${network === 'MTN' ? 'stk_push' : network === 'AIRTELTIGO' ? 'alternatives' : 'payment_link'} Order: ${orderId}`);
     
     if (network === 'MTN') {
-        // Use existing STK push - do NOT change MTN implementation
+        // PAYSTACK_DISABLED: Use existing STK push - do NOT change MTN implementation
+        // return {
+        //     method: 'stk_push',
+        //     network: 'MTN'
+        // };
+        
+        // Kora STK push for MTN
+        const orderForKora = {
+            id: orderId,
+            momo_number: momoNumber,
+            momo_network: network.toLowerCase(),
+            total_amount: amount,
+            customer_phone: customerPhone
+        };
+        const koraResult = await initiateKoraMoMoCharge(orderForKora);
         return {
-            method: 'stk_push',
-            network: 'MTN'
+            method: 'kora_stk',
+            network: 'MTN',
+            transaction_reference: koraResult.transaction_reference,
+            auth_model: koraResult.auth_model
         };
     } else if (network === 'AIRTELTIGO') {
         // AirtelTigo has OTP delivery issues - offer alternatives immediately
@@ -90,24 +107,40 @@ async function routePayment(customerPhone, momoNumber, amount, orderId, business
             network: 'AIRTELTIGO'
         };
     } else {
-        // Telecel and Unknown - try payment link (Telecel works with WhatsApp OTP)
-        const linkResult = await generatePaystackLink(amount, orderId, customerPhone, businessName);
+        // PAYSTACK_DISABLED: Telecel and Unknown - try payment link (Telecel works with WhatsApp OTP)
+        // const linkResult = await generatePaystackLink(amount, orderId, customerPhone, businessName);
+        // 
+        // if (linkResult.success) {
+        //     return {
+        //         method: 'payment_link',
+        //         network: network,
+        //         link: linkResult.link,
+        //         reference: linkResult.reference,
+        //         access_code: linkResult.access_code
+        //     };
+        // } else {
+        //     return {
+        //         method: 'payment_link',
+        //         network: network,
+        //         error: linkResult.error
+        //     };
+        // }
         
-        if (linkResult.success) {
-            return {
-                method: 'payment_link',
-                network: network,
-                link: linkResult.link,
-                reference: linkResult.reference,
-                access_code: linkResult.access_code
-            };
-        } else {
-            return {
-                method: 'payment_link',
-                network: network,
-                error: linkResult.error
-            };
-        }
+        // Kora STK push for Telecel
+        const orderForKora = {
+            id: orderId,
+            momo_number: momoNumber,
+            momo_network: network.toLowerCase(),
+            total_amount: amount,
+            customer_phone: customerPhone
+        };
+        const koraResult = await initiateKoraMoMoCharge(orderForKora);
+        return {
+            method: 'kora_stk',
+            network: 'TELECEL',
+            transaction_reference: koraResult.transaction_reference,
+            auth_model: koraResult.auth_model
+        };
     }
 }
 
