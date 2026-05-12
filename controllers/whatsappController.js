@@ -2439,6 +2439,43 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
         }
     }
     
+    // ── SHORTCUT 4: CONTACT PHONE RESPONSE ──
+    if (!aiResponse && sessionPhase === 'awaiting_contact_phone') {
+        console.log('[shortcut] Contact phone phase detected');
+        
+        // Check if customer said "same" or clicked "Same number"
+        if (/^(same|same number|this number)$/i.test(msgLowerTrimmed)) {
+            console.log('[shortcut] Customer chose same number, proceeding to ORDER');
+            // Let AI handle ORDER generation with contact_phone = "same"
+            // Don't bypass AI here, just let it know
+        } 
+        // Check if customer said "different" or clicked "Different number"
+        else if (/^(different|different number|another number|other number)$/i.test(msgLowerTrimmed)) {
+            console.log('[shortcut] Customer chose different number, asking for it');
+            aiResponse = "Please share the phone number we should reach you on 📱";
+            // Keep phase as awaiting_contact_phone so next message is treated as the phone number
+        }
+        // Check if it looks like a phone number (they're providing the different number)
+        else if (/^\+?[\d\s\-()]{9,}$/.test(msgLowerTrimmed.replace(/\s/g, ''))) {
+            console.log('[shortcut] Customer provided phone number:', msgLowerTrimmed);
+            // Store the contact phone and let AI generate ORDER
+            try {
+                await supabase
+                    .from('customer_sessions')
+                    .update({ 
+                        draft_contact_phone: msgLowerTrimmed.replace(/\s/g, ''),
+                        checkout_phase: null // Clear phase, ready for ORDER
+                    })
+                    .eq('customer_phone', fromNumber)
+                    .eq('business_name', selectedBusiness);
+                console.log('[shortcut] Stored contact phone, ready for ORDER');
+            } catch (e) {
+                console.log('[shortcut] Could not store contact phone:', e.message);
+            }
+            // Let AI generate ORDER with the provided contact_phone
+        }
+    }
+    
     // ── FALLBACK QUANTITY DETECTION (for Cerebras and other AI providers) ──
     // If last bot message asked "How many X would you like?" and customer replied with a number,
     // but AI didn't output CART_UPDATE, force it here
@@ -2621,7 +2658,10 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
                 const settings = await getBusinessSettings(selectedBusiness);
                 const initialStatus = settings.auto_accept ? 'confirmed' : 'pending';
                 const orderCustomerName = await resolveCustomerNameForOrder(fromNumber, selectedBusiness, customerName);
-                const contactPhone = resolveContactPhoneForOrder(fromNumber, order.contact_phone);
+                
+                // Use draft_contact_phone from session if available, otherwise use order.contact_phone
+                const contactPhoneHint = (activeSession && activeSession.draft_contact_phone) || order.contact_phone;
+                const contactPhone = resolveContactPhoneForOrder(fromNumber, contactPhoneHint);
 
                 const orderPayload = {
                     customer_phone: fromNumber,
