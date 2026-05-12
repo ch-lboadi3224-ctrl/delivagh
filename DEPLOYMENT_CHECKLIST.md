@@ -1,242 +1,228 @@
-# Deployment Checklist - Customer Favorites & Token Optimization
+# 🚀 Kora Payment Deployment Checklist
 
-## ✅ COMPLETED (Already Deployed to Railway)
+## ✅ Step 1: Code Deployment (COMPLETED)
+- [x] All files committed to git
+- [x] Pushed to GitHub repository
+- [x] Railway will auto-deploy from GitHub
 
-- [x] Reduced conversation history from unlimited to 20 messages
-- [x] Implemented smart history clearing (10 minutes after order, if inactive)
-- [x] Added recent order context storage in session (30-minute window)
-- [x] Created `trackCustomerFavorites()` function
-- [x] Created `getCustomerFavorites()` function
-- [x] Integrated favorites into order saving flow
-- [x] Added favorites to AI system prompt
-- [x] Added rate limit error handling
-- [x] Token usage reduced from ~13K to ~2-3K per conversation
+**Status:** Code is now deploying to Railway automatically!
 
 ---
 
-## ⚠️ PENDING (Execute Now)
+## ⚠️ Step 2: Database Migration (ACTION REQUIRED)
 
-### Step 1: Execute SQL Migration 1
-**File:** `delivagh/supabase_customer_favorites.sql`
+### Run this SQL in Supabase SQL Editor:
 
-**Action:**
-1. Open Supabase Dashboard
-2. Go to SQL Editor
-3. Copy entire contents of `delivagh/supabase_customer_favorites.sql`
-4. Paste into SQL Editor
-5. Click "Run"
-6. Verify success message
+1. Go to: https://supabase.com/dashboard/project/qcgulipchbqqhfntgosm/sql
+2. Click "New Query"
+3. Copy and paste this SQL:
 
-**What it creates:**
-- `customer_favorites` table
-- Indexes for fast lookups
-- Unique constraint on customer-business-item
-
-**Time:** 1 minute
-
----
-
-### Step 2: Execute SQL Migration 2
-**File:** `delivagh/supabase_update_sessions.sql`
-
-**Action:**
-1. In Supabase SQL Editor
-2. Copy entire contents of `delivagh/supabase_update_sessions.sql`
-3. Paste into SQL Editor
-4. Click "Run"
-5. Verify success message
-
-**What it adds:**
-- `last_order_id` column to `customer_sessions`
-- `last_order_items` column to `customer_sessions`
-- `last_order_total` column to `customer_sessions`
-- `last_order_time` column to `customer_sessions`
-- Index for efficient queries
-
-**Time:** 1 minute
-
----
-
-### Step 3: Verify Tables Created
-
-**Run in Supabase SQL Editor:**
 ```sql
--- Check customer_favorites table exists
-SELECT COUNT(*) FROM customer_favorites;
+-- Add Kora payment columns to orders table
+ALTER TABLE orders 
+ADD COLUMN IF NOT EXISTS momo_number TEXT,
+ADD COLUMN IF NOT EXISTS momo_network TEXT,
+ADD COLUMN IF NOT EXISTS kora_reference TEXT;
 
--- Check customer_sessions has new columns
-SELECT column_name 
-FROM information_schema.columns 
-WHERE table_name = 'customer_sessions' 
-AND column_name IN ('last_order_id', 'last_order_items', 'last_order_total', 'last_order_time');
+-- Add comments
+COMMENT ON COLUMN orders.momo_number IS 'Customer mobile money number used for payment';
+COMMENT ON COLUMN orders.momo_network IS 'Mobile network provider (mtn, telecel, airteltigo)';
+COMMENT ON COLUMN orders.kora_reference IS 'Kora transaction reference for payment tracking';
+
+-- Create index for efficient queries on Kora references
+CREATE INDEX IF NOT EXISTS idx_orders_kora_reference 
+ON orders(kora_reference) 
+WHERE kora_reference IS NOT NULL;
 ```
 
-**Expected Results:**
-- First query: Returns 0 (table exists but empty)
-- Second query: Returns 4 rows (all columns exist)
-
-**Time:** 1 minute
+4. Click "Run" or press Ctrl+Enter
+5. Verify success message appears
 
 ---
 
-### Step 4: Test Favorites Feature
+## ✅ Step 3: Verify Environment Variables (ALREADY SET)
 
-**Test Scenario:**
-1. Send WhatsApp message to bot: "Hi"
-2. Order "Jollof Rice" (or any item)
-3. Complete checkout flow
-4. Wait 2 minutes
-5. Send WhatsApp message: "Hi" (start new conversation)
-6. Order "Jollof Rice" again (same item)
-7. Complete checkout flow
-8. Wait 2 minutes
-9. Send WhatsApp message: "Hi" (start new conversation)
+According to your task description, these are already set on Railway:
+- `KORA_SECRET_KEY=sk_test_bhf1...`
+- `KORA_WEBHOOK_URL=https://api.delivagh.app/kora/webhook`
 
-**Expected Result on Step 9:**
-- AI should suggest: "Want your usual Jollof Rice?" or similar
-
-**Time:** 10 minutes
+**No action needed** — these were set previously.
 
 ---
 
-### Step 5: Verify in Database
+## 🧪 Step 4: Test the Integration
 
-**Run in Supabase SQL Editor:**
-```sql
--- Check favorites were tracked
-SELECT * FROM customer_favorites 
-WHERE customer_phone = 'whatsapp:+233XXXXXXXXX'
-ORDER BY order_count DESC;
+### Test 1: MTN Payment (Success)
+1. Open WhatsApp and message your bot
+2. Place an order
+3. When asked for MoMo number, send: **0240000000**
+4. **Expected:**
+   - Message: "💳 A payment prompt has been sent to your MoMo number ending in 0000..."
+   - Check Railway logs for: `[Kora] Charge initiated`
+5. In sandbox, payment auto-succeeds
+6. **Expected:**
+   - Webhook log: `[Kora Webhook] Event received: charge.success`
+   - WhatsApp message: "✅ Payment confirmed! GHS X.XX received..."
 
--- Check session has order context
-SELECT customer_phone, business_name,
-       last_order_items, last_order_total, last_order_time
-FROM customer_sessions 
-WHERE customer_phone = 'whatsapp:+233XXXXXXXXX';
-```
+### Test 2: Telecel Payment (Success)
+1. Place an order
+2. When asked for MoMo number, send: **0200000000**
+3. Same flow as MTN test above
 
-**Expected Results:**
-- First query: Shows "Jollof Rice" with `order_count = 2`
-- Second query: Shows recent order details
+### Test 3: AirtelTigo (Should Show Alternatives)
+1. Place an order
+2. When asked for MoMo number, send: **0270000000**
+3. **Expected:**
+   - Message: "✅ Order accepted... ⚠️ Please choose a payment method: 1️⃣ Cash on Delivery..."
+   - NO Kora charge initiated
+   - Existing cash/manual flow continues
 
-**Time:** 2 minutes
+### Test 4: MTN Payment (Failure)
+1. Place an order
+2. When asked for MoMo number, send: **0274611986**
+3. **Expected:**
+   - Initial message: "💳 A payment prompt has been sent..."
+   - Webhook log: `[Kora Webhook] Event received: charge.failed`
+   - WhatsApp message: "❌ Your MoMo payment could not be processed..."
 
 ---
 
-### Step 6: Monitor Railway Logs
+## 📊 Step 5: Monitor Logs
 
-**Command:**
+### Railway Logs to Watch:
 ```bash
-railway logs --tail
+# Payment initiation
+[Kora] Phone sanitized: 0240000000 → 233240000000
+[Kora] Initiating charge: {...}
+[Kora] Charge initiated | order: xxx | network: mtn | auth_model: STK_PROMPT
+
+# Webhook events
+[Kora Webhook] Event received: charge.success | ref: DELIVAGH-xxx
+[Kora Webhook] Order xxx marked as paid ✅
+
+# WhatsApp controller
+[kora] STK push initiated for MTN | ref: xxx
 ```
 
-**Look for:**
-```
-[favorites] Tracked items for whatsapp:+233XXXXXXXXX
-[favorites] Fetched 1 favorites for customer
-[session] Stored order summary for context
-[history] Scheduled clear in 10 minutes if inactive
-```
-
-**Time:** 5 minutes (ongoing)
+### How to Access Railway Logs:
+1. Go to Railway dashboard
+2. Select your DelivaGH project
+3. Click on the service
+4. Click "Deployments" tab
+5. Click on the latest deployment
+6. View logs in real-time
 
 ---
 
-### Step 7: Monitor Token Usage
+## 🔍 Step 6: Verify Database Updates
 
-**Action:**
-1. Go to https://console.groq.com/usage
-2. Check daily token usage
-3. Verify ~2,500 tokens per conversation (down from 13,000)
+After a successful test payment, check Supabase:
 
-**Expected:**
-- Before: 99,094 / 100,000 tokens (7 conversations)
-- After: ~75,000 / 100,000 tokens (30 conversations)
-
-**Time:** 1 minute (check daily)
-
----
-
-## 📋 Quick Reference
-
-### SQL Files to Execute
-1. `delivagh/supabase_customer_favorites.sql` ← Create favorites table
-2. `delivagh/supabase_update_sessions.sql` ← Add session columns
-
-### Documentation Files
-- `delivagh/FAVORITES_SETUP_GUIDE.md` ← Complete guide
-- `delivagh/FAVORITES_QUICK_START.md` ← Quick reference
-- `delivagh/TOKEN_OPTIMIZATION_SUMMARY.md` ← Full summary
-- `delivagh/DEPLOYMENT_CHECKLIST.md` ← This file
-
-### Code Files (Already Deployed)
-- `delivagh/controllers/whatsappController.js` ← Favorites functions
-- `delivagh/services/ai.js` ← AI context with favorites
+1. Go to Table Editor → orders
+2. Find your test order
+3. Verify these columns are populated:
+   - `momo_number` = "233240000000"
+   - `momo_network` = "mtn"
+   - `kora_reference` = "DELIVAGH-[order-id]"
+   - `payment_status` = "paid"
 
 ---
 
-## 🚨 Troubleshooting
+## ⚠️ Troubleshooting
 
-### Issue: SQL migration fails with "table already exists"
-**Solution:** Safe to ignore - means table was already created
+### Issue: "Column does not exist" error
+**Solution:** Run the database migration SQL (Step 2)
 
-### Issue: SQL migration fails with "column already exists"
-**Solution:** Safe to ignore - means column was already added
+### Issue: Webhook signature validation fails
+**Symptoms:** Log shows `[Kora Webhook] Invalid signature — rejected`
+**Solution:** 
+- Verify `KORA_SECRET_KEY` is correct in Railway
+- Check Kora dashboard webhook configuration
 
-### Issue: Favorites not showing in AI response
+### Issue: Payment not marked as paid
 **Check:**
-1. Item ordered 2+ times? (First order doesn't count)
-2. Railway logs show `[favorites] Fetched X favorites`?
-3. Database has entry with `order_count >= 2`?
+1. Railway logs for webhook receipt
+2. Kora dashboard for webhook delivery status
+3. Verify `KORA_WEBHOOK_URL` is correct
 
-### Issue: Recent order context not working
-**Check:**
-1. Order placed within last 30 minutes?
-2. Session has `last_order_time` populated?
-3. Railway logs show `[session] Stored order summary`?
-
-### Issue: History not clearing
-**Check:**
-1. 10 minutes passed since order?
-2. Customer inactive (no messages in last 10 minutes)?
-3. Railway logs show `[history] Cleared after 10 minutes`?
+### Issue: "Cannot read property 'transaction_reference'"
+**Solution:** Check Railway logs for Kora API errors during charge initiation
 
 ---
 
-## ✅ Success Criteria
+## 🎯 Success Criteria
 
-- [ ] Both SQL migrations executed successfully
-- [ ] `customer_favorites` table exists in Supabase
-- [ ] `customer_sessions` has 4 new columns
-- [ ] Test customer ordered same item twice
-- [ ] AI suggests favorite in new conversation
-- [ ] Railway logs show `[favorites]` messages
-- [ ] Token usage ~2-3K per conversation
-- [ ] No rate limit errors in Railway logs
-
----
-
-## 🎯 Total Time Required
-
-- SQL migrations: 2 minutes
-- Verification: 3 minutes
-- Testing: 10 minutes
-- Monitoring: 5 minutes
-
-**Total: ~20 minutes**
+✅ **Deployment Successful When:**
+- [ ] Railway deployment shows "Success" status
+- [ ] Database migration completed without errors
+- [ ] MTN test payment completes successfully
+- [ ] Telecel test payment completes successfully
+- [ ] AirtelTigo shows alternatives (no Kora charge)
+- [ ] Webhook events received and processed
+- [ ] WhatsApp confirmations sent
+- [ ] Database columns populated correctly
 
 ---
 
-## 📞 Support
+## 📞 Kora Sandbox Test Numbers
 
-If you encounter issues:
-1. Check Railway logs for error messages
-2. Verify SQL migrations ran successfully
-3. Check Supabase tables exist
-4. Review `FAVORITES_SETUP_GUIDE.md` for detailed troubleshooting
+**Ghana (GHS):**
+- ✅ **Success:** 233240000000 (OTP: 123456, PIN: 1234)
+- ❌ **Failure:** 233274611986 (OTP: 123456, PIN: 1234)
+
+**Format for WhatsApp:**
+- MTN Success: `0240000000`
+- MTN Failure: `0274611986`
+- Telecel Success: `0200000000`
+- AirtelTigo: `0270000000`
 
 ---
 
-## 🚀 Ready to Deploy!
+## 🔄 Rollback Plan (If Needed)
 
-All code is live. Just execute the 2 SQL scripts and test!
+If critical issues arise:
+
+1. **Quick Rollback:**
+   ```bash
+   cd delivagh
+   git revert HEAD
+   git push origin main
+   ```
+
+2. **Manual Rollback:**
+   - In `utils/paymentRouter.js`: Remove `// PAYSTACK_DISABLED:` comments
+   - In `controllers/whatsappController.js`: Remove `// PAYSTACK_DISABLED:` comments
+   - Comment out Kora code
+   - Commit and push
+
+3. **Database:** No rollback needed (new columns don't break existing functionality)
+
+---
+
+## 📝 Next Steps After Successful Testing
+
+1. **Monitor for 24-48 hours:**
+   - Watch payment success rates
+   - Monitor webhook delivery
+   - Check for any error patterns
+
+2. **Prepare for Production:**
+   - Get live Kora API key
+   - Update `KORA_SECRET_KEY` in Railway
+   - Remove/update OTP auto-submit code
+   - Register webhook in Kora production dashboard
+
+3. **Documentation:**
+   - Update team on new payment flow
+   - Document any issues encountered
+   - Share test results
+
+---
+
+## 🎉 Deployment Status
+
+**Current Status:** Code deployed to Railway ✅
+
+**Waiting on:** Database migration (Step 2)
+
+**Next Action:** Run SQL in Supabase, then test!
