@@ -2555,12 +2555,45 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
         if (cartJson) {
             try {
                 const cartAction = JSON.parse(cartJson);
-                const total = cartAction.items.reduce((sum, i) => sum + (i.price * i.qty), 0);
                 const { data: existingCart } = await supabase.from('carts').select('*').eq('customer_phone', fromNumber).eq('business_name', selectedBusiness).limit(1);
-                if (existingCart && existingCart.length > 0) {
-                    await supabase.from('carts').update({ items: cartAction.items, total, updated_at: new Date().toISOString() }).eq('id', existingCart[0].id);
+                
+                let mergedItems = [];
+                if (existingCart && existingCart.length > 0 && existingCart[0].items) {
+                    // Merge existing items with new items
+                    const existingItems = existingCart[0].items;
+                    const itemMap = new Map();
+                    
+                    // Add existing items to map
+                    existingItems.forEach(item => {
+                        itemMap.set(item.name.toLowerCase(), item);
+                    });
+                    
+                    // Add or update with new items
+                    cartAction.items.forEach(newItem => {
+                        const key = newItem.name.toLowerCase();
+                        if (itemMap.has(key)) {
+                            // Item exists, add quantities
+                            const existing = itemMap.get(key);
+                            existing.qty += newItem.qty;
+                        } else {
+                            // New item, add to map
+                            itemMap.set(key, { ...newItem });
+                        }
+                    });
+                    
+                    // Convert map back to array
+                    mergedItems = Array.from(itemMap.values());
                 } else {
-                    await supabase.from('carts').insert([{ customer_phone: fromNumber, business_name: selectedBusiness, items: cartAction.items, total }]);
+                    // No existing cart, use new items
+                    mergedItems = cartAction.items;
+                }
+                
+                const total = mergedItems.reduce((sum, i) => sum + (i.price * i.qty), 0);
+                
+                if (existingCart && existingCart.length > 0) {
+                    await supabase.from('carts').update({ items: mergedItems, total, updated_at: new Date().toISOString() }).eq('id', existingCart[0].id);
+                } else {
+                    await supabase.from('carts').insert([{ customer_phone: fromNumber, business_name: selectedBusiness, items: mergedItems, total }]);
                 }
             } catch (e) { console.log('Cart parse error:', e.message); }
         }
