@@ -2197,36 +2197,38 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
                     return 'Sorry, we couldn\'t process your payment. Please try again or contact your vendor directly.';
                 }
                 */
-            } catch (e) {
-                console.error('[momo-flow] Charge error:', e.message);
-                return 'Sorry, something went wrong with the payment. Please try again or contact your vendor directly.';
-            }
-        } else {
-            // Network not detected, ask for confirmation
-            console.log('[momo-flow] Network not detected, asking for confirmation');
-            
-            await supabase
-                .from('customer_sessions')
-                .update({ 
-                    checkout_phase: 'awaiting_momo_network',
-                    momo_number: momoNumber
-                })
-                .eq('customer_phone', fromNumber)
-                .eq('business_name', selectedBusiness);
-            
-            const buttonsSent = await sendInteractiveButtons(
-                fromNumber,
-                'Sorry, we couldn\'t detect your network. Please confirm — are you on MTN, Telecel, or AirtelTigo?',
-                [
-                    { id: 'mtn', title: 'MTN' },
-                    { id: 'tgo', title: 'Telecel' },
-                    { id: 'att', title: 'AirtelTigo' }
-                ]
-            );
-            
-            if (buttonsSent) return '';
-            return 'Sorry, we couldn\'t detect your network. Please reply with:\n1. MTN\n2. Telecel\n3. AirtelTigo';
-        }
+            // MOMO_FLOW_LEGACY: catch block for commented-out Paystack charge
+            // } catch (e) {
+            //     console.error('[momo-flow] Charge error:', e.message);
+            //     return 'Sorry, something went wrong with the payment. Please try again or contact your vendor directly.';
+            // }
+        // MOMO_FLOW_LEGACY: else block for network detection (orphaned after commenting out if block)
+        // } else {
+        //     // Network not detected, ask for confirmation
+        //     console.log('[momo-flow] Network not detected, asking for confirmation');
+        //     
+        //     await supabase
+        //         .from('customer_sessions')
+        //         .update({ 
+        //             checkout_phase: 'awaiting_momo_network',
+        //             momo_number: momoNumber
+        //         })
+        //         .eq('customer_phone', fromNumber)
+        //         .eq('business_name', selectedBusiness);
+        //     
+        //     const buttonsSent = await sendInteractiveButtons(
+        //         fromNumber,
+        //         'Sorry, we couldn\'t detect your network. Please confirm — are you on MTN, Telecel, or AirtelTigo?',
+        //         [
+        //             { id: 'mtn', title: 'MTN' },
+        //             { id: 'tgo', title: 'Telecel' },
+        //             { id: 'att', title: 'AirtelTigo' }
+        //         ]
+        //     );
+        //     
+        //     if (buttonsSent) return '';
+        //     return 'Sorry, we couldn\'t detect your network. Please reply with:\n1. MTN\n2. Telecel\n3. AirtelTigo';
+        // }
     }
     
     // ── STEP 2B: MOMO NETWORK CONFIRMATION ──
