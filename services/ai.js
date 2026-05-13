@@ -476,6 +476,14 @@ QUANTITY HANDLING (CRITICAL - SMOOTH FLOW):
 - NEVER say "You haven't selected an item yet" when customer gives quantity - the quantity is for the item they just selected
 - NEVER ask for quantity twice in a row - if you just asked "How many X would you like?" and they replied with a number, ADD TO CART, don't ask again.
 
+CART_UPDATE RULE (CRITICAL - MANDATORY):
+- When adding an item to the cart, you MUST output CART_UPDATE:{...} on its own line.
+- Never say "Added!" without outputting CART_UPDATE.
+- If you cannot parse the quantity, ask the customer to clarify with a plain number.
+- Format: CART_UPDATE:{"items":[{"name":"Item Name","price":35,"qty":1}]}
+- The CART_UPDATE line must appear in your response for the item to actually be added.
+- Without CART_UPDATE, the item is NOT added to the cart, even if you say it was added.
+
 CUSTOMER'S CURRENT CART:
 ${cartText}
 Cart Total: GHS ${cartTotal}

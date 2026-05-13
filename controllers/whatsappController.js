@@ -2522,20 +2522,40 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
         }
     }
     
-    // ── FALLBACK QUANTITY DETECTION (for Cerebras and other AI providers) ──
-    // If last bot message asked "How many X would you like?" and customer replied with a number,
+    // ── ENHANCED QUANTITY DETECTION (handles natural language) ──
+    // If last bot message asked "How many X would you like?" and customer replied with a quantity,
     // but AI didn't output CART_UPDATE, force it here
     if (!aiResponse) {
         const lastBotMessage = [...conversationHistory].reverse().find(h => h.role === 'assistant');
         if (lastBotMessage && /how many (.+?) would you like/i.test(lastBotMessage.content)) {
-            const quantityMatch = messageForAi.match(/^\s*(\d+)\s*$/);
-            if (quantityMatch) {
-                const quantity = parseInt(quantityMatch[1], 10);
+            const msgTrimmed = messageForAi.trim().toLowerCase();
+            
+            // First try plain number
+            const plainNum = /^\d+$/.test(msgTrimmed) ? parseInt(msgTrimmed, 10) : null;
+            
+            // Then try extracting number from natural language
+            // Matches: "just 1", "only 2", "x3", "1 please", etc.
+            const nlMatch = msgTrimmed.match(/\b(?:just|only|x)?\s*(\d+)\b/i);
+            
+            // Also match word numbers: "one", "two", "three", etc.
+            const wordMatch = msgTrimmed.match(/\b(one|two|three|four|five|six|seven|eight|nine|ten)\b/i);
+            const wordToNum = { 
+                one: 1, two: 2, three: 3, four: 4, five: 5, 
+                six: 6, seven: 7, eight: 8, nine: 9, ten: 10 
+            };
+            
+            // Extract quantity from any of the above patterns
+            const extractedQty = plainNum 
+                || (nlMatch?.[1] ? parseInt(nlMatch[1], 10) : null)
+                || (wordMatch?.[1] ? wordToNum[wordMatch[1].toLowerCase()] : null);
+            
+            if (extractedQty && extractedQty >= 1 && extractedQty <= 99) {
+                const quantity = extractedQty;
                 const itemMatch = lastBotMessage.content.match(/how many (.+?) would you like/i);
                 const itemName = itemMatch ? itemMatch[1].trim() : null;
                 
-                if (itemName && quantity > 0) {
-                    console.log('[quantity-fallback] Detected quantity response:', quantity, 'for item:', itemName);
+                if (itemName) {
+                    console.log('[quantity-fallback] Detected quantity response:', quantity, 'for item:', itemName, '| original message:', messageForAi);
                     
                     // Find item in menu to get price (case-insensitive search)
                     const menuItem = (menuItems || []).find(m => 
@@ -2555,14 +2575,12 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
                     } else {
                         console.log('[quantity-fallback] Item not found in menu:', itemName);
                         // Item not found - let AI handle it but prevent infinite loop
-                        // by not asking the same question again
                         aiResponse = `I couldn't find "${itemName}" in our menu. Please type 'menu' to see available items, or tell me what you'd like to order.`;
                     }
                 }
             } else {
-                // Customer didn't reply with just a number - let AI handle it
-                // but prevent asking the same question again by providing context
-                console.log('[quantity-fallback] Customer reply was not a simple number, letting AI handle');
+                // Customer didn't reply with a recognizable quantity - let AI handle it
+                console.log('[quantity-fallback] No valid quantity detected in:', messageForAi, '| letting AI handle');
             }
         }
     }
