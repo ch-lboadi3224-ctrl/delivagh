@@ -1215,14 +1215,31 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
     // ── HANDLE "YES" TO ORDER AGAIN ──
     // Match any affirmative response (yes, yeah, yep, yup, sure, ok, etc. with any repetition)
     const msgTrimmed = incomingMsg.toLowerCase().trim();
-    // Don't treat "yes" as order-again if message contains
-    // context words that indicate a different intent
+    
+    // Get last bot message to check context
+    const { data: lastBotHistory } = await supabase
+        .from('conversation_history')
+        .select('content')
+        .eq('customer_phone', fromNumber)
+        .eq('business_name', selectedBusiness)
+        .eq('role', 'assistant')
+        .order('created_at', { ascending: false })
+        .limit(1);
+    
+    const lastBotMessage = lastBotHistory && lastBotHistory.length > 0 ? lastBotHistory[0].content : '';
+    
+    // Don't treat "yes" as order-again if:
+    // - Message contains context words indicating different intent
+    // - Last bot message was asking about a picture
+    // - pending_item is set (in item selection flow)
     const isAffirmative = (/^(y+e+s+|y+e+a+h+|y+e+p+|y+u+p+|s+u+r+e+|o+k+a*y*|y+)$/i.test(msgTrimmed)
         && !msgTrimmed.includes('show')
         && !msgTrimmed.includes('photo')
         && !msgTrimmed.includes('picture')
         && !msgTrimmed.includes('see')
-        && !(activeSession?.pending_item));
+        && !(activeSession?.pending_item)
+        && !/would you like to see a picture/i.test(lastBotMessage)
+        && !/see a picture/i.test(lastBotMessage));
     
     console.log('[order-again-check] msgTrimmed:', msgTrimmed, 'isAffirmative:', isAffirmative, 'has last_order_items:', !!activeSession?.last_order_items);
     

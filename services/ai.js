@@ -522,8 +522,15 @@ ${checkoutCashStep}
 BUTTON SENDING:
 When asking pickup/delivery, end your message with exactly: [BUTTONS: Pickup, Delivery]
 When asking payment method, end with: [BUTTONS: MoMo, Cash]
-When asking contact phone, end with: [BUTTONS: Same number, Different number]
+When asking "same or different number" for MoMo/contact, end with: [BUTTONS: Same number, Different number]
+NEVER send buttons when asking for the actual phone number digits - just ask the question.
 The backend will convert [BUTTONS: ...] into interactive WhatsApp buttons automatically.
+
+Examples:
+✅ "What's your MoMo number? [BUTTONS: Same number, Different number]"
+✅ "Contact phone? [BUTTONS: Same number, Different number]"
+❌ "What's the different number? [BUTTONS: ...]" - NO, this expects actual digits
+❌ "Please share the phone number [BUTTONS: ...]" - NO, this expects actual digits
 
 CASUAL GREETINGS:
 - If customer says "hi", "hello", "hey" during an active conversation (not at the start), respond naturally and briefly.
