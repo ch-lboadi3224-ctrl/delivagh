@@ -1800,255 +1800,207 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
     //                 return 'Sorry, I couldn\'t find your order. Please contact support.';
     //             }
     //             
-                // Fetch vendor split code (graceful fallback if missing)
-                let splitCode = null;
-                try {
-                    console.log('[momo-flow] Fetching split_code for business:', order.business_name);
-                    
-                    const { data: bizData, error: bizError } = await supabase
-                        .from('businesses')
-                        .select('split_code, name')
-                        .eq('name', order.business_name)
-                        .maybeSingle();
-                    
-                    if (bizError) {
-                        console.log('[momo-flow] Error fetching business:', bizError.message);
-                    }
-                    
-                    console.log('[momo-flow] Business data:', JSON.stringify(bizData));
-                    
-                    splitCode = bizData?.split_code || null;
-                    console.log('[momo-flow] Vendor split_code:', splitCode || 'none (will use main account)');
-                    
-                    if (!splitCode) {
-                        console.log('[momo-flow] WARNING: No split_code found for business:', order.business_name);
-                        console.log('[momo-flow] Check admin dashboard to ensure split_code is saved');
-                    }
-                } catch (subErr) {
-                    console.log('[momo-flow] Could not fetch split_code (will use main account):', subErr.message);
-                }
-                
-                // ── PAYMENT ROUTING: MTN uses STK push, AirtelTigo uses alternatives, others use payment link ──
-                const { routePayment } = require('../utils/paymentRouter');
-                const paymentRoute = await routePayment(
-                    fromNumber,
-                    momoNumber,
-                    order.total_amount,
-                    pendingOrderId,
-                    order.business_name
-                );
-                
-                if (paymentRoute.method === 'alternatives') {
-                    // AirtelTigo - offer alternative payment methods
-                    console.log('[payment-alternatives] Offering alternatives for AirtelTigo');
-                    
-                    // Fetch vendor's MoMo number
-                    const { data: bizData } = await supabase
-                        .from('businesses')
-                        .select('momo_number, name')
-                        .eq('name', order.business_name)
-                        .maybeSingle();
-                    
-                    const vendorMomoNumber = bizData?.momo_number || 'Not set';
-                    
-                    // Set checkout phase to await payment method choice
-                    await supabase
-                        .from('customer_sessions')
-                        .update({ 
-                            checkout_phase: 'awaiting_payment_method_choice',
-                            pending_order_id: pendingOrderId
-                        })
-                        .eq('customer_phone', fromNumber)
-                        .eq('business_name', selectedBusiness);
-                    
-                    // Send alternatives message
-                    let alternativesMsg = `✅ Order accepted by ${order.business_name}!\n\n⚠️ Please choose a payment method:\n\n`;
-                    alternativesMsg += `1️⃣ Cash on Delivery\n`;
-                    alternativesMsg += `2️⃣ Cash on Pickup\n`;
-                    
-                    if (vendorMomoNumber && vendorMomoNumber !== 'Not set') {
-                        alternativesMsg += `3️⃣ MoMo to: ${vendorMomoNumber}\n   (Send screenshot after payment)\n\n`;
-                        alternativesMsg += `Reply 1, 2, or 3`;
-                    } else {
-                        alternativesMsg += `\nReply 1 or 2`;
-                    }
-                    
-                    return alternativesMsg;
-                }
-                
-                // PAYSTACK_DISABLED: Telecel payment link
-                // if (paymentRoute.method === 'payment_link') {
-                //     // Telecel or Unknown network - send payment link
-                //     if (paymentRoute.error) {
-                //         console.error('[payment-link] Generation failed:', paymentRoute.error);
-                //         return 'Sorry, payment link generation failed. Please try again or contact the vendor directly. 🙏';
-                //     }
-                //     
-                //     // Update order with payment link info
-                //     await supabase
-                //         .from('orders')
-                //         .update({
-                //             payment_status: 'pending_link',
-                //             payment_link: paymentRoute.link,
-                //             payment_link_sent_at: new Date().toISOString(),
-                //             paystack_reference: paymentRoute.reference
-                //         })
-                //         .eq('id', pendingOrderId);
-                //     
-                //     // Clear checkout phase
-                //     await supabase
-                //         .from('customer_sessions')
-                //         .update({ checkout_phase: null, pending_order_id: null })
-                //         .eq('customer_phone', fromNumber)
-                //         .eq('business_name', selectedBusiness);
-                //     
-                //     // Send payment link to customer
-                //     const linkMessage = `To complete your order, please make payment of GHS ${order.total_amount.toFixed(2)} using the secure link below 👇\n\n${paymentRoute.link}\n\nYour order will be confirmed automatically once payment is received. 😊\n\nLink expires in 30 minutes.`;
-                //     
-                //     return linkMessage;
-                // }
-                
-                // Kora STK push for MTN and Telecel
-                if (paymentRoute.method === 'kora_stk') {
-                    console.log('[kora] STK push initiated for', paymentRoute.network, '| ref:', paymentRoute.transaction_reference);
-                    
-                    // Update order with Kora reference
-                    await supabase
-                        .from('orders')
-                        .update({
-                            payment_status: 'pending',
-                            kora_reference: paymentRoute.transaction_reference
-                        })
-                        .eq('id', pendingOrderId);
-                    
-                    // Clear checkout phase
-                    await supabase
-                        .from('customer_sessions')
-                        .update({ 
-                            checkout_phase: null, 
-                            pending_order_id: null,
-                            momo_number: null,
-                            momo_network: null
-                        })
-                        .eq('customer_phone', fromNumber)
-                        .eq('business_name', selectedBusiness);
-                    
-                    // Extract last 4 digits of momo number for display
-                    const momoDisplay = (momoNumber || '').slice(-4);
-                    await sendWhatsApp(
-                        fromNumber,
-                        `💳 A payment prompt has been sent to your MoMo number ending in ${momoDisplay}.\n\n` +
-                        `Please check your phone and enter your PIN to complete payment. 🙏\n\n` +
-                        `Your order is confirmed and will be prepared once payment is received.`
-                    );
-                    
-                    return ''; // Message already sent
-                }
-                
-                // FIX 5 — Handle Kora minimum amount error
-                if (paymentRoute.method === 'kora_minimum_error') {
-                    console.log('[kora] Order below GHS 10 minimum, switching to cash payment');
-                    
-                    // Update order to cash payment
-                    await supabase
-                        .from('orders')
-                        .update({
-                            payment_method: 'cash',
-                            payment_status: 'pending'
-                        })
-                        .eq('id', pendingOrderId);
-                    
-                    // Clear checkout phase
-                    await supabase
-                        .from('customer_sessions')
-                        .update({ 
-                            checkout_phase: null, 
-                            pending_order_id: null,
-                            momo_number: null,
-                            momo_network: null
-                        })
-                        .eq('customer_phone', fromNumber)
-                        .eq('business_name', selectedBusiness);
-                    
-                    return `Your order total is under GHS 10 which is below the minimum for MoMo payments. Please pay cash on pickup/delivery instead. Your order is confirmed! 🎉`;
-                }
-                
-                // FIX 7 — Handle Kora timeout error
-                if (paymentRoute.method === 'kora_timeout_error') {
-                    console.log('[kora] Payment request timed out');
-                    
-                    // Update order to cash payment as fallback
-                    await supabase
-                        .from('orders')
-                        .update({
-                            payment_method: 'cash',
-                            payment_status: 'pending'
-                        })
-                        .eq('id', pendingOrderId);
-                    
-                    // Clear checkout phase
-                    await supabase
-                        .from('customer_sessions')
-                        .update({ 
-                            checkout_phase: null, 
-                            pending_order_id: null,
-                            momo_number: null,
-                            momo_network: null
-                        })
-                        .eq('customer_phone', fromNumber)
-                        .eq('business_name', selectedBusiness);
-                    
-                    return `The payment request is taking longer than expected. Please try again in a moment, or pay cash on pickup/delivery. Your order is confirmed either way! 🎉`;
-                }
-                
-                // Handle generic Kora errors
-                if (paymentRoute.method === 'kora_error') {
-                    console.error('[kora] Payment error:', paymentRoute.error);
-                    
-                    // Update order to cash payment as fallback
-                    await supabase
-                        .from('orders')
-                        .update({
-                            payment_method: 'cash',
-                            payment_status: 'pending'
-                        })
-                        .eq('id', pendingOrderId);
-                    
-                    // Clear checkout phase
-                    await supabase
-                        .from('customer_sessions')
-                        .update({ 
-                            checkout_phase: null, 
-                            pending_order_id: null,
-                            momo_number: null,
-                            momo_network: null
-                        })
-                        .eq('customer_phone', fromNumber)
-                        .eq('business_name', selectedBusiness);
-                    
-                    return `Sorry, we couldn't process your MoMo payment. Please pay cash on pickup/delivery instead. Your order is confirmed! 🎉`;
-                }
-                
-                // PAYSTACK_DISABLED: MTN network - use existing STK push flow
-                // const { chargeMomo } = require('../services/paystack');
-                // const customerEmail = fromNumber.replace('whatsapp:', '').replace('+', '').replace(/\D/g, '') + '@delivagh.com';
-                // 
-                // console.log('[momo-flow] Initiating charge for order:', pendingOrderId);
-                // const chargeResult = await chargeMomo(
-                //     customerEmail,
-                //     order.total_amount,
-                //     momoNumber,
-                //     network,
-                //     pendingOrderId,
-                //     order.business_name,
-                //     fromNumber,
-                //     splitCode
-                // );
-                
-                // FALLBACK: If we reach here, something went wrong
-                console.error('[payment] Unexpected payment method:', paymentRoute.method);
-                return 'Sorry, something went wrong with payment routing. Please try again or contact the vendor directly.';
-                
+    //         // MOMO_FLOW_LEGACY: Fetch vendor split code (graceful fallback if missing)
+    //         // let splitCode = null;
+    //         // try {
+    //         //     console.log('[momo-flow] Fetching split_code for business:', order.business_name);
+    //         //             
+    //         //     const { data: bizData, error: bizError} = await supabase
+    //         //         .from('businesses')
+    //         //         .select('split_code, name')
+    //         //         .eq('name', order.business_name)
+    //         //         .maybeSingle();
+    //         //     
+    //         //     if (bizError) {
+    //         //         console.log('[momo-flow] Error fetching business:', bizError.message);
+    //         //     }
+    //         //     
+    //         //     console.log('[momo-flow] Business data:', JSON.stringify(bizData));
+    //         //     
+    //         //     splitCode = bizData?.split_code || null;
+    //         //     console.log('[momo-flow] Vendor split_code:', splitCode || 'none (will use main account)');
+    //         //     
+    //         //     if (!splitCode) {
+    //         //         console.log('[momo-flow] WARNING: No split_code found for business:', order.business_name);
+    //         //         console.log('[momo-flow] Check admin dashboard to ensure split_code is saved');
+    //         //     }
+    //         // } catch (subErr) {
+    //         //     console.log('[momo-flow] Could not fetch split_code (will use main account):', subErr.message);
+    //         // }
+    //         // 
+    //         // // ── PAYMENT ROUTING: MTN uses STK push, AirtelTigo uses alternatives, others use payment link ──
+    //         // const { routePayment } = require('../utils/paymentRouter');
+    //         // const paymentRoute = await routePayment(
+    //         //     fromNumber,
+    //         //     momoNumber,
+    //         //     order.total_amount,
+    //         //     pendingOrderId,
+    //         //     order.business_name
+    //         // );
+    //         // 
+    //         // if (paymentRoute.method === 'alternatives') {
+    //         //     // AirtelTigo - offer alternative payment methods
+    //         //     console.log('[payment-alternatives] Offering alternatives for AirtelTigo');
+    //         //     
+    //         //     // Fetch vendor's MoMo number
+    //         //     const { data: bizData } = await supabase
+    //         //         .from('businesses')
+    //         //         .select('momo_number, name')
+    //         //         .eq('name', order.business_name)
+    //         //         .maybeSingle();
+    //         //     
+    //         //     const vendorMomoNumber = bizData?.momo_number || 'Not set';
+    //         //     
+    //         //     // Set checkout phase to await payment method choice
+    //         //     await supabase
+    //         //         .from('customer_sessions')
+    //         //         .update({ 
+    //         //             checkout_phase: 'awaiting_payment_method_choice',
+    //         //             pending_order_id: pendingOrderId
+    //         //         })
+    //         //         .eq('customer_phone', fromNumber)
+    //         //         .eq('business_name', selectedBusiness);
+    //         //     
+    //         //     // Send alternatives message
+    //         //     let alternativesMsg = `✅ Order accepted by ${order.business_name}!\n\n⚠️ Please choose a payment method:\n\n`;
+    //         //     alternativesMsg += `1️⃣ Cash on Delivery\n`;
+    //         //     alternativesMsg += `2️⃣ Cash on Pickup\n`;
+    //         //     
+    //         //     if (vendorMomoNumber && vendorMomoNumber !== 'Not set') {
+    //         //         alternativesMsg += `3️⃣ MoMo to: ${vendorMomoNumber}\n   (Send screenshot after payment)\n\n`;
+    //         //         alternativesMsg += `Reply 1, 2, or 3`;
+    //         //     } else {
+    //         //         alternativesMsg += `\nReply 1 or 2`;
+    //         //     }
+    //         //     
+    //         //     return alternativesMsg;
+    //         // }
+    //         // 
+    //         // // Kora STK push for MTN and Telecel
+    //         // if (paymentRoute.method === 'kora_stk') {
+    //         //     console.log('[kora] STK push initiated for', paymentRoute.network, '| ref:', paymentRoute.transaction_reference);
+    //         //     
+    //         //     // Update order with Kora reference
+    //         //     await supabase
+    //         //         .from('orders')
+    //         //         .update({
+    //         //             payment_status: 'pending',
+    //         //             kora_reference: paymentRoute.transaction_reference
+    //         //         })
+    //         //         .eq('id', pendingOrderId);
+    //         //     
+    //         //     // Clear checkout phase
+    //         //     await supabase
+    //         //         .from('customer_sessions')
+    //         //         .update({ 
+    //         //             checkout_phase: null, 
+    //         //             pending_order_id: null,
+    //         //             momo_number: null,
+    //         //             momo_network: null
+    //         //         })
+    //         //         .eq('customer_phone', fromNumber)
+    //         //         .eq('business_name', selectedBusiness);
+    //         //     
+    //         //     // Extract last 4 digits of momo number for display
+    //         //     const momoDisplay = (momoNumber || '').slice(-4);
+    //         //     await sendWhatsApp(
+    //         //         fromNumber,
+    //         //         `💳 A payment prompt has been sent to your MoMo number ending in ${momoDisplay}.\n\n` +
+    //         //         `Please check your phone and enter your PIN to complete payment. 🙏\n\n` +
+    //         //         `Your order is confirmed and will be prepared once payment is received.`
+    //         //     );
+    //         //     
+    //         //     return ''; // Message already sent
+    //         // }
+    //         // 
+    //         // // FIX 5 — Handle Kora minimum amount error
+    //         // if (paymentRoute.method === 'kora_minimum_error') {
+    //         //     console.log('[kora] Order below GHS 10 minimum, switching to cash payment');
+    //         //     
+    //         //     // Update order to cash payment
+    //         //     await supabase
+    //         //         .from('orders')
+    //         //         .update({
+    //         //             payment_method: 'cash',
+    //         //             payment_status: 'pending'
+    //         //         })
+    //         //         .eq('id', pendingOrderId);
+    //         //     
+    //         //     // Clear checkout phase
+    //         //     await supabase
+    //         //         .from('customer_sessions')
+    //         //         .update({ 
+    //         //             checkout_phase: null, 
+    //         //             pending_order_id: null,
+    //         //             momo_number: null,
+    //         //             momo_network: null
+    //         //         })
+    //         //         .eq('customer_phone', fromNumber)
+    //         //         .eq('business_name', selectedBusiness);
+    //         //     
+    //         //     return `Your order total is under GHS 10 which is below the minimum for MoMo payments. Please pay cash on pickup/delivery instead. Your order is confirmed! 🎉`;
+    //         // }
+    //         // 
+    //         // // FIX 7 — Handle Kora timeout error
+    //         // if (paymentRoute.method === 'kora_timeout_error') {
+    //         //     console.log('[kora] Payment request timed out');
+    //         //     
+    //         //     // Update order to cash payment as fallback
+    //         //     await supabase
+    //         //         .from('orders')
+    //         //         .update({
+    //         //             payment_method: 'cash',
+    //         //             payment_status: 'pending'
+    //         //         })
+    //         //         .eq('id', pendingOrderId);
+    //         //     
+    //         //     // Clear checkout phase
+    //         //     await supabase
+    //         //         .from('customer_sessions')
+    //         //         .update({ 
+    //         //             checkout_phase: null, 
+    //         //             pending_order_id: null,
+    //         //             momo_number: null,
+    //         //             momo_network: null
+    //         //         })
+    //         //         .eq('customer_phone', fromNumber)
+    //         //         .eq('business_name', selectedBusiness);
+    //         //     
+    //         //     return `The payment request is taking longer than expected. Please try again in a moment, or pay cash on pickup/delivery. Your order is confirmed either way! 🎉`;
+    //         // }
+    //         // 
+    //         // // Handle generic Kora errors
+    //         // if (paymentRoute.method === 'kora_error') {
+    //         //     console.error('[kora] Payment error:', paymentRoute.error);
+    //         //     
+    //         //     // Update order to cash payment as fallback
+    //         //     await supabase
+    //         //         .from('orders')
+    //         //         .update({
+    //         //             payment_method: 'cash',
+    //         //             payment_status: 'pending'
+    //         //         })
+    //         //         .eq('id', pendingOrderId);
+    //         //     
+    //         //     // Clear checkout phase
+    //         //     await supabase
+    //         //         .from('customer_sessions')
+    //         //         .update({ 
+    //         //             checkout_phase: null, 
+    //         //             pending_order_id: null,
+    //         //             momo_number: null,
+    //         //             momo_network: null
+    //         //         })
+    //         //         .eq('customer_phone', fromNumber)
+    //         //         .eq('business_name', selectedBusiness);
+    //         //     
+    //         //     return `Sorry, we couldn't process your MoMo payment. Please pay cash on pickup/delivery instead. Your order is confirmed! 🎉`;
+    //         // }
+    //         // 
+    //         // // FALLBACK: If we reach here, something went wrong
+    //         // console.error('[payment] Unexpected payment method:', paymentRoute.method);
+    //         // return 'Sorry, something went wrong with payment routing. Please try again or contact the vendor directly.';
+    //         // 
                 // PAYSTACK_DISABLED: Old Paystack charge handling
                 /*
                 if (chargeResult && chargeResult.status === true) {
