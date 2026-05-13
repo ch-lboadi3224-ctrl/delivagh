@@ -831,6 +831,9 @@ async function handleIncomingMessage(req, res) {
 }
 
 async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
+    // ── FEATURE FLAG: LEGACY SHORTCUTS ──
+    const USE_LEGACY_SHORTCUTS = process.env.USE_LEGACY_SHORTCUTS === 'true';
+    
     try {
         const incomingMsg = sanitizeUserInput(rawIncomingMsg);
         if (!incomingMsg) return 'Welcome to DelivaGH! Send "Hi" to get started.';
@@ -1212,7 +1215,14 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
     // ── HANDLE "YES" TO ORDER AGAIN ──
     // Match any affirmative response (yes, yeah, yep, yup, sure, ok, etc. with any repetition)
     const msgTrimmed = incomingMsg.toLowerCase().trim();
-    const isAffirmative = /^(y+e+s+|y+e+a+h+|y+e+p+|y+u+p+|s+u+r+e+|o+k+a*y*|y+)$/i.test(msgTrimmed);
+    // Don't treat "yes" as order-again if message contains
+    // context words that indicate a different intent
+    const isAffirmative = (/^(y+e+s+|y+e+a+h+|y+e+p+|y+u+p+|s+u+r+e+|o+k+a*y*|y+)$/i.test(msgTrimmed)
+        && !msgTrimmed.includes('show')
+        && !msgTrimmed.includes('photo')
+        && !msgTrimmed.includes('picture')
+        && !msgTrimmed.includes('see')
+        && !(activeSession?.pending_item));
     
     console.log('[order-again-check] msgTrimmed:', msgTrimmed, 'isAffirmative:', isAffirmative, 'has last_order_items:', !!activeSession?.last_order_items);
     
@@ -2477,105 +2487,166 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
     const lastBotMsg = [...conversationHistory].reverse().find(h => h.role === 'assistant')?.content || '';
     const msgLowerTrimmed = messageForAi.toLowerCase().trim();
     
-    // ── SHORTCUT 1: CHECKOUT KEYWORDS ──
-    if (!aiResponse && /^(checkout|done|that'?s all|finish|complete|ready)$/i.test(msgLowerTrimmed)) {
-        console.log('[shortcut] Checkout keyword detected, bypassing AI');
-        
-        if (!currentCart || currentCart.length === 0) {
-            aiResponse = "Your cart is empty. Type 'menu' to see what we have! 🛒";
-        } else {
-            // Build order summary
-            const cartSummary = currentCart.map(item => 
-                `${item.qty}x ${item.name} - GHS ${(item.price * item.qty).toFixed(2)}`
-            ).join('\n');
-            const total = currentCart.reduce((sum, item) => sum + (item.price * item.qty), 0).toFixed(2);
+    // ── LEGACY SHORTCUTS (wrapped in feature flag) ──
+    if (USE_LEGACY_SHORTCUTS) {
+        // ── SHORTCUT 1: CHECKOUT KEYWORDS ──
+        if (!aiResponse && /^(checkout|done|that'?s all|finish|complete|ready)$/i.test(msgLowerTrimmed)) {
+            console.log('[shortcut] Checkout keyword detected, bypassing AI');
             
-            aiResponse = `Order summary:\n${cartSummary}\nTotal: GHS ${total}\n\nPickup or Delivery?`;
-            
-            // Send as buttons
-            const buttons = [
-                { id: 'pickup', title: 'Pickup' },
-                { id: 'delivery', title: 'Delivery' }
-            ];
-            
-            try {
-                await sendButtonsToCustomer(fromNumber, aiResponse, buttons);
-                aiResponse = ''; // Buttons sent, don't send text
-            } catch (e) {
-                console.log('[shortcut] Button send failed, will send as text');
+            if (!currentCart || currentCart.length === 0) {
+                aiResponse = "Your cart is empty. Type 'menu' to see what we have! 🛒";
+            } else {
+                // Build order summary
+                const cartSummary = currentCart.map(item => 
+                    `${item.qty}x ${item.name} - GHS ${(item.price * item.qty).toFixed(2)}`
+                ).join('\n');
+                const total = currentCart.reduce((sum, item) => sum + (item.price * item.qty), 0).toFixed(2);
+                
+                aiResponse = `Order summary:\n${cartSummary}\nTotal: GHS ${total}\n\nPickup or Delivery?`;
+                
+                // Send as buttons
+                const buttons = [
+                    { id: 'pickup', title: 'Pickup' },
+                    { id: 'delivery', title: 'Delivery' }
+                ];
+                
+                try {
+                    await sendButtonsToCustomer(fromNumber, aiResponse, buttons);
+                    aiResponse = ''; // Buttons sent, don't send text
+                } catch (e) {
+                    console.log('[shortcut] Button send failed, will send as text');
+                }
             }
         }
-    }
-    
-    // ── SHORTCUT 2: DELIVERY/PICKUP CHOICE ──
-    if (!aiResponse && /pickup or delivery/i.test(lastBotMsg) && /^(delivery|pickup|1|2)$/i.test(msgLowerTrimmed)) {
-        console.log('[shortcut] Delivery/Pickup choice detected, bypassing AI');
         
-        const isDelivery = /^(delivery|1)$/i.test(msgLowerTrimmed);
-        
-        // Clear order-again flag if it was set
-        try {
-            await supabase
-                .from('customer_sessions')
-                .update({ in_order_again_flow: false })
-                .eq('customer_phone', fromNumber)
-                .eq('business_name', selectedBusiness);
-        } catch (e) {
-            console.log('[shortcut] Could not clear order-again flag');
-        }
-        
-        if (isDelivery) {
-            aiResponse = "What's your delivery address?";
+        // ── SHORTCUT 2: DELIVERY/PICKUP CHOICE ──
+        if (!aiResponse && /pickup or delivery/i.test(lastBotMsg) && /^(delivery|pickup|1|2)$/i.test(msgLowerTrimmed)) {
+            console.log('[shortcut] Delivery/Pickup choice detected, bypassing AI');
             
-            // Set phase hint for next message
+            const isDelivery = /^(delivery|1)$/i.test(msgLowerTrimmed);
+            
+            // Clear order-again flag if it was set
             try {
                 await supabase
                     .from('customer_sessions')
-                    .update({ checkout_phase: 'awaiting_delivery_address' })
+                    .update({ in_order_again_flow: false })
                     .eq('customer_phone', fromNumber)
                     .eq('business_name', selectedBusiness);
             } catch (e) {
-                console.log('[shortcut] Could not set delivery address phase');
+                console.log('[shortcut] Could not clear order-again flag');
             }
-        } else {
-            aiResponse = "Great! Pickup order. How would you like to pay?\n1. MoMo 📱\n2. Cash on pickup\nReply 1 or 2";
             
-            // Send as buttons
-            const buttons = [
-                { id: 'momo', title: 'MoMo' },
-                { id: 'cash', title: 'Cash' }
-            ];
-            
-            try {
-                await sendButtonsToCustomer(fromNumber, aiResponse, buttons);
-                aiResponse = ''; // Buttons sent
-            } catch (e) {
-                console.log('[shortcut] Button send failed, will send as text');
+            if (isDelivery) {
+                aiResponse = "What's your delivery address?";
+                
+                // Set phase hint for next message
+                try {
+                    await supabase
+                        .from('customer_sessions')
+                        .update({ checkout_phase: 'awaiting_delivery_address' })
+                        .eq('customer_phone', fromNumber)
+                        .eq('business_name', selectedBusiness);
+                } catch (e) {
+                    console.log('[shortcut] Could not set delivery address phase');
+                }
+            } else {
+                aiResponse = "Great! Pickup order. How would you like to pay?\n1. MoMo 📱\n2. Cash on pickup\nReply 1 or 2";
+                
+                // Send as buttons
+                const buttons = [
+                    { id: 'momo', title: 'MoMo' },
+                    { id: 'cash', title: 'Cash' }
+                ];
+                
+                try {
+                    await sendButtonsToCustomer(fromNumber, aiResponse, buttons);
+                    aiResponse = ''; // Buttons sent
+                } catch (e) {
+                    console.log('[shortcut] Button send failed, will send as text');
+                }
             }
         }
-    }
-    
-    // ── SHORTCUT 3: PAYMENT METHOD CHOICE ──
-    if (!aiResponse && /momo.*cash|pay.*method|reply 1 or 2/i.test(lastBotMsg) && /^(momo|cash|1|2)$/i.test(msgLowerTrimmed)) {
-        console.log('[shortcut] Payment method choice detected, bypassing AI');
         
-        const isMomo = /^(momo|1)$/i.test(msgLowerTrimmed);
-        
-        if (isMomo) {
-            // MoMo payment - ask for MoMo number FIRST (not notes)
-            aiResponse = "MoMo it is! 📱 What's your MoMo number or would you like to use the same number on your WhatsApp?";
+        // ── SHORTCUT 3: PAYMENT METHOD CHOICE ──
+        if (!aiResponse && /momo.*cash|pay.*method|reply 1 or 2/i.test(lastBotMsg) && /^(momo|cash|1|2)$/i.test(msgLowerTrimmed)) {
+            console.log('[shortcut] Payment method choice detected, bypassing AI');
             
-            // Update checkout_phase to awaiting_momo_number
+            const isMomo = /^(momo|1)$/i.test(msgLowerTrimmed);
+            
+            if (isMomo) {
+                // MoMo payment - ask for MoMo number FIRST (not notes)
+                aiResponse = "MoMo it is! 📱 What's your MoMo number or would you like to use the same number on your WhatsApp?";
+                
+                // Update checkout_phase to awaiting_momo_number
+                try {
+                    await supabase
+                        .from('customer_sessions')
+                        .update({ checkout_phase: 'awaiting_momo_number' })
+                        .eq('customer_phone', fromNumber)
+                        .eq('business_name', selectedBusiness);
+                    console.log('[shortcut] Updated checkout_phase to awaiting_momo_number');
+                } catch (e) {
+                    console.log('[shortcut] Could not update checkout_phase:', e.message);
+                }
+                
+                // Send as buttons
+                const buttons = [
+                    { id: 'same_number', title: 'Same number' },
+                    { id: 'different_number', title: 'Different number' }
+                ];
+                
+                try {
+                    await sendButtonsToCustomer(fromNumber, aiResponse, buttons);
+                    aiResponse = ''; // Buttons sent
+                } catch (e) {
+                    console.log('[shortcut] Button send failed, will send as text');
+                }
+            } else {
+                // Cash payment - ask for special requests
+                const deliveryType = lastBotMsg.includes('pickup') ? 'pickup' : 'delivery';
+                
+                if (deliveryType === 'delivery') {
+                    aiResponse = "Cash on delivery it is! Any special requests for the kitchen, or none?";
+                } else {
+                    aiResponse = "Cash on pickup it is! Any special requests, or none?";
+                }
+                
+                // Update checkout_phase to awaiting_cash_notes
+                try {
+                    await supabase
+                        .from('customer_sessions')
+                        .update({ checkout_phase: 'awaiting_cash_notes' })
+                        .eq('customer_phone', fromNumber)
+                        .eq('business_name', selectedBusiness);
+                    console.log('[shortcut] Updated checkout_phase to awaiting_cash_notes');
+                } catch (e) {
+                    console.log('[shortcut] Could not update checkout_phase:', e.message);
+                }
+            }
+        }
+        
+        // ── SHORTCUT 3B: CASH NOTES RECEIVED → ASK FOR CONTACT PHONE ──
+        if (!aiResponse && activeSession?.checkout_phase === 'awaiting_cash_notes') {
+            console.log('[shortcut] Cash notes received, asking for contact phone');
+            
+            // Store notes in session
+            const notesText = /^(none|no|nope|nothing|nah|na)$/i.test(incomingMsg.trim()) ? '' : incomingMsg;
+            
             try {
                 await supabase
                     .from('customer_sessions')
-                    .update({ checkout_phase: 'awaiting_momo_number' })
+                    .update({ 
+                        draft_notes: notesText,
+                        checkout_phase: 'awaiting_contact_phone' 
+                    })
                     .eq('customer_phone', fromNumber)
                     .eq('business_name', selectedBusiness);
-                console.log('[shortcut] Updated checkout_phase to awaiting_momo_number');
+                console.log('[shortcut] Stored notes and updated phase to awaiting_contact_phone');
             } catch (e) {
-                console.log('[shortcut] Could not update checkout_phase:', e.message);
+                console.log('[shortcut] Could not store notes:', e.message);
             }
+            
+            aiResponse = "Should we reach you on this WhatsApp number, or a different one? 😊";
             
             // Send as buttons
             const buttons = [
@@ -2589,166 +2660,108 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
             } catch (e) {
                 console.log('[shortcut] Button send failed, will send as text');
             }
-        } else {
-            // Cash payment - ask for special requests
-            const deliveryType = lastBotMsg.includes('pickup') ? 'pickup' : 'delivery';
+        }
+        
+        // ── SHORTCUT 4: CONTACT PHONE RESPONSE ──
+        if (!aiResponse && sessionPhase === 'awaiting_contact_phone') {
+            console.log('[shortcut] Contact phone phase detected');
             
-            if (deliveryType === 'delivery') {
-                aiResponse = "Cash on delivery it is! Any special requests for the kitchen, or none?";
-            } else {
-                aiResponse = "Cash on pickup it is! Any special requests, or none?";
+            // Check if customer said "same" or clicked "Same number"
+            if (/^(same|same number|this number)$/i.test(msgLowerTrimmed)) {
+                console.log('[shortcut] Customer chose same number, proceeding to ORDER');
+                // Let AI handle ORDER generation with contact_phone = "same"
+                // Don't bypass AI here, just let it know
+            } 
+            // Check if customer said "different" or clicked "Different number"
+            else if (/^(different|different number|another number|other number)$/i.test(msgLowerTrimmed)) {
+                console.log('[shortcut] Customer chose different number, asking for it');
+                aiResponse = "Please share the phone number we should reach you on 📱";
+                // Keep phase as awaiting_contact_phone so next message is treated as the phone number
             }
-            
-            // Update checkout_phase to awaiting_cash_notes
-            try {
-                await supabase
-                    .from('customer_sessions')
-                    .update({ checkout_phase: 'awaiting_cash_notes' })
-                    .eq('customer_phone', fromNumber)
-                    .eq('business_name', selectedBusiness);
-                console.log('[shortcut] Updated checkout_phase to awaiting_cash_notes');
-            } catch (e) {
-                console.log('[shortcut] Could not update checkout_phase:', e.message);
-            }
-        }
-    }
-    
-    // ── SHORTCUT 3B: CASH NOTES RECEIVED → ASK FOR CONTACT PHONE ──
-    if (!aiResponse && activeSession?.checkout_phase === 'awaiting_cash_notes') {
-        console.log('[shortcut] Cash notes received, asking for contact phone');
-        
-        // Store notes in session
-        const notesText = /^(none|no|nope|nothing|nah|na)$/i.test(incomingMsg.trim()) ? '' : incomingMsg;
-        
-        try {
-            await supabase
-                .from('customer_sessions')
-                .update({ 
-                    draft_notes: notesText,
-                    checkout_phase: 'awaiting_contact_phone' 
-                })
-                .eq('customer_phone', fromNumber)
-                .eq('business_name', selectedBusiness);
-            console.log('[shortcut] Stored notes and updated phase to awaiting_contact_phone');
-        } catch (e) {
-            console.log('[shortcut] Could not store notes:', e.message);
-        }
-        
-        aiResponse = "Should we reach you on this WhatsApp number, or a different one? 😊";
-        
-        // Send as buttons
-        const buttons = [
-            { id: 'same_number', title: 'Same number' },
-            { id: 'different_number', title: 'Different number' }
-        ];
-        
-        try {
-            await sendButtonsToCustomer(fromNumber, aiResponse, buttons);
-            aiResponse = ''; // Buttons sent
-        } catch (e) {
-            console.log('[shortcut] Button send failed, will send as text');
-        }
-    }
-    
-    // ── SHORTCUT 4: CONTACT PHONE RESPONSE ──
-    if (!aiResponse && sessionPhase === 'awaiting_contact_phone') {
-        console.log('[shortcut] Contact phone phase detected');
-        
-        // Check if customer said "same" or clicked "Same number"
-        if (/^(same|same number|this number)$/i.test(msgLowerTrimmed)) {
-            console.log('[shortcut] Customer chose same number, proceeding to ORDER');
-            // Let AI handle ORDER generation with contact_phone = "same"
-            // Don't bypass AI here, just let it know
-        } 
-        // Check if customer said "different" or clicked "Different number"
-        else if (/^(different|different number|another number|other number)$/i.test(msgLowerTrimmed)) {
-            console.log('[shortcut] Customer chose different number, asking for it');
-            aiResponse = "Please share the phone number we should reach you on 📱";
-            // Keep phase as awaiting_contact_phone so next message is treated as the phone number
-        }
-        // Check if it looks like a phone number (they're providing the different number)
-        else if (/^\+?[\d\s\-()]{9,}$/.test(msgLowerTrimmed.replace(/\s/g, ''))) {
-            console.log('[shortcut] Customer provided phone number:', msgLowerTrimmed);
-            // Store the contact phone and let AI generate ORDER
-            try {
-                await supabase
-                    .from('customer_sessions')
-                    .update({ 
-                        draft_contact_phone: msgLowerTrimmed.replace(/\s/g, ''),
-                        checkout_phase: null // Clear phase, ready for ORDER
-                    })
-                    .eq('customer_phone', fromNumber)
-                    .eq('business_name', selectedBusiness);
-                console.log('[shortcut] Stored contact phone, ready for ORDER');
-            } catch (e) {
-                console.log('[shortcut] Could not store contact phone:', e.message);
-            }
-            // Let AI generate ORDER with the provided contact_phone
-        }
-    }
-    
-    // ── FIX 1: ENHANCED QUANTITY DETECTION (handles natural language) ──
-    // If pending_item is set in session and customer replied with a quantity,
-    // but AI didn't output CART_UPDATE, force it here
-    if (!aiResponse && activeSession?.pending_item) {
-        const msgTrimmed = messageForAi.trim();
-        
-        // FIX 1 — Use extractQuantity utility to handle natural language
-        const quantity = extractQuantity(msgTrimmed);
-        
-        if (quantity) {
-            const itemName = activeSession.pending_item;
-            
-            console.log(`[quantity-fallback] Natural language qty detected: '${messageForAi}' → ${quantity} for pending_item: ${itemName}`);
-            
-            // Find item in menu to get price (case-insensitive search)
-            const menuItem = (menuItems || []).find(m => 
-                m.item_name.toLowerCase() === itemName.toLowerCase()
-            );
-            
-            if (menuItem) {
-                const price = parseFloat(menuItem.item_price);
-                const total = (price * quantity).toFixed(2);
-                
-                console.log('[quantity-fallback] Found menu item, price:', price, 'total:', total);
-                
-                // Build CART_UPDATE response with the actual menu item name (proper casing)
-                aiResponse = `Got it! 🛒\nCART_UPDATE:{"items":[{"name":"${menuItem.item_name}","price":${price},"qty":${quantity}}]}\n${quantity}x ${menuItem.item_name} - GHS ${total}\nTotal: GHS ${total}\n\nAdded! Type 'menu' to add more or 'checkout' when ready.`;
-                
-                console.log('[quantity-fallback] Generated CART_UPDATE response');
-                
-                // FIX 1 — Clear pending_item from session after use
+            // Check if it looks like a phone number (they're providing the different number)
+            else if (/^\+?[\d\s\-()]{9,}$/.test(msgLowerTrimmed.replace(/\s/g, ''))) {
+                console.log('[shortcut] Customer provided phone number:', msgLowerTrimmed);
+                // Store the contact phone and let AI generate ORDER
                 try {
                     await supabase
                         .from('customer_sessions')
-                        .update({ pending_item: null })
+                        .update({ 
+                            draft_contact_phone: msgLowerTrimmed.replace(/\s/g, ''),
+                            checkout_phase: null // Clear phase, ready for ORDER
+                        })
                         .eq('customer_phone', fromNumber)
                         .eq('business_name', selectedBusiness);
-                    console.log('[quantity-fallback] Cleared pending_item from session');
+                    console.log('[shortcut] Stored contact phone, ready for ORDER');
                 } catch (e) {
-                    console.log('[quantity-fallback] Could not clear pending_item:', e.message);
+                    console.log('[shortcut] Could not store contact phone:', e.message);
+                }
+                // Let AI generate ORDER with the provided contact_phone
+            }
+        }
+        
+        // ── FIX 1: ENHANCED QUANTITY DETECTION (handles natural language) ──
+        // If pending_item is set in session and customer replied with a quantity,
+        // but AI didn't output CART_UPDATE, force it here
+        if (!aiResponse && activeSession?.pending_item) {
+            const msgTrimmed = messageForAi.trim();
+            
+            // FIX 1 — Use extractQuantity utility to handle natural language
+            const quantity = extractQuantity(msgTrimmed);
+            
+            if (quantity) {
+                const itemName = activeSession.pending_item;
+                
+                console.log(`[quantity-fallback] Natural language qty detected: '${messageForAi}' → ${quantity} for pending_item: ${itemName}`);
+                
+                // Find item in menu to get price (case-insensitive search)
+                const menuItem = (menuItems || []).find(m => 
+                    m.item_name.toLowerCase() === itemName.toLowerCase()
+                );
+                
+                if (menuItem) {
+                    const price = parseFloat(menuItem.item_price);
+                    const total = (price * quantity).toFixed(2);
+                    
+                    console.log('[quantity-fallback] Found menu item, price:', price, 'total:', total);
+                    
+                    // Build CART_UPDATE response with the actual menu item name (proper casing)
+                    aiResponse = `Got it! 🛒\nCART_UPDATE:{"items":[{"name":"${menuItem.item_name}","price":${price},"qty":${quantity}}]}\n${quantity}x ${menuItem.item_name} - GHS ${total}\nTotal: GHS ${total}\n\nAdded! Type 'menu' to add more or 'checkout' when ready.`;
+                    
+                    console.log('[quantity-fallback] Generated CART_UPDATE response');
+                    
+                    // FIX 1 — Clear pending_item from session after use
+                    try {
+                        await supabase
+                            .from('customer_sessions')
+                            .update({ pending_item: null })
+                            .eq('customer_phone', fromNumber)
+                            .eq('business_name', selectedBusiness);
+                        console.log('[quantity-fallback] Cleared pending_item from session');
+                    } catch (e) {
+                        console.log('[quantity-fallback] Could not clear pending_item:', e.message);
+                    }
+                } else {
+                    console.log('[quantity-fallback] Item not found in menu:', itemName);
+                    // Item not found - let AI handle it but prevent infinite loop
+                    aiResponse = `I couldn't find "${itemName}" in our menu. Please type 'menu' to see available items, or tell me what you'd like to order.`;
+                    
+                    // Clear pending_item to prevent loop
+                    try {
+                        await supabase
+                            .from('customer_sessions')
+                            .update({ pending_item: null })
+                            .eq('customer_phone', fromNumber)
+                            .eq('business_name', selectedBusiness);
+                    } catch (e) {
+                        console.log('[quantity-fallback] Could not clear pending_item:', e.message);
+                    }
                 }
             } else {
-                console.log('[quantity-fallback] Item not found in menu:', itemName);
-                // Item not found - let AI handle it but prevent infinite loop
-                aiResponse = `I couldn't find "${itemName}" in our menu. Please type 'menu' to see available items, or tell me what you'd like to order.`;
-                
-                // Clear pending_item to prevent loop
-                try {
-                    await supabase
-                        .from('customer_sessions')
-                        .update({ pending_item: null })
-                        .eq('customer_phone', fromNumber)
-                        .eq('business_name', selectedBusiness);
-                } catch (e) {
-                    console.log('[quantity-fallback] Could not clear pending_item:', e.message);
-                }
+                // Customer didn't reply with a recognizable quantity - let AI handle it
+                console.log('[quantity-fallback] No valid quantity detected in:', messageForAi, '| letting AI handle');
             }
-        } else {
-            // Customer didn't reply with a recognizable quantity - let AI handle it
-            console.log('[quantity-fallback] No valid quantity detected in:', messageForAi, '| letting AI handle');
         }
-    }
+    } // END USE_LEGACY_SHORTCUTS
     
     // If no shortcut matched, call AI
     if (!aiResponse) {
@@ -2757,9 +2770,8 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
     
     console.log('AI Response:', aiResponse);
     
-    // ── FIX 1: PERSIST pending_item WHEN AI ASKS FOR QUANTITY ──
-    // When AI asks "How many X would you like?", save the item name to session
-    if (aiResponse && /how many (.+?) would you like/i.test(aiResponse)) {
+    // ── PERSIST pending_item WHEN AI ASKS FOR QUANTITY (only if not using legacy shortcuts) ──
+    if (!USE_LEGACY_SHORTCUTS && aiResponse && /how many (.+?) would you like/i.test(aiResponse)) {
         const match = aiResponse.match(/how many (.+?) would you like/i);
         const itemName = match ? match[1].trim() : null;
         if (itemName) {
@@ -2841,6 +2853,33 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
     await supabase.from('conversation_history').insert([
         { customer_phone: fromNumber, business_name: selectedBusiness, role: 'user', content: incomingMsg }
     ]);
+
+    // ── PARSE [BUTTONS: ...] DIRECTIVE FROM AI RESPONSE ──
+    const buttonDirectiveMatch = aiResponse.match(/\[BUTTONS:\s*([^\]]+)\]/i);
+    if (buttonDirectiveMatch) {
+        const buttonTitles = buttonDirectiveMatch[1].split(',').map(b => b.trim()).filter(Boolean).slice(0, 3); // WhatsApp max 3 buttons
+        // Remove the directive from the message text
+        const messageText = aiResponse.replace(/\[BUTTONS:\s*[^\]]+\]/gi, '').trim();
+        
+        if (buttonTitles.length > 0 && messageText) {
+            const buttons = buttonTitles.map((title, i) => ({
+                id: 'ai_btn_' + i + '_' + title.toLowerCase().replace(/\s+/g, '_'),
+                title: title.slice(0, 20)
+            }));
+            
+            // Send as interactive buttons
+            const sent = await sendInteractiveButtons(fromNumber, messageText, buttons);
+            if (sent) {
+                // Store in conversation history
+                await supabase.from('conversation_history').insert([
+                    { customer_phone: fromNumber, business_name: selectedBusiness, role: 'assistant', content: aiResponse }
+                ]);
+                return ''; // Buttons already sent
+            }
+            // If button send failed, fall through to text
+            aiResponse = messageText;
+        }
+    }
 
     // ── CART UPDATE ──
     if (aiResponse.includes('CART_UPDATE:')) {
@@ -2928,7 +2967,7 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
                 }
                 
                 // TASK 6 — Ensure momo_number and momo_network saved on order
-                const { detectNetwork } = require('./detectNetwork');
+                const { detectNetwork } = require('../utils/detectNetwork');
                 const detectedNetwork = momoNumber ? detectNetwork(momoNumber) : null;
                 const networkLower = detectedNetwork ? detectedNetwork.toLowerCase() : null;
                 

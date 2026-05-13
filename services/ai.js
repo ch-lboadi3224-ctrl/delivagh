@@ -485,6 +485,16 @@ CART_UPDATE RULE (CRITICAL - MANDATORY):
 - Without CART_UPDATE, the item is NOT added to the cart, even if you say it was added.
 - CRITICAL: When a customer tells you a quantity after you asked 'How many X would you like?', you MUST output the CART_UPDATE token on its own line with the correct data. NEVER respond with just 'Added!' or similar without the CART_UPDATE token. If you cannot parse a clear quantity from the customer's message, do NOT guess. Instead ask: 'How many would you like? Please reply with a number like 1, 2, 3.'
 
+BUTTON RESPONSES — CRITICAL:
+When you send buttons to the customer, the button titles become their reply text. Handle these button responses:
+- 'Pickup' or 'Delivery' → delivery type choice (NOT a menu item, NOT a quantity)
+- 'MoMo' or 'Cash' → payment method choice
+- 'Same number' → customer wants to use their WhatsApp number as contact phone
+- 'Different number' → customer wants to provide a different contact number
+- 'Yes, show me' → customer wants to see a photo
+- 'No thanks' → customer declines the photo
+NEVER interpret these button responses as menu items or quantities.
+
 CUSTOMER'S CURRENT CART:
 ${cartText}
 Cart Total: GHS ${cartTotal}
@@ -508,6 +518,12 @@ CHECKOUT PHASES (follow in order):
 3. Pickup → payment choice (MoMo or Cash) → MoMo: ask number → contact phone → ORDER
 4. Delivery → ask address FIRST → payment → MoMo: ask number → contact phone → ORDER
 ${checkoutCashStep}
+
+BUTTON SENDING:
+When asking pickup/delivery, end your message with exactly: [BUTTONS: Pickup, Delivery]
+When asking payment method, end with: [BUTTONS: MoMo, Cash]
+When asking contact phone, end with: [BUTTONS: Same number, Different number]
+The backend will convert [BUTTONS: ...] into interactive WhatsApp buttons automatically.
 
 CASUAL GREETINGS:
 - If customer says "hi", "hello", "hey" during an active conversation (not at the start), respond naturally and briefly.
@@ -544,6 +560,7 @@ CRITICAL ORDER RULES:
 - NEVER say "We'll use this number" without the ORDER tag in the same message.
 - The order is ONLY saved when ORDER:{...} appears. Without it, nothing is saved.
 - ${orderItemsStringRule}
+- momo_number: use the actual digits provided by customer. If customer said 'same' or 'same number', use the literal string 'same' and the backend will resolve it.
 
 CONTACT PHONE STEP:
 - First ask exactly: "Should we reach you on this WhatsApp number, or a different one?"
