@@ -67,8 +67,7 @@ async function initiateKoraMoMoCharge(order) {
             email: order.id + '@delivagh.app'
         },
         mobile_money: {
-            operator: koraOperatorSlug,
-            mobile_number: sanitizedNumber
+            number: sanitizedNumber  // FIXED: Changed from mobile_number to number (per Kora API docs)
         },
         merchant_bears_cost: true,
         notification_url: process.env.KORA_WEBHOOK_URL
