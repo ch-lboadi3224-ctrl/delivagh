@@ -98,52 +98,54 @@ async function initiateKoraMoMoCharge(order) {
         
         // CASE 2: OTP
         if (authModel === 'OTP') {
-            console.log('[Kora] OTP required for order:', order.id, '— submitting sandbox OTP');
+            console.log('[Kora] OTP required for order:', order.id);
             
-            // SANDBOX_ONLY: Auto-submit OTP in non-production environments
-            // In production, customer must provide OTP via bot before calling authorize endpoint
-            const isProduction = process.env.NODE_ENV === 'production';
-            
-            if (isProduction) {
-                // TODO: Implement real OTP collection flow in production
-                console.log('[Kora] OTP auth_model received in production — OTP collection not yet implemented | order:', order.id);
-                console.log('[Kora] Returning charge data without authorize call — implement OTP collection flow');
-                return chargeData;
-            }
-            
-            try {
-                const authorizeResponse = await axios.post(
-                    'https://api.korapay.com/merchant/api/v1/charges/mobile-money/authorize',
-                    {
-                        reference: transactionRef,
-                        token: '123456' // SANDBOX_ONLY: hardcoded test OTP
-                    },
-                    {
-                        headers: {
-                            'Authorization': `Bearer ${process.env.KORA_SECRET_KEY}`,
-                            'Content-Type': 'application/json'
+            // SANDBOX_ONLY: remove in production
+            // In production, if auth_model === "OTP", the customer must provide
+            // the OTP via the bot before calling the authorize endpoint.
+            // Check KORA_ENV or NODE_ENV before auto-submitting.
+            if (process.env.NODE_ENV !== 'production') {
+                // Sandbox environment - auto-submit test OTP
+                console.log('[Kora] Sandbox mode - auto-submitting test OTP');
+                
+                try {
+                    const authorizeResponse = await axios.post(
+                        'https://api.korapay.com/merchant/api/v1/charges/mobile-money/authorize',
+                        {
+                            reference: transactionRef,
+                            token: '123456' // SANDBOX_ONLY: hardcoded test OTP
                         },
-                        timeout: 15000
+                        {
+                            headers: {
+                                'Authorization': `Bearer ${process.env.KORA_SECRET_KEY}`,
+                                'Content-Type': 'application/json'
+                            },
+                            timeout: 15000
+                        }
+                    );
+
+                    const authorizeData = authorizeResponse.data.data || authorizeResponse.data;
+                    const newAuthModel = authorizeData.auth_model;
+
+                    if (newAuthModel === 'STK_PROMPT') {
+                        console.log('[Kora] OTP accepted, STK prompt sent | order:', order.id);
+                    } else if (newAuthModel === 'REDIRECT') {
+                        console.log('[Kora] REDIRECT auth model returned | order:', order.id, '| this may require additional handling in production');
+                    } else {
+                        console.log('[Kora] Unexpected auth_model after OTP:', newAuthModel, '| order:', order.id);
                     }
-                );
 
-                const authorizeData = authorizeResponse.data.data || authorizeResponse.data;
-                const newAuthModel = authorizeData.auth_model;
-
-                if (newAuthModel === 'STK_PROMPT') {
-                    console.log('[Kora] OTP accepted, STK prompt sent | order:', order.id);
-                } else if (newAuthModel === 'REDIRECT') {
-                    console.log('[Kora] REDIRECT auth model returned | order:', order.id, '| this may require additional handling in production');
-                } else {
-                    console.log('[Kora] Unexpected auth_model after OTP:', newAuthModel, '| order:', order.id);
+                    return authorizeData;
+                } catch (authorizeError) {
+                    const errorMsg = authorizeError.response?.data?.message || authorizeError.message;
+                    console.log('[Kora] Authorize call failed:', errorMsg);
+                    // Do not throw — return the original charge data
+                    return chargeData;
                 }
-
-                return authorizeData;
-            } catch (authorizeError) {
-                const errorMsg = authorizeError.response?.data?.message || authorizeError.message;
-                console.log('[Kora] Authorize call failed:', errorMsg);
-                // Do not throw — return the original charge data
-                return chargeData;
+            } else {
+                // Production environment - OTP collection not yet implemented
+                // TODO: implement real OTP collection flow if needed
+                throw new Error('[Kora] OTP auth_model received in production — OTP collection not yet implemented');
             }
         }
         
