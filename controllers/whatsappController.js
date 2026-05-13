@@ -1720,84 +1720,86 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
         }
     }
 
+    // MOMO_FLOW_LEGACY: removed - STK now fires from /whatsapp/notify and auto-accept flow
+    // See utils/koraHelper.js triggerKoraIfMomo()
     // ── STEP 2: MOMO NUMBER COLLECTION ──
-    if (sessionPhase === 'awaiting_momo_number') {
-        // FIX 4 — Check if momo_number already collected during checkout
-        const pendingOrderId = activeSession?.pending_order_id;
-        if (pendingOrderId) {
-            const { data: order } = await supabase
-                .from('orders')
-                .select('momo_number, total_amount, business_name')
-                .eq('id', pendingOrderId)
-                .single();
-            
-            if (order && order.momo_number && order.momo_number.trim() !== '') {
-                console.log(`[momo-flow] Using pre-collected momo_number: ${order.momo_number}`);
-                
-                // Skip collection, proceed directly to charge
-                const { detectMomoNetwork } = require('../services/paystack');
-                const network = detectMomoNetwork(order.momo_number);
-                
-                if (network) {
-                    // Store in session and proceed
-                    await supabase
-                        .from('customer_sessions')
-                        .update({ 
-                            checkout_phase: 'processing_momo_payment',
-                            momo_number: order.momo_number,
-                            momo_network: network
-                        })
-                        .eq('customer_phone', fromNumber)
-                        .eq('business_name', selectedBusiness);
-                    
-                    // Initiate charge (code continues below)
-                    const momoNumber = order.momo_number;
-                    // Fall through to charge initiation
-                } else {
-                    console.log('[momo-flow] Could not detect network for pre-collected number');
-                    // Ask for number again
-                }
-            }
-        }
-        
-        const { detectMomoNetwork } = require('../services/paystack');
-        const momoNumber = incomingMsg.trim();
-        const network = detectMomoNetwork(momoNumber);
-        
-        console.log('[momo-flow] Customer sent MoMo number:', momoNumber, 'detected network:', network);
-        
-        if (network) {
-            // Network detected, proceed to charge
-            const pendingOrderId = activeSession?.pending_order_id;
-            if (!pendingOrderId) {
-                console.error('[momo-flow] No pending_order_id in session');
-                return 'Sorry, I couldn\'t find your pending order. Please contact support.';
-            }
-            
-            // Store MoMo number and network in session
-            await supabase
-                .from('customer_sessions')
-                .update({ 
-                    checkout_phase: 'processing_momo_payment',
-                    momo_number: momoNumber,
-                    momo_network: network
-                })
-                .eq('customer_phone', fromNumber)
-                .eq('business_name', selectedBusiness);
-            
-            // Initiate charge
-            try {
-                const { data: order } = await supabase
-                    .from('orders')
-                    .select('total_amount, business_name')
-                    .eq('id', pendingOrderId)
-                    .single();
-                
-                if (!order) {
-                    console.error('[momo-flow] Order not found:', pendingOrderId);
-                    return 'Sorry, I couldn\'t find your order. Please contact support.';
-                }
-                
+    // if (sessionPhase === 'awaiting_momo_number') {
+    //     // FIX 4 — Check if momo_number already collected during checkout
+    //     const pendingOrderId = activeSession?.pending_order_id;
+    //     if (pendingOrderId) {
+    //         const { data: order } = await supabase
+    //             .from('orders')
+    //             .select('momo_number, total_amount, business_name')
+    //             .eq('id', pendingOrderId)
+    //             .single();
+    //         
+    //         if (order && order.momo_number && order.momo_number.trim() !== '') {
+    //             console.log(`[momo-flow] Using pre-collected momo_number: ${order.momo_number}`);
+    //             
+    //             // Skip collection, proceed directly to charge
+    //             const { detectMomoNetwork } = require('../services/paystack');
+    //             const network = detectMomoNetwork(order.momo_number);
+    //             
+    //             if (network) {
+    //                 // Store in session and proceed
+    //                 await supabase
+    //                     .from('customer_sessions')
+    //                     .update({ 
+    //                         checkout_phase: 'processing_momo_payment',
+    //                         momo_number: order.momo_number,
+    //                         momo_network: network
+    //                     })
+    //                     .eq('customer_phone', fromNumber)
+    //                     .eq('business_name', selectedBusiness);
+    //                 
+    //                 // Initiate charge (code continues below)
+    //                 const momoNumber = order.momo_number;
+    //                 // Fall through to charge initiation
+    //             } else {
+    //                 console.log('[momo-flow] Could not detect network for pre-collected number');
+    //                 // Ask for number again
+    //             }
+    //         }
+    //     }
+    //     
+    //     const { detectMomoNetwork } = require('../services/paystack');
+    //     const momoNumber = incomingMsg.trim();
+    //     const network = detectMomoNetwork(momoNumber);
+    //     
+    //     console.log('[momo-flow] Customer sent MoMo number:', momoNumber, 'detected network:', network);
+    //     
+    //     if (network) {
+    //         // Network detected, proceed to charge
+    //         const pendingOrderId = activeSession?.pending_order_id;
+    //         if (!pendingOrderId) {
+    //             console.error('[momo-flow] No pending_order_id in session');
+    //             return 'Sorry, I couldn\'t find your pending order. Please contact support.';
+    //         }
+    //         
+    //         // Store MoMo number and network in session
+    //         await supabase
+    //             .from('customer_sessions')
+    //             .update({ 
+    //                 checkout_phase: 'processing_momo_payment',
+    //                 momo_number: momoNumber,
+    //                 momo_network: network
+    //             })
+    //             .eq('customer_phone', fromNumber)
+    //             .eq('business_name', selectedBusiness);
+    //         
+    //         // Initiate charge
+    //         try {
+    //             const { data: order } = await supabase
+    //                 .from('orders')
+    //                 .select('total_amount, business_name')
+    //                 .eq('id', pendingOrderId)
+    //                 .single();
+    //             
+    //             if (!order) {
+    //                 console.error('[momo-flow] Order not found:', pendingOrderId);
+    //                 return 'Sorry, I couldn\'t find your order. Please contact support.';
+    //             }
+    //             
                 // Fetch vendor split code (graceful fallback if missing)
                 let splitCode = null;
                 try {
@@ -2959,14 +2961,29 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
                 const initialStatus = settings.auto_accept ? 'confirmed' : 'pending';
                 const orderCustomerName = await resolveCustomerNameForOrder(fromNumber, selectedBusiness, customerName);
                 
+                // TASK 5 — Fix contact_phone "same" being saved to orders
                 // Use draft_contact_phone from session if available, otherwise use order.contact_phone
                 const contactPhoneHint = (activeSession && activeSession.draft_contact_phone) || order.contact_phone;
-                const contactPhone = resolveContactPhoneForOrder(fromNumber, contactPhoneHint);
+                let resolvedContactPhone = resolveContactPhoneForOrder(fromNumber, contactPhoneHint);
+                
+                // Additional check: if still "same" or empty, use WhatsApp number
+                if (!resolvedContactPhone || 
+                    resolvedContactPhone.toLowerCase() === 'same' || 
+                    resolvedContactPhone.toLowerCase() === 'same number') {
+                    resolvedContactPhone = fromNumber.replace('whatsapp:+', '').replace('whatsapp:', '').replace('+', '');
+                }
+                
+                // TASK 6 — Ensure momo_number and momo_network saved on order
+                const { detectNetwork } = require('./detectNetwork');
+                const detectedNetwork = momoNumber ? detectNetwork(momoNumber) : null;
+                const networkLower = detectedNetwork ? detectedNetwork.toLowerCase() : null;
+                
+                console.log('[order-save] momo_number:', momoNumber || 'none', '| momo_network:', networkLower || 'none');
 
                 const orderPayload = {
                     customer_phone: fromNumber,
                     customer_name: orderCustomerName,
-                    contact_phone: contactPhone,
+                    contact_phone: resolvedContactPhone,
                     items: order.items,
                     status: initialStatus,
                     payment_status: 'unpaid',
@@ -2991,7 +3008,8 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
                         return liveTotal > 0 ? liveTotal : parseFloat(order.total) || null;
                     })(),
                     payment_method: order.payment_method || 'cash',
-                    momo_number: momoNumber || null
+                    momo_number: momoNumber || null,
+                    momo_network: networkLower || null
                 };
 
                 let savedOrder = null;
@@ -3088,33 +3106,15 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
                         } catch (_) {}
                         
                         if (order.payment_method === 'momo') {
-                            try {
-                                const { initializePayment } = require('../services/paystack');
-                                const customerEmail = fromNumber.replace('whatsapp:', '').replace('+', '').replace(/\D/g, '') + '@delivagh.com';
-                                const totalAmount = parseFloat(order.total) || 0;
-                                if (totalAmount > 0) {
-                                    const { data: bizData } = await supabase.from('businesses').select('split_code').eq('name', selectedBusiness).single();
-                                    const splitCode = bizData?.split_code || null;
-                                    const payment = await initializePayment(customerEmail, totalAmount, orderId, fromNumber.replace('whatsapp:', ''), splitCode);
-                                    if (payment && payment.authorization_url) {
-                                        const confirmMsg = '✅ Your order #' + shortId + ' has been confirmed!\n\nPlease pay GHS ' + order.total + ' here:\n' + payment.authorization_url + contactLine;
-                                        await sendWhatsApp(fromNumber, confirmMsg);
-                                        console.log('[auto-accept] MoMo confirmation sent with payment link');
-                                    } else {
-                                        console.log('[auto-accept] Payment link generation failed, sending basic confirmation');
-                                        const confirmMsg = '✅ Your order #' + shortId + ' has been confirmed! 🎉' + contactLine;
-                                        await sendWhatsApp(fromNumber, confirmMsg);
-                                    }
-                                } else {
-                                    console.log('[auto-accept] Total amount is 0, sending basic confirmation');
-                                    const confirmMsg = '✅ Your order #' + shortId + ' has been confirmed! 🎉' + contactLine;
-                                    await sendWhatsApp(fromNumber, confirmMsg);
-                                }
-                            } catch (e) {
-                                console.log('[auto-accept] Payment error:', e.message, '- sending basic confirmation');
-                                const confirmMsg = '✅ Your order #' + shortId + ' has been confirmed! 🎉' + contactLine;
-                                await sendWhatsApp(fromNumber, confirmMsg);
-                            }
+                            // MoMo order auto-confirm - send confirmation message
+                            const confirmMsg = '✅ Your order #' + shortId + ' has been confirmed! 🎉\n\nWe\'ll send you a payment prompt shortly.' + contactLine;
+                            await sendWhatsApp(fromNumber, confirmMsg);
+                            console.log('[auto-accept] MoMo confirmation sent');
+                            
+                            // TASK 3 — Wire triggerKoraIfMomo into auto-accept flow
+                            const { triggerKoraIfMomo } = require('../utils/koraHelper');
+                            console.log('[auto-accept] Kora trigger called for order:', orderId);
+                            await triggerKoraIfMomo(orderId);
                         } else {
                             // Cash order auto-confirm
                             const confirmMsg = '✅ Your order #' + shortId + ' has been confirmed! 🎉\nPlease have GHS ' + order.total + ' ready on ' + (order.delivery_type === 'delivery' ? 'delivery' : 'pickup') + '.' + contactLine;
@@ -3499,20 +3499,8 @@ async function notifyCustomer(req, res) {
                 // Cash payment flow
                 message = 'Your order has been accepted! 🎉\n\nPlease have GHS ' + totalAmount.toFixed(2) + ' ready on ' + (deliveryType === 'pickup' ? 'pickup' : 'delivery') + '. We\'ll keep you updated!' + vendorContact;
             } else if (paymentMethod === 'momo') {
-                // MoMo payment flow - ask for number
-                message = 'Your order has been accepted! 🎉\n\nTo complete your order, please reply with your MoMo number so we can send you a payment prompt.' + vendorContact;
-                
-                // Set session state to awaiting MoMo number
-                await supabase
-                    .from('customer_sessions')
-                    .update({ 
-                        checkout_phase: 'awaiting_momo_number',
-                        pending_order_id: orderId 
-                    })
-                    .eq('customer_phone', customerPhone)
-                    .eq('business_name', businessName);
-                
-                console.log('[momo-flow] Set session to awaiting_momo_number for order:', orderId);
+                // MoMo payment flow - confirmation message only (STK push handled by triggerKoraIfMomo)
+                message = 'Your order has been accepted! 🎉\n\nWe\'ll send you a payment prompt shortly.' + vendorContact;
             } else {
                 // Fallback for other payment methods
                 const { initializePayment } = require('../services/paystack');
@@ -3552,6 +3540,14 @@ async function notifyCustomer(req, res) {
 
     try {
         await sendWhatsApp(customerPhone, message);
+        
+        // TASK 2 — Wire triggerKoraIfMomo into /whatsapp/notify
+        if (status === 'confirmed') {
+            const { triggerKoraIfMomo } = require('../utils/koraHelper');
+            console.log('[notify] Kora trigger called for confirmed order:', orderId);
+            await triggerKoraIfMomo(orderId);
+        }
+        
         res.json({ success: true });
     } catch (e) {
         console.log('notifyCustomer sendWhatsApp error:', { status, orderId, deliveryType, customerPhone, error: e?.message || e });

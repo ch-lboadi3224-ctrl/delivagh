@@ -1,0 +1,115 @@
+const supabase = require('../services/supabase');
+const { initiateKoraMoMoCharge } = require('../services/koraPayment');
+const { detectNetwork } = require('./detectNetwork');
+const { sendWhatsApp } = require('../services/whatsappSend');
+
+/**
+ * Trigger Kora MoMo charge if order is MoMo payment
+ * Called from both auto-accept flow and manual vendor confirm flow
+ * @param {string} orderId - Order UUID
+ */
+async function triggerKoraIfMomo(orderId) {
+    // GUARD 1 — Fetch order
+    const { data: order, error: orderError } = await supabase
+        .from('orders')
+        .select('*')
+        .eq('id', orderId)
+        .single();
+    
+    if (orderError || !order) {
+        console.log('[kora-helper] Order not found:', orderId);
+        return;
+    }
+    
+    // GUARD 2 — Only MoMo orders
+    if (order.payment_method !== 'momo') {
+        console.log(`[kora-helper] Order ${orderId} is not MoMo — skipping`);
+        return;
+    }
+    
+    // GUARD 3 — Must have valid momo_number
+    if (!order.momo_number || order.momo_number === 'same' || order.momo_number.trim() === '') {
+        console.log(`[kora-helper] Order ${orderId} has no valid momo_number — skipping`);
+        return;
+    }
+    
+    // GUARD 4 — Don't charge if already paid
+    if (order.payment_status === 'paid') {
+        console.log(`[kora-helper] Order ${orderId} already paid — skipping`);
+        return;
+    }
+    
+    // GUARD 5 — Don't charge if already processing
+    if (order.payment_status === 'processing') {
+        console.log(`[kora-helper] Order ${orderId} already processing — skipping`);
+        return;
+    }
+    
+    // DETECT NETWORK
+    const network = order.momo_network || detectNetwork(order.momo_number);
+    const networkLower = (network || '').toLowerCase();
+    
+    // If order.momo_network was missing, update it in Supabase
+    if (!order.momo_network && networkLower) {
+        await supabase
+            .from('orders')
+            .update({ momo_network: networkLower })
+            .eq('id', orderId);
+        console.log(`[kora-helper] Updated order ${orderId} with network: ${networkLower}`);
+    }
+    
+    // GUARD 6 — AirtelTigo uses manual flow
+    if (networkLower === 'airteltigo') {
+        console.log(`[kora-helper] AirtelTigo — manual payment applies for order ${orderId}`);
+        return;
+    }
+    
+    // GUARD 7 — Only MTN and Telecel go through Kora
+    if (networkLower !== 'mtn' && networkLower !== 'telecel') {
+        console.log(`[kora-helper] Unknown network ${network} — skipping order ${orderId}`);
+        return;
+    }
+    
+    // MARK AS PROCESSING (prevents double charge)
+    await supabase
+        .from('orders')
+        .update({ payment_status: 'processing' })
+        .eq('id', orderId);
+    
+    console.log(`[kora-helper] Marked order ${orderId} as processing`);
+    
+    // INITIATE KORA CHARGE
+    try {
+        const orderWithNetwork = { ...order, momo_network: networkLower };
+        const koraResult = await initiateKoraMoMoCharge(orderWithNetwork);
+        
+        const transactionRef = koraResult.transaction_reference || koraResult.reference;
+        const authModel = koraResult.auth_model;
+        
+        console.log(`[kora-helper] STK push sent | order: ${orderId} | network: ${networkLower} | ref: ${transactionRef} | auth_model: ${authModel}`);
+        
+        // Send WhatsApp message to customer
+        const momoDisplay = order.momo_number.slice(-4);
+        await sendWhatsApp(
+            order.customer_phone,
+            `💳 A payment prompt has been sent to your MoMo number ending in ${momoDisplay}.\n\nPlease check your phone and enter your PIN to complete payment 🙏`
+        );
+        
+        console.log(`[kora-helper] Payment prompt message sent to customer for order ${orderId}`);
+        
+    } catch (chargeErr) {
+        console.error(`[kora-helper] Charge failed for order ${orderId}:`, chargeErr.message);
+        
+        // Revert payment_status back to "unpaid"
+        await supabase
+            .from('orders')
+            .update({ payment_status: 'unpaid' })
+            .eq('id', orderId);
+        
+        console.log(`[kora-helper] Reverted order ${orderId} to unpaid status`);
+        
+        // Do NOT re-throw — caller must not crash
+    }
+}
+
+module.exports = { triggerKoraIfMomo };
