@@ -135,6 +135,7 @@ async function sendBusinessSelection(fromNumber, businesses, isReset = false) {
 
 
 const { detectAndSaveCorrection, trackPopularItem, trackFrequentQuestion } = require('../services/learningService');
+const { extractQuantity } = require('../utils/quantityExtractor'); // FIX 1
 const {
     normalizeTypos,
     sanitizeUserInput,
@@ -148,12 +149,41 @@ const {
 const Groq = require('groq-sdk');
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
 
+// FIX 3 — Message deduplication at module level (persists across requests)
+const processedMsgIds = new Map(); // messageId → timestamp
+
+// Cleanup old message IDs every 5 minutes to prevent memory leak
+setInterval(() => {
+    const cutoff = Date.now() - 60000; // 60 seconds
+    let cleaned = 0;
+    for (const [id, ts] of processedMsgIds.entries()) {
+        if (ts < cutoff) {
+            processedMsgIds.delete(id);
+            cleaned++;
+        }
+    }
+    if (cleaned > 0) {
+        console.log(`[dedup] Cleaned ${cleaned} old message IDs from memory`);
+    }
+}, 5 * 60 * 1000); // Run every 5 minutes
+
 const metaMessageTail = new Map();
 const seenMetaMessageIds = new Set();
 const lastProcessedMetaTimestamp = new Map();
 
 function shouldProcessMetaMessageId(messageId) {
     if (!messageId) return true;
+    
+    // FIX 3 — Check module-level deduplication map
+    if (processedMsgIds.has(messageId)) {
+        console.log('[dedup] Duplicate message ignored:', messageId);
+        return false;
+    }
+    
+    // Mark as processed with current timestamp
+    processedMsgIds.set(messageId, Date.now());
+    
+    // Also keep the old Set for backward compatibility (will be cleaned by interval)
     if (seenMetaMessageIds.has(messageId)) return false;
     seenMetaMessageIds.add(messageId);
     setTimeout(() => seenMetaMessageIds.delete(messageId), 5 * 60 * 1000);
@@ -1042,6 +1072,63 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
         return 'You selected ' + matchedBiz.business_name + '! 🎉\n\nWhat\'s your name? 😊';
     }
 
+    // ── FIX 2: CHECK FOR EXISTING ACTIVE ORDER (prevent stuck orders) ──
+    if (selectedBusiness && customerName) {
+        const { data: existingOrders } = await supabase
+            .from('orders')
+            .select('id, status, payment_status, created_at')
+            .eq('customer_phone', fromNumber)
+            .eq('business_name', selectedBusiness)
+            .order('created_at', { ascending: false })
+            .limit(1);
+        
+        if (existingOrders && existingOrders.length > 0) {
+            const order = existingOrders[0];
+            const orderAge = Date.now() - new Date(order.created_at).getTime();
+            const twoHoursMs = 2 * 60 * 60 * 1000;
+            
+            // Terminal statuses that should NOT block
+            const terminalStatuses = ['delivered', 'rejected', 'cancelled'];
+            const failedPayment = order.payment_status === 'failed';
+            
+            // Case C — Order older than 2 hours
+            if (orderAge > twoHoursMs) {
+                console.log(`[order-block] Ignoring stale order ${order.id} older than 2hrs`);
+                // Don't block - let customer proceed
+            }
+            // Case B — Terminal status or failed payment
+            else if (terminalStatuses.includes(order.status) || failedPayment) {
+                console.log(`[order-block] Order ${order.id} is terminal (${order.status}) or failed payment - not blocking`);
+                // Don't block - let customer proceed
+            }
+            // Case A — Active order (pending or confirmed)
+            else if (order.status === 'pending' || order.status === 'confirmed') {
+                // Check if customer is trying to cancel/start new order
+                const cancelPatterns = /new order|cancel|start fresh|start over|start again/i;
+                if (cancelPatterns.test(incomingMsg)) {
+                    console.log(`[order-block] Customer wants to cancel order ${order.id} and start fresh`);
+                    
+                    // Cancel the existing order
+                    await supabase
+                        .from('orders')
+                        .update({ status: 'cancelled' })
+                        .eq('id', order.id);
+                    
+                    // Clear session
+                    await supabase.from('customer_sessions').delete().eq('customer_phone', fromNumber);
+                    await supabase.from('conversation_history').delete().eq('customer_phone', fromNumber);
+                    await supabase.from('carts').delete().eq('customer_phone', fromNumber);
+                    
+                    return "Your previous order has been cancelled. Let's start fresh — type 'menu' to order 🛍️";
+                } else {
+                    // Block with helpful message
+                    console.log(`[order-block] Blocking customer with active order ${order.id}`);
+                    return "You have an active order with us! Type 'status' to check it, or 'new order' to cancel it and start fresh.";
+                }
+            }
+        }
+    }
+
     // ── NAME COLLECTION ──
     if (!customerName) {
         if (isExplicitMenuKeyword(msgLower)) return await buildMenuReplyForBusiness(selectedBusiness);
@@ -1635,6 +1722,44 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
 
     // ── STEP 2: MOMO NUMBER COLLECTION ──
     if (sessionPhase === 'awaiting_momo_number') {
+        // FIX 4 — Check if momo_number already collected during checkout
+        const pendingOrderId = activeSession?.pending_order_id;
+        if (pendingOrderId) {
+            const { data: order } = await supabase
+                .from('orders')
+                .select('momo_number, total_amount, business_name')
+                .eq('id', pendingOrderId)
+                .single();
+            
+            if (order && order.momo_number && order.momo_number.trim() !== '') {
+                console.log(`[momo-flow] Using pre-collected momo_number: ${order.momo_number}`);
+                
+                // Skip collection, proceed directly to charge
+                const { detectMomoNetwork } = require('../services/paystack');
+                const network = detectMomoNetwork(order.momo_number);
+                
+                if (network) {
+                    // Store in session and proceed
+                    await supabase
+                        .from('customer_sessions')
+                        .update({ 
+                            checkout_phase: 'processing_momo_payment',
+                            momo_number: order.momo_number,
+                            momo_network: network
+                        })
+                        .eq('customer_phone', fromNumber)
+                        .eq('business_name', selectedBusiness);
+                    
+                    // Initiate charge (code continues below)
+                    const momoNumber = order.momo_number;
+                    // Fall through to charge initiation
+                } else {
+                    console.log('[momo-flow] Could not detect network for pre-collected number');
+                    // Ask for number again
+                }
+            }
+        }
+        
         const { detectMomoNetwork } = require('../services/paystack');
         const momoNumber = incomingMsg.trim();
         const network = detectMomoNetwork(momoNumber);
@@ -1816,6 +1941,90 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
                     );
                     
                     return ''; // Message already sent
+                }
+                
+                // FIX 5 — Handle Kora minimum amount error
+                if (paymentRoute.method === 'kora_minimum_error') {
+                    console.log('[kora] Order below GHS 10 minimum, switching to cash payment');
+                    
+                    // Update order to cash payment
+                    await supabase
+                        .from('orders')
+                        .update({
+                            payment_method: 'cash',
+                            payment_status: 'pending'
+                        })
+                        .eq('id', pendingOrderId);
+                    
+                    // Clear checkout phase
+                    await supabase
+                        .from('customer_sessions')
+                        .update({ 
+                            checkout_phase: null, 
+                            pending_order_id: null,
+                            momo_number: null,
+                            momo_network: null
+                        })
+                        .eq('customer_phone', fromNumber)
+                        .eq('business_name', selectedBusiness);
+                    
+                    return `Your order total is under GHS 10 which is below the minimum for MoMo payments. Please pay cash on pickup/delivery instead. Your order is confirmed! 🎉`;
+                }
+                
+                // FIX 7 — Handle Kora timeout error
+                if (paymentRoute.method === 'kora_timeout_error') {
+                    console.log('[kora] Payment request timed out');
+                    
+                    // Update order to cash payment as fallback
+                    await supabase
+                        .from('orders')
+                        .update({
+                            payment_method: 'cash',
+                            payment_status: 'pending'
+                        })
+                        .eq('id', pendingOrderId);
+                    
+                    // Clear checkout phase
+                    await supabase
+                        .from('customer_sessions')
+                        .update({ 
+                            checkout_phase: null, 
+                            pending_order_id: null,
+                            momo_number: null,
+                            momo_network: null
+                        })
+                        .eq('customer_phone', fromNumber)
+                        .eq('business_name', selectedBusiness);
+                    
+                    return `The payment request is taking longer than expected. Please try again in a moment, or pay cash on pickup/delivery. Your order is confirmed either way! 🎉`;
+                }
+                
+                // Handle generic Kora errors
+                if (paymentRoute.method === 'kora_error') {
+                    console.error('[kora] Payment error:', paymentRoute.error);
+                    
+                    // Update order to cash payment as fallback
+                    await supabase
+                        .from('orders')
+                        .update({
+                            payment_method: 'cash',
+                            payment_status: 'pending'
+                        })
+                        .eq('id', pendingOrderId);
+                    
+                    // Clear checkout phase
+                    await supabase
+                        .from('customer_sessions')
+                        .update({ 
+                            checkout_phase: null, 
+                            pending_order_id: null,
+                            momo_number: null,
+                            momo_network: null
+                        })
+                        .eq('customer_phone', fromNumber)
+                        .eq('business_name', selectedBusiness);
+                    
+                    return `Sorry, we couldn't process your MoMo payment. Please pay cash on pickup/delivery instead. Your order is confirmed! 🎉`;
                 }
                 
                 // PAYSTACK_DISABLED: MTN network - use existing STK push flow
@@ -2522,66 +2731,66 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
         }
     }
     
-    // ── ENHANCED QUANTITY DETECTION (handles natural language) ──
-    // If last bot message asked "How many X would you like?" and customer replied with a quantity,
+    // ── FIX 1: ENHANCED QUANTITY DETECTION (handles natural language) ──
+    // If pending_item is set in session and customer replied with a quantity,
     // but AI didn't output CART_UPDATE, force it here
-    if (!aiResponse) {
-        const lastBotMessage = [...conversationHistory].reverse().find(h => h.role === 'assistant');
-        if (lastBotMessage && /how many (.+?) would you like/i.test(lastBotMessage.content)) {
-            const msgTrimmed = messageForAi.trim().toLowerCase();
+    if (!aiResponse && activeSession?.pending_item) {
+        const msgTrimmed = messageForAi.trim();
+        
+        // FIX 1 — Use extractQuantity utility to handle natural language
+        const quantity = extractQuantity(msgTrimmed);
+        
+        if (quantity) {
+            const itemName = activeSession.pending_item;
             
-            // First try plain number
-            const plainNum = /^\d+$/.test(msgTrimmed) ? parseInt(msgTrimmed, 10) : null;
+            console.log(`[quantity-fallback] Natural language qty detected: '${messageForAi}' → ${quantity} for pending_item: ${itemName}`);
             
-            // Then try extracting number from natural language
-            // Matches: "just 1", "only 2", "x3", "1 please", etc.
-            const nlMatch = msgTrimmed.match(/\b(?:just|only|x)?\s*(\d+)\b/i);
+            // Find item in menu to get price (case-insensitive search)
+            const menuItem = (menuItems || []).find(m => 
+                m.item_name.toLowerCase() === itemName.toLowerCase()
+            );
             
-            // Also match word numbers: "one", "two", "three", etc.
-            const wordMatch = msgTrimmed.match(/\b(one|two|three|four|five|six|seven|eight|nine|ten)\b/i);
-            const wordToNum = { 
-                one: 1, two: 2, three: 3, four: 4, five: 5, 
-                six: 6, seven: 7, eight: 8, nine: 9, ten: 10 
-            };
-            
-            // Extract quantity from any of the above patterns
-            const extractedQty = plainNum 
-                || (nlMatch?.[1] ? parseInt(nlMatch[1], 10) : null)
-                || (wordMatch?.[1] ? wordToNum[wordMatch[1].toLowerCase()] : null);
-            
-            if (extractedQty && extractedQty >= 1 && extractedQty <= 99) {
-                const quantity = extractedQty;
-                const itemMatch = lastBotMessage.content.match(/how many (.+?) would you like/i);
-                const itemName = itemMatch ? itemMatch[1].trim() : null;
+            if (menuItem) {
+                const price = parseFloat(menuItem.item_price);
+                const total = (price * quantity).toFixed(2);
                 
-                if (itemName) {
-                    console.log('[quantity-fallback] Detected quantity response:', quantity, 'for item:', itemName, '| original message:', messageForAi);
-                    
-                    // Find item in menu to get price (case-insensitive search)
-                    const menuItem = (menuItems || []).find(m => 
-                        m.item_name.toLowerCase() === itemName.toLowerCase()
-                    );
-                    
-                    if (menuItem) {
-                        const price = parseFloat(menuItem.item_price);
-                        const total = (price * quantity).toFixed(2);
-                        
-                        console.log('[quantity-fallback] Found menu item, price:', price, 'total:', total);
-                        
-                        // Build CART_UPDATE response with the actual menu item name (proper casing)
-                        aiResponse = `Got it! 🛒\nCART_UPDATE:{"items":[{"name":"${menuItem.item_name}","price":${price},"qty":${quantity}}]}\n${quantity}x ${menuItem.item_name} - GHS ${total}\nTotal: GHS ${total}\n\nAdded! Type 'menu' to add more or 'checkout' when ready.`;
-                        
-                        console.log('[quantity-fallback] Generated CART_UPDATE response');
-                    } else {
-                        console.log('[quantity-fallback] Item not found in menu:', itemName);
-                        // Item not found - let AI handle it but prevent infinite loop
-                        aiResponse = `I couldn't find "${itemName}" in our menu. Please type 'menu' to see available items, or tell me what you'd like to order.`;
-                    }
+                console.log('[quantity-fallback] Found menu item, price:', price, 'total:', total);
+                
+                // Build CART_UPDATE response with the actual menu item name (proper casing)
+                aiResponse = `Got it! 🛒\nCART_UPDATE:{"items":[{"name":"${menuItem.item_name}","price":${price},"qty":${quantity}}]}\n${quantity}x ${menuItem.item_name} - GHS ${total}\nTotal: GHS ${total}\n\nAdded! Type 'menu' to add more or 'checkout' when ready.`;
+                
+                console.log('[quantity-fallback] Generated CART_UPDATE response');
+                
+                // FIX 1 — Clear pending_item from session after use
+                try {
+                    await supabase
+                        .from('customer_sessions')
+                        .update({ pending_item: null })
+                        .eq('customer_phone', fromNumber)
+                        .eq('business_name', selectedBusiness);
+                    console.log('[quantity-fallback] Cleared pending_item from session');
+                } catch (e) {
+                    console.log('[quantity-fallback] Could not clear pending_item:', e.message);
                 }
             } else {
-                // Customer didn't reply with a recognizable quantity - let AI handle it
-                console.log('[quantity-fallback] No valid quantity detected in:', messageForAi, '| letting AI handle');
+                console.log('[quantity-fallback] Item not found in menu:', itemName);
+                // Item not found - let AI handle it but prevent infinite loop
+                aiResponse = `I couldn't find "${itemName}" in our menu. Please type 'menu' to see available items, or tell me what you'd like to order.`;
+                
+                // Clear pending_item to prevent loop
+                try {
+                    await supabase
+                        .from('customer_sessions')
+                        .update({ pending_item: null })
+                        .eq('customer_phone', fromNumber)
+                        .eq('business_name', selectedBusiness);
+                } catch (e) {
+                    console.log('[quantity-fallback] Could not clear pending_item:', e.message);
+                }
             }
+        } else {
+            // Customer didn't reply with a recognizable quantity - let AI handle it
+            console.log('[quantity-fallback] No valid quantity detected in:', messageForAi, '| letting AI handle');
         }
     }
     
@@ -2591,6 +2800,26 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
     }
     
     console.log('AI Response:', aiResponse);
+    
+    // ── FIX 1: PERSIST pending_item WHEN AI ASKS FOR QUANTITY ──
+    // When AI asks "How many X would you like?", save the item name to session
+    if (aiResponse && /how many (.+?) would you like/i.test(aiResponse)) {
+        const match = aiResponse.match(/how many (.+?) would you like/i);
+        const itemName = match ? match[1].trim() : null;
+        if (itemName) {
+            console.log('[pending-item] AI asked for quantity of:', itemName, '- saving to session');
+            try {
+                await supabase
+                    .from('customer_sessions')
+                    .update({ pending_item: itemName })
+                    .eq('customer_phone', fromNumber)
+                    .eq('business_name', selectedBusiness);
+                console.log('[pending-item] Saved to Supabase session');
+            } catch (e) {
+                console.log('[pending-item] Could not save to session:', e.message);
+            }
+        }
+    }
 
     // ── DETECT MENU LISTING IN AI RESPONSE ──
     // If AI is listing menu items OR mentions showing the menu, send interactive list instead

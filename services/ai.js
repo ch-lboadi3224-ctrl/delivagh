@@ -467,7 +467,7 @@ QUANTITY HANDLING (CRITICAL - SMOOTH FLOW):
 - IMMEDIATELY ask: "How many [item name] would you like?" (short and simple)
 - When they reply with a number (e.g., "1", "2", "Just 1", "3 please"), that is the QUANTITY for the item you just asked about.
 - DO NOT ask "How many [number] would you like?" - if they say "1", that IS the quantity, not a new item.
-- Recognize quantity responses: "1", "2", "just 1", "one", "two", "3 please", etc.
+- Recognize quantity responses: "1", "2", "just 1", "one", "two", "3 please", "make e be 2", "abeg 1", etc.
 - After receiving quantity, add that quantity to cart with CART_UPDATE immediately.
 - After adding to cart, show cart summary and say ONLY: "Added! 🛒 Type 'menu' to add more or 'checkout' when ready."
 - Keep it SHORT - 2 lines max after adding to cart
@@ -483,6 +483,7 @@ CART_UPDATE RULE (CRITICAL - MANDATORY):
 - Format: CART_UPDATE:{"items":[{"name":"Item Name","price":35,"qty":1}]}
 - The CART_UPDATE line must appear in your response for the item to actually be added.
 - Without CART_UPDATE, the item is NOT added to the cart, even if you say it was added.
+- CRITICAL: When a customer tells you a quantity after you asked 'How many X would you like?', you MUST output the CART_UPDATE token on its own line with the correct data. NEVER respond with just 'Added!' or similar without the CART_UPDATE token. If you cannot parse a clear quantity from the customer's message, do NOT guess. Instead ask: 'How many would you like? Please reply with a number like 1, 2, 3.'
 
 CUSTOMER'S CURRENT CART:
 ${cartText}

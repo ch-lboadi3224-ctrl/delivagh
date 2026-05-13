@@ -31,32 +31,60 @@ router.post('/webhook', express.json(), async (req, res) => {
 
         // ── ON EVENT "charge.success" ──
         if (event === 'charge.success') {
-            // 1. Update Supabase
+            // FIX 6 — Status message context guard
+            // 1. Fetch the order to check status and get customer info
+            const { data: order } = await supabase
+                .from('orders')
+                .select('customer_phone, business_name, items, total_amount, status')
+                .eq('id', orderId)
+                .single();
+
+            if (!order) {
+                console.warn('[Kora Webhook] Order not found:', orderId);
+                return;
+            }
+
+            // 2. Check if we should send the message based on order status
+            const terminalStatuses = ['cancelled', 'rejected', 'delivered'];
+            if (terminalStatuses.includes(order.status)) {
+                console.log(`[Kora Webhook] Skipping message for order ${orderId} with status: ${order.status}`);
+                // Still update payment status but don't send message
+                await supabase
+                    .from('orders')
+                    .update({ payment_status: 'paid' })
+                    .eq('id', orderId);
+                return;
+            }
+
+            // 3. Update payment status
             await supabase
                 .from('orders')
                 .update({ payment_status: 'paid' })
                 .eq('id', orderId);
 
-            // 2. Fetch the order to get customer_phone
-            const { data: order } = await supabase
-                .from('orders')
-                .select('customer_phone, business_name, items, total_amount')
-                .eq('id', orderId)
-                .single();
+            // 4. Check customer's current session to see if they're mid-conversation
+            const { data: session } = await supabase
+                .from('customer_sessions')
+                .select('business_name')
+                .eq('customer_phone', order.customer_phone)
+                .order('created_at', { ascending: false })
+                .limit(1)
+                .maybeSingle();
 
-            if (order) {
-                // 3. Send WhatsApp confirmation
-                await sendWhatsApp(
-                    order.customer_phone,
-                    `✅ Payment confirmed! GHS ${parseFloat(order.total_amount).toFixed(2)} received.\n\n` +
-                    `Your order is being prepared. Thank you for ordering with us 🙏`
-                );
+            // 5. Prepare message with business name prefix if customer has different active session
+            let message = `✅ Payment confirmed! GHS ${parseFloat(order.total_amount).toFixed(2)} received.\n\n` +
+                         `Your order is being prepared. Thank you for ordering with us 🙏`;
 
-                // 4. Log success
-                console.log('[Kora Webhook] Order', orderId, 'marked as paid ✅');
-            } else {
-                console.warn('[Kora Webhook] Order not found:', orderId);
+            if (session && session.business_name !== order.business_name) {
+                // Customer is in a different conversation - prepend business name for clarity
+                message = `✅ Payment confirmed for your ${order.business_name} order! GHS ${parseFloat(order.total_amount).toFixed(2)} received. Being prepared now 🙏`;
             }
+
+            // 6. Send WhatsApp confirmation
+            await sendWhatsApp(order.customer_phone, message);
+
+            // 7. Log success
+            console.log('[Kora Webhook] Order', orderId, 'marked as paid ✅');
         }
 
         // ── ON EVENT "charge.failed" ──

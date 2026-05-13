@@ -15,6 +15,13 @@ async function initiateKoraMoMoCharge(order) {
         throw new Error('AirtelTigo not routed through Kora — should not reach here');
     }
 
+    // FIX 5 — Kora minimum amount guard
+    const KORA_GHS_MINIMUM = 10;
+    const amount = parseFloat(order.total_amount);
+    if (amount < KORA_GHS_MINIMUM) {
+        throw new Error(`[Kora] Order total GHS ${amount.toFixed(2)} is below minimum charge amount of GHS ${KORA_GHS_MINIMUM}. Customer should pay cash on delivery/pickup.`);
+    }
+
     // Step B — Sanitize phone number
     let sanitizedNumber = order.momo_number;
     
@@ -69,6 +76,10 @@ async function initiateKoraMoMoCharge(order) {
 
     console.log('[Kora] Initiating charge:', JSON.stringify(chargePayload, null, 2));
 
+    // FIX 7 — Kora API timeout with AbortController
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000); // 8 seconds
+
     try {
         const response = await axios.post(
             'https://api.korapay.com/merchant/api/v1/charges/mobile-money',
@@ -78,7 +89,8 @@ async function initiateKoraMoMoCharge(order) {
                     'Authorization': `Bearer ${process.env.KORA_SECRET_KEY}`,
                     'Content-Type': 'application/json'
                 },
-                timeout: 15000
+                signal: controller.signal,
+                timeout: 8000
             }
         );
 
@@ -160,9 +172,17 @@ async function initiateKoraMoMoCharge(order) {
         return chargeData;
 
     } catch (error) {
+        // FIX 7 — Handle timeout errors
+        if (error.code === 'ECONNABORTED' || error.name === 'AbortError' || error.message?.includes('timeout')) {
+            console.error('[Kora] Payment request timed out');
+            throw new Error('[Kora] Payment request timed out. Please try again.');
+        }
+        
         const errorMsg = error.response?.data?.message || error.message;
         console.error('[Kora] Charge failed:', errorMsg);
         throw new Error('[Kora] Charge failed: ' + errorMsg);
+    } finally {
+        clearTimeout(timeout);
     }
 }
 

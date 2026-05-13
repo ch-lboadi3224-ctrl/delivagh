@@ -85,21 +85,50 @@ async function routePayment(customerPhone, momoNumber, amount, orderId, business
         //     network: 'MTN'
         // };
         
-        // Kora STK push for MTN
-        const orderForKora = {
-            id: orderId,
-            momo_number: momoNumber,
-            momo_network: network.toLowerCase(),
-            total_amount: amount,
-            customer_phone: customerPhone
-        };
-        const koraResult = await initiateKoraMoMoCharge(orderForKora);
-        return {
-            method: 'kora_stk',
-            network: 'MTN',
-            transaction_reference: koraResult.transaction_reference,
-            auth_model: koraResult.auth_model
-        };
+        // FIX 5 & FIX 7 — Kora STK push for MTN with error handling
+        try {
+            const orderForKora = {
+                id: orderId,
+                momo_number: momoNumber,
+                momo_network: network.toLowerCase(),
+                total_amount: amount,
+                customer_phone: customerPhone
+            };
+            const koraResult = await initiateKoraMoMoCharge(orderForKora);
+            return {
+                method: 'kora_stk',
+                network: 'MTN',
+                transaction_reference: koraResult.transaction_reference,
+                auth_model: koraResult.auth_model
+            };
+        } catch (error) {
+            console.error('[Payment] Kora MTN error:', error.message);
+            
+            // FIX 5 — Handle minimum amount error
+            if (error.message && error.message.includes('below minimum charge amount')) {
+                return {
+                    method: 'kora_minimum_error',
+                    network: 'MTN',
+                    error: error.message
+                };
+            }
+            
+            // FIX 7 — Handle timeout error
+            if (error.message && error.message.includes('timed out')) {
+                return {
+                    method: 'kora_timeout_error',
+                    network: 'MTN',
+                    error: error.message
+                };
+            }
+            
+            // Generic error
+            return {
+                method: 'kora_error',
+                network: 'MTN',
+                error: error.message
+            };
+        }
     } else if (network === 'AIRTELTIGO') {
         // AirtelTigo has OTP delivery issues - offer alternatives immediately
         return {
@@ -126,21 +155,50 @@ async function routePayment(customerPhone, momoNumber, amount, orderId, business
         //     };
         // }
         
-        // Kora STK push for Telecel
-        const orderForKora = {
-            id: orderId,
-            momo_number: momoNumber,
-            momo_network: network.toLowerCase(),
-            total_amount: amount,
-            customer_phone: customerPhone
-        };
-        const koraResult = await initiateKoraMoMoCharge(orderForKora);
-        return {
-            method: 'kora_stk',
-            network: 'TELECEL',
-            transaction_reference: koraResult.transaction_reference,
-            auth_model: koraResult.auth_model
-        };
+        // FIX 5 & FIX 7 — Kora STK push for Telecel with error handling
+        try {
+            const orderForKora = {
+                id: orderId,
+                momo_number: momoNumber,
+                momo_network: network.toLowerCase(),
+                total_amount: amount,
+                customer_phone: customerPhone
+            };
+            const koraResult = await initiateKoraMoMoCharge(orderForKora);
+            return {
+                method: 'kora_stk',
+                network: 'TELECEL',
+                transaction_reference: koraResult.transaction_reference,
+                auth_model: koraResult.auth_model
+            };
+        } catch (error) {
+            console.error('[Payment] Kora Telecel error:', error.message);
+            
+            // FIX 5 — Handle minimum amount error
+            if (error.message && error.message.includes('below minimum charge amount')) {
+                return {
+                    method: 'kora_minimum_error',
+                    network: 'TELECEL',
+                    error: error.message
+                };
+            }
+            
+            // FIX 7 — Handle timeout error
+            if (error.message && error.message.includes('timed out')) {
+                return {
+                    method: 'kora_timeout_error',
+                    network: 'TELECEL',
+                    error: error.message
+                };
+            }
+            
+            // Generic error
+            return {
+                method: 'kora_error',
+                network: 'TELECEL',
+                error: error.message
+            };
+        }
     }
 }
 
