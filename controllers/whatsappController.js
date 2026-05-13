@@ -2537,7 +2537,7 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
                 if (itemName && quantity > 0) {
                     console.log('[quantity-fallback] Detected quantity response:', quantity, 'for item:', itemName);
                     
-                    // Find item in menu to get price
+                    // Find item in menu to get price (case-insensitive search)
                     const menuItem = (menuItems || []).find(m => 
                         m.item_name.toLowerCase() === itemName.toLowerCase()
                     );
@@ -2548,14 +2548,21 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
                         
                         console.log('[quantity-fallback] Found menu item, price:', price, 'total:', total);
                         
-                        // Build CART_UPDATE response
-                        aiResponse = `Got it! 🛒\nCART_UPDATE:{"items":[{"name":"${itemName}","price":${price},"qty":${quantity}}]}\n${quantity}x ${itemName} - GHS ${total}\nTotal: GHS ${total}\n\nAdded! Type 'menu' to add more or 'checkout' when ready.`;
+                        // Build CART_UPDATE response with the actual menu item name (proper casing)
+                        aiResponse = `Got it! 🛒\nCART_UPDATE:{"items":[{"name":"${menuItem.item_name}","price":${price},"qty":${quantity}}]}\n${quantity}x ${menuItem.item_name} - GHS ${total}\nTotal: GHS ${total}\n\nAdded! Type 'menu' to add more or 'checkout' when ready.`;
                         
                         console.log('[quantity-fallback] Generated CART_UPDATE response');
                     } else {
                         console.log('[quantity-fallback] Item not found in menu:', itemName);
+                        // Item not found - let AI handle it but prevent infinite loop
+                        // by not asking the same question again
+                        aiResponse = `I couldn't find "${itemName}" in our menu. Please type 'menu' to see available items, or tell me what you'd like to order.`;
                     }
                 }
+            } else {
+                // Customer didn't reply with just a number - let AI handle it
+                // but prevent asking the same question again by providing context
+                console.log('[quantity-fallback] Customer reply was not a simple number, letting AI handle');
             }
         }
     }
