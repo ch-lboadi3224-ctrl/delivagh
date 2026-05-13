@@ -2181,7 +2181,7 @@ async function getBotReply(rawIncomingMsg, fromNumber, metadata = {}) {
         //     if (buttonsSent) return '';
         //     return 'Sorry, we couldn\'t detect your network. Please reply with:\n1. MTN\n2. Telecel\n3. AirtelTigo';
         // }
-    }
+    // } // MOMO_FLOW_LEGACY: closing brace for 'if (sessionPhase === 'awaiting_momo_number')'
     
     // ── STEP 2B: MOMO NETWORK CONFIRMATION ──
     if (sessionPhase === 'awaiting_momo_network') {
