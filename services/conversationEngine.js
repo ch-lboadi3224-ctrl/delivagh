@@ -34,10 +34,17 @@ async function processConversation(fromNumber, message, metadata = {}) {
         }
         
         // Check if message is a business selection (button payload or text)
-        if (message.startsWith('biz_')) {
+        // Button format: ai_btn_2_biz_2_mama's_kitchen or biz_2_mama's_kitchen
+        if (message.includes('biz_')) {
             // Parse business selection from button
-            const parts = message.split('_');
-            const businessName = parts.slice(2).join('_').replace(/_/g, ' ');
+            // Extract everything after 'biz_X_'
+            const bizMatch = message.match(/biz_\d+_(.+)/);
+            if (!bizMatch) {
+                return await handleBusinessSelection(fromNumber, message);
+            }
+            
+            const businessName = bizMatch[1].replace(/_/g, ' ');
+            console.log('[business-selection] Parsed business name:', businessName);
             
             const matchedBiz = businesses.find(b => 
                 b.business_name.toLowerCase() === businessName.toLowerCase()
