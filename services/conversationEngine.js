@@ -332,22 +332,23 @@ async function processConversation(fromNumber, message, metadata = {}) {
     }
     
     const sess = result.session || session;
-    // Save session
-    await saveSession(sess);
-    
-    // Send reply
-    if (result.reply === '[SEND_MENU]') {
-        await sendMenuList(fromNumber, sess.business_name);
-        return '';
-    }
     
     if (result.reply === '[RESET_TO_BUSINESS_SELECTION]') {
         return await handleBusinessSelection(fromNumber, 'hi');
     }
     
-    if (result.reply === '[INTERACTIVE_SENT]') {
+    if (result.reply === '[SEND_MENU]') {
+        await saveSession(sess);
+        await sendMenuList(fromNumber, sess.business_name);
         return '';
     }
+    
+    if (result.reply === '[INTERACTIVE_SENT]') {
+        await saveSession(sess);
+        return '';
+    }
+    
+    await saveSession(sess);
     
     if (result.buttons && result.buttons.length > 0) {
         const buttonHeader = result.buttonText != null && result.buttonText !== '' ? result.buttonText : result.reply;
