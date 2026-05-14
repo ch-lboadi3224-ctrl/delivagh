@@ -108,6 +108,70 @@ async function processConversation(fromNumber, message, metadata = {}) {
     switch (route.handler) {
         case 'button':
             result = await handleButtonPayload(session, message, fromNumber);
+            
+            // Check if it's a business selection
+            if (result.reply === '[BUSINESS_SELECTION]' && result.businessSlug) {
+                // Delete any existing session and process as new business selection
+                await resetSession(fromNumber);
+                
+                // Process the business selection
+                const bizMatch = result.businessSlug.match(/biz_\d+_(.+)/);
+                if (bizMatch) {
+                    const businessName = bizMatch[1].replace(/_/g, ' ');
+                    
+                    const { data: businesses } = await supabase
+                        .from('registered_businesses')
+                        .select('*')
+                        .eq('business_name', businessName)
+                        .ilike('business_name', businessName);
+                    
+                    if (businesses && businesses.length > 0) {
+                        const matchedBiz = businesses[0];
+                        
+                        // Check for previous orders
+                        const { data: prevOrders } = await supabase
+                            .from('orders')
+                            .select('customer_name, items, total_amount')
+                            .eq('customer_phone', fromNumber)
+                            .eq('business_name', matchedBiz.business_name)
+                            .not('customer_name', 'is', null)
+                            .order('created_at', { ascending: false })
+                            .limit(1);
+                        
+                        const prevName = prevOrders && prevOrders.length > 0 ? prevOrders[0].customer_name : null;
+                        const lastOrderItems = prevOrders && prevOrders.length > 0 ? prevOrders[0].items : null;
+                        const lastOrderTotal = prevOrders && prevOrders.length > 0 ? prevOrders[0].total_amount : null;
+                        
+                        console.log('[business-selection] Creating session for', fromNumber, 'with business', matchedBiz.business_name);
+                        
+                        // Create new session
+                        const { error: insertError } = await supabase.from('customer_sessions').insert([{
+                            customer_phone: fromNumber,
+                            business_name: matchedBiz.business_name,
+                            customer_name: prevName,
+                            phase: PHASES.NAME_CONFIRM,
+                            cart: [],
+                            last_order_items: lastOrderItems,
+                            last_order_total: lastOrderTotal
+                        }]);
+                        
+                        if (insertError) {
+                            console.error('[business-selection] Session insert error:', insertError.message);
+                            return "Sorry, something went wrong. Please try again.";
+                        }
+                        
+                        console.log('[business-selection] Session created successfully');
+                        
+                        if (prevName) {
+                            return `You selected ${matchedBiz.business_name}! 🎉\n\nWelcome back! Are you still *${prevName}*?\n\nReply *Yes* to confirm or send your name if it's different.`;
+                        }
+                        
+                        return `You selected ${matchedBiz.business_name}! 🎉\n\nWhat's your name? 😊`;
+                    }
+                }
+                
+                return "Sorry, I couldn't find that business. Please try again.";
+            }
             break;
             
         case 'text_choice':
