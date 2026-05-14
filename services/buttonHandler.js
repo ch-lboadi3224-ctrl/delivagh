@@ -298,6 +298,14 @@ async function handleButtonPayload(session, payload, fromNumber) {
         }
         
         default: {
+            // Check if it's a business selection slug
+            if (slug.startsWith('biz_')) {
+                // User is trying to select a business but already has a session
+                // This shouldn't happen in normal flow, but handle it gracefully
+                reply = "You're already chatting with a business! Type 'hi' to start over and select a different business.";
+                break;
+            }
+            
             console.log(`[button] Unknown slug: ${slug}`);
             reply = "Sorry, I didn't understand that. Please try again.";
         }
