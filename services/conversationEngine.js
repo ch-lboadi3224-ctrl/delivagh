@@ -1,0 +1,426 @@
+/**
+ * Conversation Engine - Phase-Based State Machine
+ * 
+ * This is the main entry point for all message processing.
+ * Routes messages through the phase-based state machine.
+ */
+
+const supabase = require('./supabase');
+const { routeMessage, setPhase, PHASES, buildCartSummary } = require('./phaseRouter');
+const { handleButtonPayload } = require('./buttonHandler');
+const { handleActivePhase } = require('./activePhaseHandler');
+const { checkActiveOrder } = require('./orderHandler');
+const { sendInteractiveButtons, sendInteractiveList, buildNumberedTextList, parseTextChoice } = require('./whatsappHelpers');
+const { sendWhatsApp } = require('./whatsappSend');
+
+/**
+ * Main conversation handler
+ */
+async function processConversation(fromNumber, message, metadata = {}) {
+    console.log(`[conversation] Processing message from ${fromNumber}: ${message}`);
+    
+    // Load or create session
+    let session = await loadSession(fromNumber);
+    
+    if (!session) {
+        // New customer - need business selection first
+        return await handleBusinessSelection(fromNumber, message);
+    }
+    
+    // Route message through phase machine
+    const route = await routeMessage(session, message);
+    
+    console.log(`[conversation] Routed to handler: ${route.handler}`);
+    
+    let result = null;
+    
+    switch (route.handler) {
+        case 'button':
+            result = await handleButtonPayload(session, message, fromNumber);
+            break;
+            
+        case 'text_choice':
+            result = await handleTextChoice(session, message);
+            break;
+            
+        case 'active_phase':
+            result = await handleActivePhase(session, message, fromNumber);
+            break;
+            
+        case 'idle_browsing':
+            result = await handleIdleBrowsing(session, message, fromNumber);
+            break;
+            
+        default:
+            result = { reply: "Sorry, something went wrong. Please try again.", buttons: null, session };
+    }
+    
+    // Save session
+    await saveSession(result.session || session);
+    
+    // Send reply
+    if (result.reply) {
+        // Check for special markers
+        if (result.reply === '[SEND_MENU]') {
+            await sendMenuList(fromNumber, session.business_name);
+            return '';
+        }
+        
+        if (result.reply === '[INTERACTIVE_SENT]') {
+            return '';
+        }
+        
+        // Send buttons if provided
+        if (result.buttons && result.buttons.length > 0) {
+            const sent = await sendInteractiveButtons(fromNumber, result.reply, result.buttons);
+            
+            if (!sent) {
+                // Fallback to numbered text
+                session.awaiting_text_choice = true;
+                session.text_choice_options = result.buttons;
+                await saveSession(session);
+                
+                const textList = buildNumberedTextList(result.reply, result.buttons);
+                return textList;
+            }
+            
+            return ''; // Buttons sent, no text needed
+        }
+        
+        return result.reply;
+    }
+    
+    return '';
+}
+
+/**
+ * Handle text choice (fallback from failed buttons)
+ */
+async function handleTextChoice(session, message) {
+    const options = session.text_choice_options || [];
+    const choiceIndex = parseTextChoice(message, options.length);
+    
+    if (choiceIndex === null) {
+        return {
+            reply: `Please reply with a number from 1 to ${options.length}.`,
+            buttons: null,
+            session
+        };
+    }
+    
+    // Get the selected option
+    const selected = options[choiceIndex];
+    
+    // Clear awaiting flag
+    session.awaiting_text_choice = false;
+    session.text_choice_options = null;
+    
+    // Process as button payload
+    const buttonPayload = `ai_btn_0_${selected.id}`;
+    return await handleButtonPayload(session, buttonPayload, session.phone_number);
+}
+
+/**
+ * Handle idle/browsing phase
+ */
+async function handleIdleBrowsing(session, message, fromNumber) {
+    const msgLower = message.toLowerCase().trim();
+    
+    // ═══════════════════════════════════════════════════════════
+    // SMART RESET
+    // ═══════════════════════════════════════════════════════════
+    
+    if (msgLower === 'hi' || msgLower === 'hello' || msgLower === 'start') {
+        // Check for recent activity
+        const recentActivityCutoff = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+        
+        const { data: recentOrders } = await supabase
+            .from('orders')
+            .select('id, created_at')
+            .eq('customer_phone', fromNumber)
+            .gte('created_at', recentActivityCutoff)
+            .limit(1);
+        
+        if (recentOrders && recentOrders.length > 0) {
+            // Recent activity - treat as greeting
+            return {
+                reply: `Hey! 👋 Your order is on the way. Anything else I can help with?`,
+                buttons: null,
+                session
+            };
+        }
+        
+        // No recent activity - reset
+        await resetSession(fromNumber);
+        return { reply: '[RESET_TO_BUSINESS_SELECTION]', buttons: null, session };
+    }
+    
+    // ═══════════════════════════════════════════════════════════
+    // MENU COMMAND
+    // ═══════════════════════════════════════════════════════════
+    
+    if (msgLower === 'menu' || msgLower === 'show menu' || msgLower === 'see menu') {
+        setPhase(session, PHASES.BROWSING);
+        return { reply: '[SEND_MENU]', buttons: null, session };
+    }
+    
+    // ═══════════════════════════════════════════════════════════
+    // CHECKOUT COMMAND
+    // ═══════════════════════════════════════════════════════════
+    
+    if (msgLower === 'checkout' || msgLower === 'done' || msgLower === 'order' || msgLower === 'place order') {
+        // Check if cart is empty
+        if (!session.cart || session.cart.length === 0) {
+            return {
+                reply: "Your cart is empty! Type 'menu' to browse.",
+                buttons: null,
+                session
+            };
+        }
+        
+        // Check for active order
+        const activeOrder = await checkActiveOrder(fromNumber, session.business_name);
+        
+        if (activeOrder) {
+            const buttons = [
+                { id: 'check_status', title: 'Check Status' },
+                { id: 'cancel_and_reorder', title: 'Cancel & Reorder' },
+                { id: 'keep_order', title: 'Keep My Order' }
+            ];
+            
+            return {
+                reply: "You already have an active order with us!",
+                buttons,
+                session
+            };
+        }
+        
+        // Go to checkout confirm
+        setPhase(session, PHASES.CHECKOUT_CONFIRM);
+        
+        const summary = buildCartSummary(session.cart);
+        const buttons = [
+            { id: 'confirm_order', title: 'Confirm Order' },
+            { id: 'change_items', title: 'Change Items' },
+            { id: 'cancel_order', title: 'Cancel' }
+        ];
+        
+        return {
+            reply: `Order summary:\n${summary}\n\nLooks good?`,
+            buttons,
+            session
+        };
+    }
+    
+    // ═══════════════════════════════════════════════════════════
+    // ITEM SELECTION FROM MENU LIST
+    // ═══════════════════════════════════════════════════════════
+    
+    // Check if message looks like an item selection (from interactive list)
+    // Format: "item_0_water" or just the item name
+    if (message.startsWith('item_') || session.phase === PHASES.BROWSING) {
+        // Try to match item from menu
+        const { data: menuItems } = await supabase
+            .from('menus')
+            .select('*')
+            .eq('business_name', session.business_name)
+            .eq('available', true);
+        
+        if (menuItems && menuItems.length > 0) {
+            // Extract item name from payload or message
+            let itemName = message;
+            if (message.startsWith('item_')) {
+                // Parse: item_0_water → water
+                const parts = message.split('_');
+                itemName = parts.slice(2).join('_').replace(/_/g, ' ');
+            }
+            
+            // Find matching item (case-insensitive)
+            const matchedItem = menuItems.find(m => 
+                m.item_name.toLowerCase() === itemName.toLowerCase()
+            );
+            
+            if (matchedItem) {
+                // Store pending item
+                session.pending_item = {
+                    item_name: matchedItem.item_name,
+                    item_price: parseFloat(matchedItem.item_price)
+                };
+                
+                setPhase(session, PHASES.ITEM_QTY);
+                
+                return {
+                    reply: `How many ${matchedItem.item_name} would you like?`,
+                    buttons: null,
+                    session
+                };
+            }
+        }
+    }
+    
+    // ═══════════════════════════════════════════════════════════
+    // DEFAULT: AI HANDLES IT
+    // ═══════════════════════════════════════════════════════════
+    
+    // For now, return a simple response
+    // TODO: Integrate with AI service for natural language understanding
+    return {
+        reply: "I didn't quite understand that. Type 'menu' to browse or 'checkout' to complete your order.",
+        buttons: null,
+        session
+    };
+}
+
+/**
+ * Load session from database
+ */
+async function loadSession(fromNumber) {
+    const { data: sessions } = await supabase
+        .from('customer_sessions')
+        .select('*')
+        .eq('phone_number', fromNumber)
+        .order('created_at', { ascending: false })
+        .limit(1);
+    
+    if (!sessions || sessions.length === 0) {
+        return null;
+    }
+    
+    const session = sessions[0];
+    
+    // Ensure cart is array
+    if (!session.cart) session.cart = [];
+    if (typeof session.cart === 'string') {
+        try {
+            session.cart = JSON.parse(session.cart);
+        } catch (e) {
+            session.cart = [];
+        }
+    }
+    
+    // Ensure phase is set
+    if (!session.phase) session.phase = PHASES.IDLE;
+    
+    return session;
+}
+
+/**
+ * Save session to database
+ */
+async function saveSession(session) {
+    const { error } = await supabase
+        .from('customer_sessions')
+        .upsert({
+            phone_number: session.phone_number,
+            business_name: session.business_name,
+            phase: session.phase,
+            order_name: session.order_name,
+            cart: session.cart,
+            delivery_type: session.delivery_type,
+            delivery_address: session.delivery_address,
+            momo_number: session.momo_number,
+            contact_phone: session.contact_phone,
+            last_order_items: session.last_order_items,
+            last_order_total: session.last_order_total,
+            last_order_name: session.last_order_name,
+            conversation_history: session.conversation_history || [],
+            awaiting_text_choice: session.awaiting_text_choice || false,
+            text_choice_options: session.text_choice_options || null,
+            pending_item: session.pending_item || null,
+            updated_at: new Date().toISOString()
+        }, { onConflict: 'phone_number,business_name' });
+    
+    if (error) {
+        console.error('[session] Save error:', error.message);
+    }
+}
+
+/**
+ * Reset session (for "hi" command)
+ */
+async function resetSession(fromNumber) {
+    await supabase
+        .from('customer_sessions')
+        .delete()
+        .eq('phone_number', fromNumber);
+    
+    await supabase
+        .from('conversation_history')
+        .delete()
+        .eq('customer_phone', fromNumber);
+    
+    await supabase
+        .from('carts')
+        .delete()
+        .eq('customer_phone', fromNumber);
+}
+
+/**
+ * Handle business selection (no session yet)
+ */
+async function handleBusinessSelection(fromNumber, message) {
+    // TODO: Implement business selection logic
+    return "Welcome to DelivaGH! Please select a business to continue.";
+}
+
+/**
+ * Send menu list
+ */
+async function sendMenuList(fromNumber, businessName) {
+    const { data: menuItems } = await supabase
+        .from('menus')
+        .select('*')
+        .eq('business_name', businessName)
+        .eq('available', true);
+    
+    if (!menuItems || menuItems.length === 0) {
+        await sendWhatsApp(fromNumber, 'No menu items available right now. Please try again later.');
+        return;
+    }
+    
+    // Build interactive list sections (max 10 items per section)
+    const sections = [];
+    const itemsPerSection = 10;
+    
+    for (let i = 0; i < menuItems.length; i += itemsPerSection) {
+        const sectionItems = menuItems.slice(i, i + itemsPerSection);
+        const rows = sectionItems.map((item, idx) => {
+            const globalIdx = i + idx;
+            return {
+                id: 'item_' + globalIdx + '_' + item.item_name.replace(/\s+/g, '_').toLowerCase(),
+                title: item.item_name.slice(0, 24),
+                description: ('GHS ' + parseFloat(item.item_price).toFixed(2) + 
+                    (item.item_description ? ' - ' + item.item_description : '')).slice(0, 72)
+            };
+        });
+        
+        sections.push({
+            title: menuItems.length > itemsPerSection ? 
+                'Menu (Part ' + (Math.floor(i / itemsPerSection) + 1) + ')' : 
+                'Menu Items',
+            rows: rows
+        });
+    }
+    
+    const listSent = await sendInteractiveList(
+        fromNumber,
+        `📋 *${businessName} — Menu*\n\nBrowse our items below and select what you'd like to order!`,
+        'View Menu',
+        sections
+    );
+    
+    if (!listSent) {
+        // Fallback to text menu
+        let text = `📋 *${businessName} — Menu*\n\n`;
+        menuItems.forEach((item, i) => {
+            text += `${i + 1}. ${item.item_name} — GHS ${parseFloat(item.item_price).toFixed(2)}\n`;
+            if (item.item_description) text += `   ${item.item_description}\n`;
+        });
+        text += '\nReply with the item name or number to order.';
+        await sendWhatsApp(fromNumber, text);
+    }
+}
+
+module.exports = {
+    processConversation
+};

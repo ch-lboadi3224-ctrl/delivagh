@@ -1,0 +1,312 @@
+/**
+ * Button Payload Handler
+ * 
+ * Handles all interactive button responses.
+ * Button IDs follow pattern: ai_btn_{index}_{slug}
+ */
+
+const supabase = require('./supabase');
+const { setPhase, PHASES, buildCartSummary, calculateCartTotal } = require('./phaseRouter');
+const { sendInteractiveButtons } = require('./whatsappHelpers');
+const { placeOrder } = require('./orderHandler');
+
+/**
+ * Parse button payload to extract slug
+ */
+function parseButtonPayload(payload) {
+    // Format: ai_btn_{index}_{slug}
+    const match = payload.match(/^ai_btn_\d+_(.+)$/);
+    return match ? match[1] : payload;
+}
+
+/**
+ * Parse last_order_items string into cart array
+ * Format: "1x Water - GHS 1.00, 2x Kelewele - GHS 15.00"
+ */
+function parseLastOrderItems(lastOrderItems, businessName) {
+    const items = [];
+    
+    // Split by newline or comma
+    const lines = lastOrderItems.split(/[\n,]/).map(l => l.trim()).filter(Boolean);
+    
+    for (const line of lines) {
+        // Match: "1x Water - GHS 1.00" or "1x Water - GHS 1.00"
+        const match = line.match(/(\d+)x\s+([^-]+)\s+-\s+GHS\s+([\d.]+)/);
+        if (match) {
+            const quantity = parseInt(match[1]);
+            const item_name = match[2].trim();
+            const totalPrice = parseFloat(match[3]);
+            const item_price = totalPrice / quantity;
+            
+            items.push({
+                item_name,
+                item_price,
+                quantity
+            });
+        }
+    }
+    
+    return items;
+}
+
+/**
+ * Main button handler
+ */
+async function handleButtonPayload(session, payload, fromNumber) {
+    const slug = parseButtonPayload(payload);
+    console.log(`[button] Handling slug: ${slug}`);
+    
+    let reply = null;
+    let buttons = null;
+    
+    switch (slug) {
+        // ═══════════════════════════════════════════════════════════
+        // ORDER AGAIN FLOW
+        // ═══════════════════════════════════════════════════════════
+        
+        case 'yes_same_order':
+        case 'order_again_yes': {
+            // Rebuild cart from last_order_items
+            if (!session.last_order_items) {
+                reply = "Sorry, I couldn't find your previous order. Type 'menu' to browse.";
+                setPhase(session, PHASES.BROWSING);
+                break;
+            }
+            
+            const cartItems = parseLastOrderItems(session.last_order_items, session.business_name);
+            
+            if (cartItems.length === 0) {
+                reply = "Sorry, I couldn't parse your previous order. Type 'menu' to browse.";
+                setPhase(session, PHASES.BROWSING);
+                break;
+            }
+            
+            // Save to session cart
+            session.cart = cartItems;
+            
+            // Go to checkout_confirm
+            setPhase(session, PHASES.CHECKOUT_CONFIRM);
+            
+            const summary = buildCartSummary(cartItems);
+            const total = calculateCartTotal(cartItems);
+            
+            reply = `Perfect! 🛒\n\nOrder summary:\n${summary}\n\nLooks good?`;
+            buttons = [
+                { id: 'confirm_order', title: 'Confirm Order' },
+                { id: 'change_items', title: 'Change Items' },
+                { id: 'cancel_order', title: 'Cancel' }
+            ];
+            break;
+        }
+        
+        case 'no_see_menu':
+        case 'order_again_no': {
+            setPhase(session, PHASES.BROWSING);
+            reply = '[SEND_MENU]'; // Special marker to send menu list
+            break;
+        }
+        
+        // ═══════════════════════════════════════════════════════════
+        // CHECKOUT CONFIRM
+        // ═══════════════════════════════════════════════════════════
+        
+        case 'confirm_order': {
+            setPhase(session, PHASES.DELIVERY_TYPE);
+            reply = 'Great! How would you like to receive your order?';
+            buttons = [
+                { id: 'pickup', title: 'Pickup' },
+                { id: 'delivery', title: 'Delivery' }
+            ];
+            break;
+        }
+        
+        case 'change_items': {
+            setPhase(session, PHASES.BROWSING);
+            reply = '[SEND_MENU]'; // Keep cart, show menu
+            break;
+        }
+        
+        case 'cancel_order': {
+            session.cart = [];
+            session.delivery_type = null;
+            session.delivery_address = null;
+            session.momo_number = null;
+            session.contact_phone = null;
+            setPhase(session, PHASES.IDLE);
+            reply = "Order cancelled. Type 'menu' to start a new order.";
+            break;
+        }
+        
+        // ═══════════════════════════════════════════════════════════
+        // DELIVERY TYPE
+        // ═══════════════════════════════════════════════════════════
+        
+        case 'pickup': {
+            session.delivery_type = 'pickup';
+            setPhase(session, PHASES.PAYMENT_METHOD);
+            reply = 'How would you like to pay?';
+            buttons = [
+                { id: 'pay_momo', title: 'MoMo' },
+                { id: 'pay_cash', title: 'Pay on Pickup' }
+            ];
+            break;
+        }
+        
+        case 'delivery': {
+            session.delivery_type = 'delivery';
+            setPhase(session, PHASES.ADDRESS);
+            reply = "What's your delivery address?";
+            // NO buttons - expecting free text
+            break;
+        }
+        
+        // ═══════════════════════════════════════════════════════════
+        // PAYMENT METHOD
+        // ═══════════════════════════════════════════════════════════
+        
+        case 'pay_momo': {
+            setPhase(session, PHASES.MOMO_NUMBER);
+            reply = "What's your MoMo number?";
+            buttons = [
+                { id: 'momo_same', title: 'Same as WhatsApp' },
+                { id: 'momo_diff', title: 'Different number' }
+            ];
+            break;
+        }
+        
+        case 'pay_cash': {
+            session.momo_number = null;
+            setPhase(session, PHASES.CONTACT_PHONE);
+            reply = 'What number should we call you on?';
+            buttons = [
+                { id: 'contact_same_wa', title: 'Same as WhatsApp' },
+                { id: 'contact_diff', title: 'Different number' }
+            ];
+            break;
+        }
+        
+        // ═══════════════════════════════════════════════════════════
+        // MOMO NUMBER
+        // ═══════════════════════════════════════════════════════════
+        
+        case 'momo_same': {
+            // Strip 'whatsapp:+' prefix, keep digits
+            const digits = session.phone_number.replace(/^whatsapp:\+?/, '').replace(/\D/g, '');
+            session.momo_number = digits;
+            
+            setPhase(session, PHASES.CONTACT_PHONE);
+            reply = 'What number should we call you on?';
+            buttons = [
+                { id: 'contact_same_wa', title: 'Same as WhatsApp' },
+                { id: 'contact_same_momo', title: 'Same as MoMo' },
+                { id: 'contact_diff', title: 'Different number' }
+            ];
+            break;
+        }
+        
+        case 'momo_diff': {
+            setPhase(session, PHASES.MOMO_NUMBER_INPUT);
+            reply = "What's your MoMo number? (e.g. 0241234567)";
+            // NO buttons - expecting free text
+            break;
+        }
+        
+        // ═══════════════════════════════════════════════════════════
+        // CONTACT PHONE
+        // ═══════════════════════════════════════════════════════════
+        
+        case 'contact_same_wa': {
+            const digits = session.phone_number.replace(/^whatsapp:\+?/, '').replace(/\D/g, '');
+            session.contact_phone = digits;
+            
+            // Place order
+            const orderResult = await placeOrder(session, fromNumber);
+            setPhase(session, PHASES.ORDER_PLACED);
+            return orderResult; // Return directly (includes reply)
+        }
+        
+        case 'contact_same_momo': {
+            session.contact_phone = session.momo_number;
+            
+            // Place order
+            const orderResult = await placeOrder(session, fromNumber);
+            setPhase(session, PHASES.ORDER_PLACED);
+            return orderResult;
+        }
+        
+        case 'contact_diff': {
+            setPhase(session, PHASES.CONTACT_PHONE_INPUT);
+            reply = "What number should we call you on? (e.g. 0241234567)";
+            // NO buttons - expecting free text
+            break;
+        }
+        
+        // ═══════════════════════════════════════════════════════════
+        // ACTIVE ORDER BLOCK
+        // ═══════════════════════════════════════════════════════════
+        
+        case 'keep_order': {
+            setPhase(session, PHASES.BROWSING);
+            reply = "No problem! Your order is still active. Want to add more items or check your order status?";
+            break;
+        }
+        
+        case 'check_status': {
+            // Look up most recent active order
+            const { data: orders } = await supabase
+                .from('orders')
+                .select('id, status, items, total_amount, created_at')
+                .eq('customer_phone', session.phone_number)
+                .eq('business_name', session.business_name)
+                .in('status', ['pending', 'confirmed', 'preparing', 'ready'])
+                .order('created_at', { ascending: false })
+                .limit(1);
+            
+            if (orders && orders.length > 0) {
+                const order = orders[0];
+                reply = `📦 Order Status: ${order.status.toUpperCase()}\n\n${order.items}\nTotal: GHS ${order.total_amount}\n\nWe'll notify you when it's ready!`;
+            } else {
+                reply = "No active orders found.";
+            }
+            // Don't change phase
+            break;
+        }
+        
+        case 'cancel_and_reorder': {
+            // Cancel active order
+            const { data: orders } = await supabase
+                .from('orders')
+                .select('id')
+                .eq('customer_phone', session.phone_number)
+                .eq('business_name', session.business_name)
+                .in('status', ['pending', 'confirmed', 'preparing', 'ready'])
+                .order('created_at', { ascending: false })
+                .limit(1);
+            
+            if (orders && orders.length > 0) {
+                await supabase
+                    .from('orders')
+                    .update({ status: 'cancelled' })
+                    .eq('id', orders[0].id);
+            }
+            
+            // Clear cart and go to browsing
+            session.cart = [];
+            setPhase(session, PHASES.BROWSING);
+            reply = '[SEND_MENU]';
+            break;
+        }
+        
+        default: {
+            console.log(`[button] Unknown slug: ${slug}`);
+            reply = "Sorry, I didn't understand that. Please try again.";
+        }
+    }
+    
+    return { reply, buttons, session };
+}
+
+module.exports = {
+    handleButtonPayload,
+    parseLastOrderItems
+};

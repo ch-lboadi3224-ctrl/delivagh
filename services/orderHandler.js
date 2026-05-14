@@ -1,0 +1,105 @@
+/**
+ * Order Placement Handler
+ * 
+ * Handles the final order placement and confirmation.
+ */
+
+const supabase = require('./supabase');
+const { sendWhatsApp } = require('./whatsappSend');
+const { calculateCartTotal } = require('./phaseRouter');
+
+/**
+ * Place order and send confirmation
+ */
+async function placeOrder(session, fromNumber) {
+    console.log('[order] Placing order for', session.phone_number);
+    
+    const total = calculateCartTotal(session.cart);
+    const itemsString = session.cart
+        .map(i => `${i.quantity}x ${i.item_name} - GHS ${(i.item_price * i.quantity).toFixed(2)}`)
+        .join(', ');
+    
+    // Insert order to Supabase
+    const { data: order, error } = await supabase
+        .from('orders')
+        .insert({
+            business_name: session.business_name,
+            customer_phone: session.phone_number,
+            customer_name: session.order_name,
+            contact_phone: session.contact_phone,
+            items: itemsString,
+            total_amount: total,
+            delivery_type: session.delivery_type,
+            delivery_address: session.delivery_address || null,
+            momo_number: session.momo_number || null,
+            payment_method: session.momo_number ? 'momo' : 'cash',
+            payment_status: 'unpaid',
+            status: 'pending'
+        })
+        .select()
+        .single();
+    
+    if (error) {
+        console.error('[order] Insert error:', error.message);
+        throw error;
+    }
+    
+    console.log('[order] Order placed successfully:', order.id);
+    
+    // Save to session for next order-again
+    session.last_order_items = itemsString;
+    session.last_order_total = total;
+    session.last_order_name = session.order_name;
+    
+    // Clear checkout state but keep identity
+    session.cart = [];
+    session.delivery_type = null;
+    session.delivery_address = null;
+    session.momo_number = null;
+    session.contact_phone = null;
+    session.pending_item = null;
+    session.phase = 'idle';
+    
+    // Build confirmation message
+    const paymentLine = session.momo_number 
+        ? `💳 MoMo: ${session.momo_number}` 
+        : session.delivery_type === 'pickup' 
+            ? '💵 Pay on Pickup' 
+            : '💵 Pay on Delivery';
+    
+    const addressLine = session.delivery_type === 'delivery' 
+        ? `📍 ${session.delivery_address}` 
+        : '🏪 Pickup';
+    
+    const confirmMsg = 
+        `✅ Order placed! Here's your summary:\n\n` +
+        `${itemsString}\n` +
+        `💰 Total: GHS ${total.toFixed(2)}\n` +
+        `${addressLine}\n` +
+        `${paymentLine}\n\n` +
+        `We'll notify you when ${session.business_name} confirms your order. ` +
+        `Reply 'status' to check anytime.`;
+    
+    return { reply: confirmMsg, buttons: null, session, order };
+}
+
+/**
+ * Check for active orders (for blocking)
+ */
+async function checkActiveOrder(phoneNumber, businessName) {
+    const { data: activeOrders } = await supabase
+        .from('orders')
+        .select('id, status, items, total_amount, created_at')
+        .eq('customer_phone', phoneNumber)
+        .eq('business_name', businessName)
+        .in('status', ['pending', 'confirmed', 'preparing', 'ready'])
+        .order('created_at', { ascending: false })
+        .limit(1);
+    
+    return activeOrders && activeOrders.length > 0 ? activeOrders[0] : null;
+}
+
+module.exports = {
+    placeOrder,
+    checkActiveOrder
+};
