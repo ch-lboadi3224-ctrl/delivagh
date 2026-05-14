@@ -31,7 +31,7 @@ function setPhase(session, newPhase) {
     const old = session.phase;
     session.phase = newPhase;
     if (old !== newPhase) {
-        console.log(`[phase] ${session.phone_number} ${old} → ${newPhase}`);
+        console.log(`[phase] ${session.customer_phone} ${old} → ${newPhase}`);
     }
 }
 

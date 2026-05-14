@@ -141,7 +141,7 @@ async function handleActivePhase(session, message, fromNumber) {
             
             if (msgLower === 'yes' || /^(yes+|yeah+|yep+|yh|y|sure|correct|right|ok+|okay|same)$/i.test(msgLower)) {
                 // Confirmed existing name
-                const name = session.order_name;
+                const name = session.customer_name;
                 
                 // Check for order-again opportunity
                 if (session.last_order_items && session.last_order_total) {
@@ -159,7 +159,7 @@ async function handleActivePhase(session, message, fromNumber) {
                 }
             } else {
                 // New name provided
-                session.order_name = msgTrimmed;
+                session.customer_name = msgTrimmed;
                 reply = `Nice to meet you, ${msgTrimmed}! 👋\n\nType 'menu' to see what we have!`;
                 setPhase(session, PHASES.IDLE);
             }

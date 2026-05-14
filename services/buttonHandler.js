@@ -191,7 +191,7 @@ async function handleButtonPayload(session, payload, fromNumber) {
         
         case 'momo_same': {
             // Strip 'whatsapp:+' prefix, keep digits
-            const digits = session.phone_number.replace(/^whatsapp:\+?/, '').replace(/\D/g, '');
+            const digits = session.customer_phone.replace(/^whatsapp:\+?/, '').replace(/\D/g, '');
             session.momo_number = digits;
             
             setPhase(session, PHASES.CONTACT_PHONE);
@@ -216,7 +216,7 @@ async function handleButtonPayload(session, payload, fromNumber) {
         // ═══════════════════════════════════════════════════════════
         
         case 'contact_same_wa': {
-            const digits = session.phone_number.replace(/^whatsapp:\+?/, '').replace(/\D/g, '');
+            const digits = session.customer_phone.replace(/^whatsapp:\+?/, '').replace(/\D/g, '');
             session.contact_phone = digits;
             
             // Place order
@@ -256,7 +256,7 @@ async function handleButtonPayload(session, payload, fromNumber) {
             const { data: orders } = await supabase
                 .from('orders')
                 .select('id, status, items, total_amount, created_at')
-                .eq('customer_phone', session.phone_number)
+                .eq('customer_phone', session.customer_phone)
                 .eq('business_name', session.business_name)
                 .in('status', ['pending', 'confirmed', 'preparing', 'ready'])
                 .order('created_at', { ascending: false })
@@ -277,7 +277,7 @@ async function handleButtonPayload(session, payload, fromNumber) {
             const { data: orders } = await supabase
                 .from('orders')
                 .select('id')
-                .eq('customer_phone', session.phone_number)
+                .eq('customer_phone', session.customer_phone)
                 .eq('business_name', session.business_name)
                 .in('status', ['pending', 'confirmed', 'preparing', 'ready'])
                 .order('created_at', { ascending: false })

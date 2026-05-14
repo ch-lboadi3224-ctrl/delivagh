@@ -278,7 +278,7 @@ async function loadSession(fromNumber) {
     const { data: sessions } = await supabase
         .from('customer_sessions')
         .select('*')
-        .eq('phone_number', fromNumber)
+        .eq('customer_phone', fromNumber)
         .order('created_at', { ascending: false })
         .limit(1);
     
@@ -311,10 +311,10 @@ async function saveSession(session) {
     const { error } = await supabase
         .from('customer_sessions')
         .upsert({
-            phone_number: session.phone_number,
+            customer_phone: session.customer_phone,
             business_name: session.business_name,
             phase: session.phase,
-            order_name: session.order_name,
+            customer_name: session.customer_name,
             cart: session.cart,
             delivery_type: session.delivery_type,
             delivery_address: session.delivery_address,
@@ -328,7 +328,7 @@ async function saveSession(session) {
             text_choice_options: session.text_choice_options || null,
             pending_item: session.pending_item || null,
             updated_at: new Date().toISOString()
-        }, { onConflict: 'phone_number,business_name' });
+        }, { onConflict: 'customer_phone,business_name' });
     
     if (error) {
         console.error('[session] Save error:', error.message);
@@ -342,7 +342,7 @@ async function resetSession(fromNumber) {
     await supabase
         .from('customer_sessions')
         .delete()
-        .eq('phone_number', fromNumber);
+        .eq('customer_phone', fromNumber);
     
     await supabase
         .from('conversation_history')

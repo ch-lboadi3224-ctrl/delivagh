@@ -12,7 +12,7 @@ const { calculateCartTotal } = require('./phaseRouter');
  * Place order and send confirmation
  */
 async function placeOrder(session, fromNumber) {
-    console.log('[order] Placing order for', session.phone_number);
+    console.log('[order] Placing order for', session.customer_phone);
     
     const total = calculateCartTotal(session.cart);
     const itemsString = session.cart
@@ -24,8 +24,8 @@ async function placeOrder(session, fromNumber) {
         .from('orders')
         .insert({
             business_name: session.business_name,
-            customer_phone: session.phone_number,
-            customer_name: session.order_name,
+            customer_phone: session.customer_phone,
+            customer_name: session.customer_name,
             contact_phone: session.contact_phone,
             items: itemsString,
             total_amount: total,
@@ -49,7 +49,7 @@ async function placeOrder(session, fromNumber) {
     // Save to session for next order-again
     session.last_order_items = itemsString;
     session.last_order_total = total;
-    session.last_order_name = session.order_name;
+    session.last_order_name = session.customer_name;
     
     // Clear checkout state but keep identity
     session.cart = [];

@@ -13,5 +13,5 @@ ADD COLUMN IF NOT EXISTS pending_item JSONB;
 -- Add index on phase for faster queries
 CREATE INDEX IF NOT EXISTS idx_customer_sessions_phase ON customer_sessions(phase);
 
--- Add index on phone_number + business_name for faster lookups
-CREATE INDEX IF NOT EXISTS idx_customer_sessions_phone_business ON customer_sessions(phone_number, business_name);
+-- Add index on customer_phone + business_name for faster lookups
+CREATE INDEX IF NOT EXISTS idx_customer_sessions_phone_business ON customer_sessions(customer_phone, business_name);
