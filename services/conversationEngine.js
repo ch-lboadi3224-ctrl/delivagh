@@ -128,6 +128,10 @@ async function processConversation(fromNumber, message, metadata = {}) {
             return '';
         }
         
+        if (result.reply === '[RESET_TO_BUSINESS_SELECTION]') {
+            return await handleBusinessSelection(fromNumber, 'hi');
+        }
+        
         if (result.reply === '[INTERACTIVE_SENT]') {
             return '';
         }
@@ -385,8 +389,7 @@ async function saveSession(session) {
             last_order_items: session.last_order_items,
             last_order_total: session.last_order_total,
             last_order_name: session.last_order_name,
-            pending_item: session.pending_item || null,
-            updated_at: new Date().toISOString()
+            pending_item: session.pending_item || null
         }, { onConflict: 'customer_phone,business_name' });
     
     if (error) {
