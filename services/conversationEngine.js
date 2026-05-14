@@ -380,9 +380,6 @@ async function saveSession(session) {
             last_order_items: session.last_order_items,
             last_order_total: session.last_order_total,
             last_order_name: session.last_order_name,
-            conversation_history: session.conversation_history || [],
-            awaiting_text_choice: session.awaiting_text_choice || false,
-            text_choice_options: session.text_choice_options || null,
             pending_item: session.pending_item || null,
             updated_at: new Date().toISOString()
         }, { onConflict: 'customer_phone,business_name' });
