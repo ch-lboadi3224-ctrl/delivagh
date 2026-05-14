@@ -418,10 +418,18 @@ async function saveSession(session) {
  * Reset session (for "hi" command)
  */
 async function resetSession(fromNumber) {
-    await supabase
+    console.log('[reset] Deleting sessions for', fromNumber);
+    
+    const { error: sessionError } = await supabase
         .from('customer_sessions')
         .delete()
         .eq('customer_phone', fromNumber);
+    
+    if (sessionError) {
+        console.error('[reset] Session delete error:', sessionError.message);
+    } else {
+        console.log('[reset] Sessions deleted successfully');
+    }
     
     await supabase
         .from('conversation_history')
