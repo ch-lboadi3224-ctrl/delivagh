@@ -51,6 +51,17 @@ async function placeOrder(session, fromNumber) {
     session.last_order_total = total;
     session.last_order_name = session.customer_name;
     
+    // Build these BEFORE clearing session
+    const paymentLine = session.momo_number
+        ? `💳 MoMo: ${session.momo_number}`
+        : session.delivery_type === 'pickup'
+            ? '💵 Pay on Pickup'
+            : '💵 Pay on Delivery';
+    
+    const addressLine = session.delivery_type === 'delivery'
+        ? `📍 ${session.delivery_address}`
+        : '🏪 Pickup';
+    
     // Clear checkout state but keep identity
     session.cart = [];
     session.delivery_type = null;
@@ -59,17 +70,6 @@ async function placeOrder(session, fromNumber) {
     session.contact_phone = null;
     session.pending_item = null;
     session.phase = 'idle';
-    
-    // Build confirmation message
-    const paymentLine = session.momo_number 
-        ? `💳 MoMo: ${session.momo_number}` 
-        : session.delivery_type === 'pickup' 
-            ? '💵 Pay on Pickup' 
-            : '💵 Pay on Delivery';
-    
-    const addressLine = session.delivery_type === 'delivery' 
-        ? `📍 ${session.delivery_address}` 
-        : '🏪 Pickup';
     
     const confirmMsg = 
         `✅ Order placed! Here's your summary:\n\n` +

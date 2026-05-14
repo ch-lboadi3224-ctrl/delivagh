@@ -469,6 +469,36 @@ async function handleIdleBrowsing(session, message, fromNumber) {
     }
     
     // ═══════════════════════════════════════════════════════════
+    // STATUS COMMAND
+    // ═══════════════════════════════════════════════════════════
+    
+    if (/^status$/i.test(msgLower)) {
+        const { data: orders } = await supabase
+            .from('orders')
+            .select('id, status, items, total_amount, created_at')
+            .eq('customer_phone', fromNumber)
+            .eq('business_name', session.business_name)
+            .in('status', ['pending', 'confirmed', 'preparing', 'ready'])
+            .order('created_at', { ascending: false })
+            .limit(1);
+        
+        if (orders && orders.length > 0) {
+            const o = orders[0];
+            return {
+                reply: `📦 Order Status: *${o.status.toUpperCase()}*\n\n${o.items}\nTotal: GHS ${o.total_amount}\n\nWe'll notify you when it's ready!`,
+                buttons: null,
+                session
+            };
+        }
+        
+        return {
+            reply: "You have no active orders right now. Type *menu* to order!",
+            buttons: null,
+            session
+        };
+    }
+    
+    // ═══════════════════════════════════════════════════════════
     // CHECKOUT COMMAND
     // ═══════════════════════════════════════════════════════════
     
