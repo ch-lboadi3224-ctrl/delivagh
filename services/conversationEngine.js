@@ -77,8 +77,7 @@ async function processConversation(fromNumber, message, metadata = {}) {
                     phase: PHASES.NAME_CONFIRM,
                     cart: [],
                     last_order_items: lastOrderItems,
-                    last_order_total: lastOrderTotal,
-                    last_order_name: prevName
+                    last_order_total: lastOrderTotal
                 }]);
                 
                 if (insertError) {
@@ -398,7 +397,6 @@ async function saveSession(session) {
             contact_phone: session.contact_phone,
             last_order_items: session.last_order_items,
             last_order_total: session.last_order_total,
-            last_order_name: session.last_order_name,
             pending_item: session.pending_item || null
         }, { onConflict: 'customer_phone,business_name' });
     
