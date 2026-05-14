@@ -119,11 +119,14 @@ async function processConversation(fromNumber, message, metadata = {}) {
                 if (bizMatch) {
                     const businessName = bizMatch[1].replace(/_/g, ' ');
                     
+                    console.log('[business-selection] Looking for business:', businessName);
+                    
                     const { data: businesses } = await supabase
                         .from('registered_businesses')
                         .select('*')
-                        .eq('business_name', businessName)
                         .ilike('business_name', businessName);
+                    
+                    console.log('[business-selection] Found', businesses ? businesses.length : 0, 'business(es)');
                     
                     if (businesses && businesses.length > 0) {
                         const matchedBiz = businesses[0];
