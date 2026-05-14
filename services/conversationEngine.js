@@ -318,6 +318,9 @@ async function processConversation(fromNumber, message, metadata = {}) {
             
         case 'active_phase':
             result = await handleActivePhase(session, message, fromNumber);
+            if (result.reply === '__PASSTHROUGH__') {
+                result = await handleIdleBrowsing(result.session || session, message, fromNumber);
+            }
             break;
             
         case 'idle_browsing':

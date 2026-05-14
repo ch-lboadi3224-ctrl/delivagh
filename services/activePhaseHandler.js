@@ -137,9 +137,21 @@ async function handleActivePhase(session, message, fromNumber) {
         // ═══════════════════════════════════════════════════════════
         
         default: {
+            const msgL = message.toLowerCase().trim();
+            
+            // Let these pass through to idle_browsing instead of dead-ending
+            const passthroughCommands = ['status', 'hi', 'hello', 'start', 'menu', 'see menu', 'show menu'];
+            if (passthroughCommands.includes(msgL)) {
+                session.phase = 'idle';
+                return { reply: '__PASSTHROUGH__', session };
+            }
+            
             console.log(`[active-phase] Unexpected phase: ${phase}`);
-            // Re-send appropriate prompt for current phase
-            reply = "Sorry, I didn't understand that. Please try again.";
+            return {
+                reply: "Sorry, I didn't understand that. Please try again.",
+                buttons: null,
+                session
+            };
         }
     }
     
