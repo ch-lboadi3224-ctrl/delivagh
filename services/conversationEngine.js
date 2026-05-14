@@ -35,66 +35,85 @@ async function processConversation(fromNumber, message, metadata = {}) {
             return "No businesses are currently available. Please try again later.";
         }
         
-        // Check if message is a business selection (button payload or text)
-        // Button format: ai_btn_2_biz_2_mama's_kitchen or biz_2_mama's_kitchen
+        // Check if message is a business selection (button payload or plain text)
+        let matchedBiz = null;
+        
+        // CASE 1: Button payload format (≤3 businesses)
+        // Format: ai_btn_2_biz_2_mama's_kitchen or biz_2_mama's_kitchen
         if (message.includes('biz_')) {
-            // Parse business selection from button
-            // Extract everything after 'biz_X_'
             const bizMatch = message.match(/biz_\d+_(.+)/);
-            if (!bizMatch) {
-                return await handleBusinessSelection(fromNumber, message);
-            }
-            
-            const businessName = bizMatch[1].replace(/_/g, ' ');
-            console.log('[business-selection] Parsed business name:', businessName);
-            
-            const matchedBiz = businesses.find(b => 
-                b.business_name.toLowerCase() === businessName.toLowerCase()
-            );
-            
-            if (matchedBiz) {
-                // Check for previous orders to get name and last order
-                const { data: prevOrders } = await supabase
-                    .from('orders')
-                    .select('customer_name, items, total_amount')
-                    .eq('customer_phone', fromNumber)
-                    .eq('business_name', matchedBiz.business_name)
-                    .not('customer_name', 'is', null)
-                    .order('created_at', { ascending: false })
-                    .limit(1);
+            if (bizMatch) {
+                const businessName = bizMatch[1].replace(/_/g, ' ');
+                console.log('[business-selection] Parsed business name from button:', businessName);
                 
-                const prevName = prevOrders && prevOrders.length > 0 ? prevOrders[0].customer_name : null;
-                const lastOrderItems = prevOrders && prevOrders.length > 0 ? prevOrders[0].items : null;
-                const lastOrderTotal = prevOrders && prevOrders.length > 0 ? prevOrders[0].total_amount : null;
-                
-                console.log('[business-selection] Creating session for', fromNumber, 'with business', matchedBiz.business_name);
-                
-                // Create session with previous data if available
-                const { error: insertError } = await supabase.from('customer_sessions').insert([{
-                    customer_phone: fromNumber,
-                    business_name: matchedBiz.business_name,
-                    customer_name: prevName,  // Store previous name for confirmation
-                    phase: PHASES.NAME_CONFIRM,
-                    cart: [],
-                    last_order_items: lastOrderItems,
-                    last_order_total: lastOrderTotal
-                }]);
-                
-                if (insertError) {
-                    console.error('[business-selection] Session insert error:', insertError.message);
-                } else {
-                    console.log('[business-selection] Session created successfully');
-                }
-                
-                if (prevName) {
-                    return `You selected ${matchedBiz.business_name}! 🎉\n\nWelcome back! Are you still *${prevName}*?\n\nReply *Yes* to confirm or send your name if it's different.`;
-                }
-                
-                return `You selected ${matchedBiz.business_name}! 🎉\n\nWhat's your name? 😊`;
+                matchedBiz = businesses.find(b => 
+                    b.business_name.toLowerCase() === businessName.toLowerCase()
+                );
             }
         }
         
-        // Show business selection
+        // CASE 2: Plain text business name (>3 businesses from interactive list)
+        // Format: "Kelewele Hub" or "Mama's Kitchen"
+        if (!matchedBiz) {
+            const trimmedMessage = message.trim();
+            console.log('[business-selection] Checking plain text business name:', trimmedMessage);
+            
+            matchedBiz = businesses.find(b => 
+                b.business_name.toLowerCase() === trimmedMessage.toLowerCase()
+            );
+            
+            if (matchedBiz) {
+                console.log('[business-selection] Matched business from plain text:', matchedBiz.business_name);
+            }
+        }
+        
+        // If we found a matching business, create session
+        if (matchedBiz) {
+            // CRITICAL: Delete ALL existing sessions first to prevent old session loading
+            console.log('[business-selection] Deleting all existing sessions for', fromNumber);
+            await resetSession(fromNumber);
+            
+            // Check for previous orders to get name and last order
+            const { data: prevOrders } = await supabase
+                .from('orders')
+                .select('customer_name, items, total_amount')
+                .eq('customer_phone', fromNumber)
+                .eq('business_name', matchedBiz.business_name)
+                .not('customer_name', 'is', null)
+                .order('created_at', { ascending: false })
+                .limit(1);
+            
+            const prevName = prevOrders && prevOrders.length > 0 ? prevOrders[0].customer_name : null;
+            const lastOrderItems = prevOrders && prevOrders.length > 0 ? prevOrders[0].items : null;
+            const lastOrderTotal = prevOrders && prevOrders.length > 0 ? prevOrders[0].total_amount : null;
+            
+            console.log('[business-selection] Creating session for', fromNumber, 'with business', matchedBiz.business_name);
+            
+            // Create session with previous data if available
+            const { error: insertError } = await supabase.from('customer_sessions').insert([{
+                customer_phone: fromNumber,
+                business_name: matchedBiz.business_name,
+                customer_name: prevName,  // Store previous name for confirmation
+                phase: PHASES.NAME_CONFIRM,
+                cart: [],
+                last_order_items: lastOrderItems,
+                last_order_total: lastOrderTotal
+            }]);
+            
+            if (insertError) {
+                console.error('[business-selection] Session insert error:', insertError.message);
+            } else {
+                console.log('[business-selection] Session created successfully');
+            }
+            
+            if (prevName) {
+                return `You selected ${matchedBiz.business_name}! 🎉\n\nWelcome back! Are you still *${prevName}*?\n\nReply *Yes* to confirm or send your name if it's different.`;
+            }
+            
+            return `You selected ${matchedBiz.business_name}! 🎉\n\nWhat's your name? 😊`;
+        }
+        
+        // No match found - show business selection
         return await handleBusinessSelection(fromNumber, message);
     }
     
@@ -417,18 +436,30 @@ async function handleIdleBrowsing(session, message, fromNumber) {
  * Load session from database
  */
 async function loadSession(fromNumber) {
-    const { data: sessions } = await supabase
+    const { data: sessions, error: loadError } = await supabase
         .from('customer_sessions')
         .select('*')
         .eq('customer_phone', fromNumber)
         .order('created_at', { ascending: false })
         .limit(1);
     
+    if (loadError) {
+        console.error('[session] Load error:', loadError.message);
+        return null;
+    }
+    
     if (!sessions || sessions.length === 0) {
+        console.log('[session] No session found for', fromNumber);
         return null;
     }
     
     const session = sessions[0];
+    console.log('[session] Loaded session:', {
+        phone: session.customer_phone,
+        business: session.business_name,
+        phase: session.phase,
+        created_at: session.created_at
+    });
     
     // Ensure cart is array
     if (!session.cart) session.cart = [];
