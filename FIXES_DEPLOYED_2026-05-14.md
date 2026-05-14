@@ -16,7 +16,32 @@
 
 ---
 
-### 2. ✅ Name Confirmation Routing to Wrong Handler
+### 2. ✅ Session Save Error - `updated_at` column not found
+**Problem**: Session save was trying to write to non-existent `updated_at` column
+```
+[session] Save error: Could not find the 'updated_at' column
+```
+
+**Root Cause**: The `saveSession()` function was trying to save `updated_at` timestamp that doesn't exist in the `customer_sessions` table.
+
+**Fix**: Removed `updated_at` from the upsert in `conversationEngine.js`
+
+**Files Changed**: `services/conversationEngine.js`
+
+---
+
+### 3. ✅ Reset Marker Not Handled
+**Problem**: When user said "hi" to reset, bot replied with literal text `[RESET_TO_BUSINESS_SELECTION]` instead of showing business selection
+
+**Root Cause**: The `processConversation` function didn't have a handler for the `[RESET_TO_BUSINESS_SELECTION]` marker returned by `handleIdleBrowsing`.
+
+**Fix**: Added marker handler that calls `handleBusinessSelection()` to show business buttons
+
+**Files Changed**: `services/conversationEngine.js`
+
+---
+
+### 4. ✅ Name Confirmation Routing to Wrong Handler
 **Problem**: When user replied "Yes" to name confirmation, it routed to `idle_browsing` instead of `NAME_CONFIRM` active phase handler
 
 **Root Cause**: 
@@ -38,6 +63,8 @@
 **Commits**:
 1. `d8724c1` - fix: remove non-existent database columns from session save
 2. `dde0d83` - fix: store previous customer data in session during business selection
+3. `bcdd903` - docs: add fix summary and test guide
+4. `b67fee4` - fix: remove updated_at column and handle reset marker properly
 
 **Deployed to**: Railway (auto-deploy from GitHub)
 **Repository**: https://github.com/ch-lboadi3224-ctrl/delivagh.git
