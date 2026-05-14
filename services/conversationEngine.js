@@ -51,19 +51,10 @@ async function processConversation(fromNumber, message, metadata = {}) {
             );
             
             if (matchedBiz) {
-                // Create session
-                await supabase.from('customer_sessions').insert([{
-                    customer_phone: fromNumber,
-                    business_name: matchedBiz.business_name,
-                    customer_name: null,
-                    phase: PHASES.NAME_CONFIRM,
-                    cart: []
-                }]);
-                
-                // Check for previous name
+                // Check for previous orders to get name and last order
                 const { data: prevOrders } = await supabase
                     .from('orders')
-                    .select('customer_name')
+                    .select('customer_name, items, total_amount')
                     .eq('customer_phone', fromNumber)
                     .eq('business_name', matchedBiz.business_name)
                     .not('customer_name', 'is', null)
@@ -71,6 +62,20 @@ async function processConversation(fromNumber, message, metadata = {}) {
                     .limit(1);
                 
                 const prevName = prevOrders && prevOrders.length > 0 ? prevOrders[0].customer_name : null;
+                const lastOrderItems = prevOrders && prevOrders.length > 0 ? prevOrders[0].items : null;
+                const lastOrderTotal = prevOrders && prevOrders.length > 0 ? prevOrders[0].total_amount : null;
+                
+                // Create session with previous data if available
+                await supabase.from('customer_sessions').insert([{
+                    customer_phone: fromNumber,
+                    business_name: matchedBiz.business_name,
+                    customer_name: prevName,  // Store previous name for confirmation
+                    phase: PHASES.NAME_CONFIRM,
+                    cart: [],
+                    last_order_items: lastOrderItems,
+                    last_order_total: lastOrderTotal,
+                    last_order_name: prevName
+                }]);
                 
                 if (prevName) {
                     return `You selected ${matchedBiz.business_name}! 🎉\n\nWelcome back! Are you still *${prevName}*?\n\nReply *Yes* to confirm or send your name if it's different.`;
