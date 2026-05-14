@@ -420,15 +420,16 @@ async function saveSession(session) {
 async function resetSession(fromNumber) {
     console.log('[reset] Deleting sessions for', fromNumber);
     
-    const { error: sessionError } = await supabase
+    const { data: deletedSessions, error: sessionError } = await supabase
         .from('customer_sessions')
         .delete()
-        .eq('customer_phone', fromNumber);
+        .eq('customer_phone', fromNumber)
+        .select();
     
     if (sessionError) {
         console.error('[reset] Session delete error:', sessionError.message);
     } else {
-        console.log('[reset] Sessions deleted successfully');
+        console.log('[reset] Deleted', deletedSessions ? deletedSessions.length : 0, 'session(s)');
     }
     
     await supabase
