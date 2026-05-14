@@ -373,6 +373,15 @@ async function loadSession(fromNumber) {
         }
     }
     
+    // Ensure pending_item is object
+    if (session.pending_item && typeof session.pending_item === 'string') {
+        try {
+            session.pending_item = JSON.parse(session.pending_item);
+        } catch (e) {
+            session.pending_item = null;
+        }
+    }
+    
     // Ensure phase is set
     if (!session.phase) session.phase = PHASES.IDLE;
     
