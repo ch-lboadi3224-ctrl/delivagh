@@ -22,6 +22,8 @@ async function processConversation(fromNumber, message, metadata = {}) {
     // Load or create session
     let session = await loadSession(fromNumber);
     
+    console.log(`[conversation] Session loaded:`, session ? `phase=${session.phase}, business=${session.business_name}` : 'null');
+    
     if (!session) {
         // New customer - check if they're selecting a business
         const { data: businesses } = await supabase
@@ -65,8 +67,10 @@ async function processConversation(fromNumber, message, metadata = {}) {
                 const lastOrderItems = prevOrders && prevOrders.length > 0 ? prevOrders[0].items : null;
                 const lastOrderTotal = prevOrders && prevOrders.length > 0 ? prevOrders[0].total_amount : null;
                 
+                console.log('[business-selection] Creating session for', fromNumber, 'with business', matchedBiz.business_name);
+                
                 // Create session with previous data if available
-                await supabase.from('customer_sessions').insert([{
+                const { error: insertError } = await supabase.from('customer_sessions').insert([{
                     customer_phone: fromNumber,
                     business_name: matchedBiz.business_name,
                     customer_name: prevName,  // Store previous name for confirmation
@@ -76,6 +80,12 @@ async function processConversation(fromNumber, message, metadata = {}) {
                     last_order_total: lastOrderTotal,
                     last_order_name: prevName
                 }]);
+                
+                if (insertError) {
+                    console.error('[business-selection] Session insert error:', insertError.message);
+                } else {
+                    console.log('[business-selection] Session created successfully');
+                }
                 
                 if (prevName) {
                     return `You selected ${matchedBiz.business_name}! 🎉\n\nWelcome back! Are you still *${prevName}*?\n\nReply *Yes* to confirm or send your name if it's different.`;
