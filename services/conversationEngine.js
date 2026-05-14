@@ -23,7 +23,57 @@ async function processConversation(fromNumber, message, metadata = {}) {
     let session = await loadSession(fromNumber);
     
     if (!session) {
-        // New customer - need business selection first
+        // New customer - check if they're selecting a business
+        const { data: businesses } = await supabase
+            .from('registered_businesses')
+            .select('*')
+            .order('business_name', { ascending: true });
+        
+        if (!businesses || businesses.length === 0) {
+            return "No businesses are currently available. Please try again later.";
+        }
+        
+        // Check if message is a business selection (button payload or text)
+        if (message.startsWith('biz_')) {
+            // Parse business selection from button
+            const parts = message.split('_');
+            const businessName = parts.slice(2).join('_').replace(/_/g, ' ');
+            
+            const matchedBiz = businesses.find(b => 
+                b.business_name.toLowerCase() === businessName.toLowerCase()
+            );
+            
+            if (matchedBiz) {
+                // Create session
+                await supabase.from('customer_sessions').insert([{
+                    customer_phone: fromNumber,
+                    business_name: matchedBiz.business_name,
+                    customer_name: null,
+                    phase: PHASES.NAME_CONFIRM,
+                    cart: []
+                }]);
+                
+                // Check for previous name
+                const { data: prevOrders } = await supabase
+                    .from('orders')
+                    .select('customer_name')
+                    .eq('customer_phone', fromNumber)
+                    .eq('business_name', matchedBiz.business_name)
+                    .not('customer_name', 'is', null)
+                    .order('created_at', { ascending: false })
+                    .limit(1);
+                
+                const prevName = prevOrders && prevOrders.length > 0 ? prevOrders[0].customer_name : null;
+                
+                if (prevName) {
+                    return `You selected ${matchedBiz.business_name}! 🎉\n\nWelcome back! Are you still *${prevName}*?\n\nReply *Yes* to confirm or send your name if it's different.`;
+                }
+                
+                return `You selected ${matchedBiz.business_name}! 🎉\n\nWhat's your name? 😊`;
+            }
+        }
+        
+        // Show business selection
         return await handleBusinessSelection(fromNumber, message);
     }
     
@@ -359,8 +409,58 @@ async function resetSession(fromNumber) {
  * Handle business selection (no session yet)
  */
 async function handleBusinessSelection(fromNumber, message) {
-    // TODO: Implement business selection logic
-    return "Welcome to DelivaGH! Please select a business to continue.";
+    // Get all registered businesses
+    const { data: businesses } = await supabase
+        .from('registered_businesses')
+        .select('*')
+        .order('business_name', { ascending: true });
+    
+    if (!businesses || businesses.length === 0) {
+        return "No businesses are currently available. Please try again later.";
+    }
+    
+    // If 3 or fewer businesses, use buttons
+    if (businesses.length <= 3) {
+        const buttons = businesses.map((biz, i) => ({
+            id: 'biz_' + i + '_' + biz.business_name.replace(/\s+/g, '_').toLowerCase(),
+            title: biz.business_name.slice(0, 20)
+        }));
+        
+        const buttonsSent = await sendInteractiveButtons(
+            fromNumber,
+            'Welcome to DelivaGH! 🚀\n\nPlease select a business:',
+            buttons
+        );
+        
+        if (buttonsSent) return '';
+    }
+    
+    // If more than 3 businesses, use list
+    if (businesses.length > 3) {
+        const rows = businesses.map((biz, i) => ({
+            id: 'biz_' + i + '_' + biz.business_name.replace(/\s+/g, '_').toLowerCase(),
+            title: biz.business_name.slice(0, 24),
+            description: (biz.description || '').slice(0, 72)
+        }));
+        
+        const listSent = await sendInteractiveList(
+            fromNumber,
+            'Welcome to DelivaGH! 🚀\n\nPlease select a business:',
+            'Select Business',
+            [{ title: 'Available Businesses', rows: rows }]
+        );
+        
+        if (listSent) return '';
+    }
+    
+    // Fallback to text
+    let bizList = 'Welcome to DelivaGH! 🚀\n\nPlease select a business:\n\n';
+    businesses.forEach((biz, index) => {
+        bizList += (index + 1) + '. ' + biz.business_name + '\n';
+        if (biz.description) bizList += '   ' + biz.description + '\n';
+        bizList += '\n';
+    });
+    return bizList + 'Reply with the number or name of the business';
 }
 
 /**
