@@ -440,6 +440,10 @@ async function resetSession(fromNumber) {
         .from('carts')
         .delete()
         .eq('customer_phone', fromNumber);
+    
+    // Small delay to ensure database operations complete
+    await new Promise(resolve => setTimeout(resolve, 100));
+    console.log('[reset] Reset complete');
 }
 
 /**
