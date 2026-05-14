@@ -54,6 +54,7 @@ async function routeMessage(session, message) {
     
     // RULE 3: Active phase (not idle, browsing, or name_confirm)
     const activePhases = [
+        PHASES.NAME_CONFIRM,  // Added: Handle name confirmation
         PHASES.ITEM_QTY,
         PHASES.CHECKOUT_CONFIRM,
         PHASES.DELIVERY_TYPE,
@@ -65,6 +66,8 @@ async function routeMessage(session, message) {
         PHASES.CONTACT_PHONE_INPUT,
         PHASES.ORDER_PLACED
     ];
+    
+    console.log(`[router] Checking if phase '${session.phase}' is in activePhases:`, activePhases.includes(session.phase));
     
     if (activePhases.includes(session.phase)) {
         return { handler: 'active_phase', session };

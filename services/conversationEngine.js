@@ -398,7 +398,7 @@ async function saveSession(session) {
             last_order_items: session.last_order_items,
             last_order_total: session.last_order_total,
             pending_item: session.pending_item || null
-        }, { onConflict: 'customer_phone,business_name' });
+        });
     
     if (error) {
         console.error('[session] Save error:', error.message);
