@@ -52,9 +52,8 @@ async function routeMessage(session, message) {
         return { handler: 'text_choice', session };
     }
     
-    // RULE 3: Active phase (not idle, browsing, or name_confirm)
+    // RULE 3: Active phase (not idle or browsing)
     const activePhases = [
-        PHASES.NAME_CONFIRM,  // Added: Handle name confirmation
         PHASES.ITEM_QTY,
         PHASES.CHECKOUT_CONFIRM,
         PHASES.DELIVERY_TYPE,

@@ -99,8 +99,13 @@ async function handleButtonPayload(session, payload, fromNumber) {
             break;
         }
         
-        case 'no_see_menu':
         case 'order_again_no': {
+            setPhase(session, PHASES.BROWSING);
+            reply = 'Type *menu* to see what we have!';
+            break;
+        }
+        
+        case 'no_see_menu': {
             setPhase(session, PHASES.BROWSING);
             reply = '[SEND_MENU]'; // Special marker to send menu list
             break;
@@ -117,6 +122,22 @@ async function handleButtonPayload(session, payload, fromNumber) {
                 { id: 'pickup', title: 'Pickup' },
                 { id: 'delivery', title: 'Delivery' }
             ];
+            break;
+        }
+        
+        case 'checkout_confirm_yes': {
+            setPhase(session, PHASES.DELIVERY_TYPE);
+            reply = 'Great! How would you like to receive your order?';
+            buttons = [
+                { id: 'pickup', title: 'Pickup' },
+                { id: 'delivery', title: 'Delivery' }
+            ];
+            break;
+        }
+        
+        case 'checkout_confirm_no': {
+            setPhase(session, PHASES.BROWSING);
+            reply = "No problem! Type *menu* to keep browsing or add more items.";
             break;
         }
         

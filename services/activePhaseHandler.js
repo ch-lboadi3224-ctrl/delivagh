@@ -1,7 +1,7 @@
 /**
  * Active Phase Handler
  * 
- * Handles free-text input when bot is mid-flow (not idle/browsing/name_confirm).
+ * Handles free-text input when bot is mid-flow (not idle/browsing).
  * Only runs when phase is in an active checkout state.
  */
 
@@ -129,40 +129,6 @@ async function handleActivePhase(session, message, fromNumber) {
             
             const summary = buildCartSummary(session.cart);
             reply = `Got it! 🛒\n\n${summary}\n\nType 'menu' to add more or 'checkout' when ready.`;
-            break;
-        }
-        
-        // ═══════════════════════════════════════════════════════════
-        // NAME CONFIRM
-        // ═══════════════════════════════════════════════════════════
-        
-        case PHASES.NAME_CONFIRM: {
-            const msgLower = msgTrimmed.toLowerCase();
-            
-            if (msgLower === 'yes' || /^(yes+|yeah+|yep+|yh|y|sure|correct|right|ok+|okay|same)$/i.test(msgLower)) {
-                // Confirmed existing name
-                const name = session.customer_name;
-                
-                // Check for order-again opportunity
-                if (session.last_order_items && session.last_order_total) {
-                    const greeting = `Welcome back, ${name}! 👋 Want the same as last time?\n\n${session.last_order_items}\nTotal: GHS ${session.last_order_total}`;
-                    
-                    buttons = [
-                        { id: 'order_again_yes', title: 'Yes, same order' },
-                        { id: 'order_again_no', title: 'No, see menu' }
-                    ];
-                    
-                    reply = greeting;
-                } else {
-                    reply = `Welcome back, ${name}! 👋\n\nType 'menu' to see what we have!`;
-                    setPhase(session, PHASES.IDLE);
-                }
-            } else {
-                // New name provided
-                session.customer_name = msgTrimmed;
-                reply = `Nice to meet you, ${msgTrimmed}! 👋\n\nType 'menu' to see what we have!`;
-                setPhase(session, PHASES.IDLE);
-            }
             break;
         }
         
