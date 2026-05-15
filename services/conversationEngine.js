@@ -92,6 +92,22 @@ async function sendReturningUserWelcomeAfterBusinessSelect(fromNumber, prevName,
  * Main conversation handler
  */
 async function processConversation(fromNumber, message, metadata = {}) {
+    // ── GLOBAL BOT SWITCH ──────────────────────────────────────
+    const { data: botSettings } = await supabase
+        .from('bot_settings')
+        .select('bot_enabled, offline_message')
+        .eq('id', 1)
+        .maybeSingle();
+
+    if (botSettings && botSettings.bot_enabled === false) {
+        const offlineMsg = botSettings.offline_message || 'Sorry, we are currently unavailable. Please try again later. 🙏';
+        console.log('[bot-switch] Bot is OFF — sending offline message to', fromNumber);
+        const { sendWhatsApp } = require('./whatsappSend');
+        await sendWhatsApp(fromNumber, offlineMsg);
+        return '';
+    }
+    // ── END BOT SWITCH ─────────────────────────────────────────
+
     console.log(`[conversation] Processing message from ${fromNumber}: ${message}`);
     
     // Load or create session
