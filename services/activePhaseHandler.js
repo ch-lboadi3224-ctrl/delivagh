@@ -5,9 +5,13 @@
  * Only runs when phase is in an active checkout state.
  */
 
+const axios = require('axios');
+const supabase = require('./supabase');
 const { setPhase, PHASES, validateGhanaianPhone, parseQuantity, buildCartSummary } = require('./phaseRouter');
 const { sendInteractiveButtons } = require('./whatsappHelpers');
 const { placeOrder } = require('./orderHandler');
+const { detectNetwork } = require('../utils/detectNetwork');
+const { triggerKoraIfMomo } = require('../utils/koraHelper');
 
 /**
  * Handle active phase input
@@ -51,6 +55,49 @@ async function handleActivePhase(session, message, fromNumber) {
         // ═══════════════════════════════════════════════════════════
         
         case PHASES.MOMO_NUMBER_INPUT: {
+            if (session.replacing_momo_for_order) {
+                if (!validateGhanaianPhone(msgTrimmed)) {
+                    reply = "Please enter a valid Ghanaian number (e.g. 0241234567)";
+                    break;
+                }
+                
+                const oid = session.replacing_momo_for_order;
+                const net = detectNetwork(msgTrimmed);
+                const networkLower = (net || '').toLowerCase() || null;
+                
+                await supabase
+                    .from('orders')
+                    .update({
+                        momo_number: msgTrimmed,
+                        momo_network: networkLower
+                    })
+                    .eq('id', oid);
+                
+                session.momo_number = msgTrimmed;
+                session.replacing_momo_for_order = null;
+                
+                await triggerKoraIfMomo(oid);
+                
+                const { data: sessRows } = await supabase
+                    .from('customer_sessions')
+                    .select('phase, pending_order_id')
+                    .eq('customer_phone', fromNumber)
+                    .order('created_at', { ascending: false })
+                    .limit(1);
+                
+                if (sessRows && sessRows[0]) {
+                    session.phase = sessRows[0].phase;
+                    session.pending_order_id = sessRows[0].pending_order_id;
+                }
+                
+                if (session.phase === PHASES.AWAITING_MOMO_OTP) {
+                    reply = '🔐 Enter the OTP sent to your MoMo number here to complete payment.';
+                } else {
+                    reply = '💳 Payment prompt sent! Please check your phone and enter your MoMo PIN to complete payment 🙏';
+                }
+                break;
+            }
+            
             if (!validateGhanaianPhone(msgTrimmed)) {
                 reply = "Please enter a valid Ghanaian number (e.g. 0241234567)";
                 break;
@@ -65,6 +112,67 @@ async function handleActivePhase(session, message, fromNumber) {
                 { id: 'contact_same_momo', title: 'Same as MoMo' },
                 { id: 'contact_diff', title: 'Different number' }
             ];
+            break;
+        }
+        
+        case PHASES.AWAITING_MOMO_OTP: {
+            const otp = msgTrimmed.replace(/\D/g, '');
+            
+            if (!otp || otp.length < 4) {
+                reply = "Please enter the OTP sent to your MoMo number.";
+                break;
+            }
+            
+            const orderId = session.pending_order_id;
+            if (!orderId) {
+                reply = "Sorry, I couldn't find your order. Please contact support.";
+                setPhase(session, PHASES.IDLE);
+                break;
+            }
+            
+            const { data: order } = await supabase
+                .from('orders')
+                .select('kora_transaction_ref')
+                .eq('id', orderId)
+                .single();
+            
+            if (!order?.kora_transaction_ref) {
+                reply = "Sorry, something went wrong. Please contact support.";
+                setPhase(session, PHASES.IDLE);
+                break;
+            }
+            
+            try {
+                const authorizeResponse = await axios.post(
+                    'https://api.korapay.com/merchant/api/v1/charges/mobile-money/authorize',
+                    {
+                        reference: order.kora_transaction_ref,
+                        token: otp
+                    },
+                    {
+                        headers: {
+                            'Authorization': `Bearer ${process.env.KORA_SECRET_KEY}`,
+                            'Content-Type': 'application/json'
+                        },
+                        timeout: 15000
+                    }
+                );
+                
+                const authorizeData = authorizeResponse.data.data || authorizeResponse.data;
+                const newAuthModel = authorizeData.auth_model;
+                
+                session.pending_order_id = null;
+                setPhase(session, PHASES.ORDER_PLACED);
+                
+                if (newAuthModel === 'STK_PROMPT') {
+                    reply = "✅ OTP accepted! A payment prompt has been sent to your MoMo. Please enter your PIN to complete payment 🙏";
+                } else {
+                    reply = "✅ OTP submitted! Your payment is being processed 🙏";
+                }
+            } catch (e) {
+                console.error('[active-phase] OTP authorize error:', e.message);
+                reply = "❌ That OTP didn't work. Please check and try again, or reply 'cancel' to skip payment.";
+            }
             break;
         }
         

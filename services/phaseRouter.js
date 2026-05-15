@@ -21,7 +21,9 @@ const PHASES = {
     MOMO_NUMBER_INPUT: 'momo_number_input',
     CONTACT_PHONE: 'contact_phone',
     CONTACT_PHONE_INPUT: 'contact_phone_input',
-    ORDER_PLACED: 'order_placed'
+    ORDER_PLACED: 'order_placed',
+    AWAITING_MOMO_CONFIRM: 'awaiting_momo_confirm',
+    AWAITING_MOMO_OTP: 'awaiting_momo_otp'
 };
 
 /**
@@ -63,7 +65,9 @@ async function routeMessage(session, message) {
         PHASES.MOMO_NUMBER_INPUT,
         PHASES.CONTACT_PHONE,
         PHASES.CONTACT_PHONE_INPUT,
-        PHASES.ORDER_PLACED
+        PHASES.ORDER_PLACED,
+        PHASES.AWAITING_MOMO_CONFIRM,
+        PHASES.AWAITING_MOMO_OTP
     ];
     
     console.log(`[router] Checking if phase '${session.phase}' is in activePhases:`, activePhases.includes(session.phase));

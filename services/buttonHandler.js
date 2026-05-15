@@ -112,6 +112,38 @@ async function handleButtonPayload(session, payload, fromNumber) {
         }
         
         // ═══════════════════════════════════════════════════════════
+        // POST-ORDER MOMO CONFIRM (vendor accepted — customer confirms number)
+        // ═══════════════════════════════════════════════════════════
+        
+        case 'momo_pay_confirm_yes': {
+            const orderId = session.pending_order_id;
+            if (!orderId) {
+                reply = "Sorry, I couldn't find your order. Please contact support.";
+                break;
+            }
+            
+            const { triggerKoraIfMomo } = require('../utils/koraHelper');
+            
+            setPhase(session, PHASES.ORDER_PLACED);
+            session.pending_order_id = null;
+            
+            triggerKoraIfMomo(orderId).catch(e =>
+                console.error('[button] Kora trigger error:', e.message)
+            );
+            
+            reply = "💳 Payment prompt sent! Please check your phone and enter your MoMo PIN to complete payment 🙏";
+            break;
+        }
+        
+        case 'momo_pay_use_different': {
+            setPhase(session, PHASES.MOMO_NUMBER_INPUT);
+            session.replacing_momo_for_order = session.pending_order_id;
+            session.pending_order_id = null;
+            reply = "Please enter the MoMo number you'd like to use for payment:";
+            break;
+        }
+        
+        // ═══════════════════════════════════════════════════════════
         // CHECKOUT CONFIRM
         // ═══════════════════════════════════════════════════════════
         

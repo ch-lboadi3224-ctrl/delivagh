@@ -1111,8 +1111,35 @@ async function notifyCustomer(req, res) {
                 // Cash payment flow
                 message = 'Your order has been accepted! 🎉\n\nPlease have GHS ' + totalAmount.toFixed(2) + ' ready on ' + (deliveryType === 'pickup' ? 'pickup' : 'delivery') + '. We\'ll keep you updated!' + vendorContact;
             } else if (paymentMethod === 'momo') {
-                // MoMo payment flow - confirmation message only (STK push handled by triggerKoraIfMomo)
-                message = 'Your order has been accepted! 🎉\n\nWe\'ll send you a payment prompt shortly.' + vendorContact;
+                const { data: orderData } = await supabase
+                    .from('orders')
+                    .select('momo_number, total_amount')
+                    .eq('id', orderId)
+                    .single();
+
+                const savedMomo = orderData?.momo_number;
+                const momoDisplay = savedMomo ? String(savedMomo).replace(/\D/g, '').slice(-4) : null;
+                const total = parseFloat(orderData?.total_amount != null ? orderData.total_amount : totalAmount).toFixed(2);
+
+                await supabase
+                    .from('customer_sessions')
+                    .update({
+                        phase: 'awaiting_momo_confirm',
+                        pending_order_id: orderId
+                    })
+                    .eq('customer_phone', customerPhone);
+
+                const { sendInteractiveButtons } = require('../services/whatsappHelpers');
+                const confirmText = savedMomo && momoDisplay
+                    ? `✅ Your order has been confirmed! 🎉\n\nReady to pay *GHS ${total}* via MoMo?\n\nWe'll send a prompt to your number ending in *${momoDisplay}*`
+                    : `✅ Your order has been confirmed! 🎉\n\nReady to pay *GHS ${total}* via MoMo?\n\nWe'll send a payment prompt to the MoMo number on your order.`;
+
+                await sendInteractiveButtons(customerPhone, confirmText, [
+                    { id: 'momo_pay_confirm_yes', title: 'Yes, send prompt' },
+                    { id: 'momo_pay_use_different', title: 'Use different number' }
+                ]);
+
+                return res.json({ success: true });
             } else {
                 // Fallback for other payment methods
                 const { initializePayment } = require('../services/paystack');
@@ -1152,14 +1179,6 @@ async function notifyCustomer(req, res) {
 
     try {
         await sendWhatsApp(customerPhone, message);
-        
-        // TASK 2 — Wire triggerKoraIfMomo into /whatsapp/notify
-        if (status === 'confirmed') {
-            const { triggerKoraIfMomo } = require('../utils/koraHelper');
-            console.log('[notify] Kora trigger called for confirmed order:', orderId);
-            await triggerKoraIfMomo(orderId);
-        }
-        
         res.json({ success: true });
     } catch (e) {
         console.log('notifyCustomer sendWhatsApp error:', { status, orderId, deliveryType, customerPhone, error: e?.message || e });

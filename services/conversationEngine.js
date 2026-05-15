@@ -686,7 +686,9 @@ async function saveSession(session) {
             contact_phone: session.contact_phone,
             last_order_items: session.last_order_items,
             last_order_total: session.last_order_total,
-            pending_item: session.pending_item || null
+            pending_item: session.pending_item || null,
+            pending_order_id: session.pending_order_id != null ? session.pending_order_id : null,
+            replacing_momo_for_order: session.replacing_momo_for_order != null ? session.replacing_momo_for_order : null
         });
     
     if (error) {

@@ -198,7 +198,8 @@ async function runTests() {
             'IDLE', 'NAME_CONFIRM', 'BROWSING', 'ITEM_QTY',
             'CHECKOUT_CONFIRM', 'DELIVERY_TYPE', 'ADDRESS',
             'PAYMENT_METHOD', 'MOMO_NUMBER', 'MOMO_NUMBER_INPUT',
-            'CONTACT_PHONE', 'CONTACT_PHONE_INPUT', 'ORDER_PLACED'
+            'CONTACT_PHONE', 'CONTACT_PHONE_INPUT', 'ORDER_PLACED',
+            'AWAITING_MOMO_CONFIRM', 'AWAITING_MOMO_OTP'
         ];
         
         let phasesOk = true;

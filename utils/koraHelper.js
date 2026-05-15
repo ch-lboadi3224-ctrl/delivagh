@@ -83,19 +83,42 @@ async function triggerKoraIfMomo(orderId) {
         const orderWithNetwork = { ...order, momo_network: networkLower };
         const koraResult = await initiateKoraMoMoCharge(orderWithNetwork);
         
-        const transactionRef = koraResult.transaction_reference || koraResult.reference;
         const authModel = koraResult.auth_model;
+        const transactionRef = koraResult.transaction_reference || koraResult.reference;
         
-        console.log(`[kora-helper] STK push sent | order: ${orderId} | network: ${networkLower} | ref: ${transactionRef} | auth_model: ${authModel}`);
+        if (transactionRef) {
+            await supabase
+                .from('orders')
+                .update({ kora_transaction_ref: transactionRef })
+                .eq('id', orderId);
+        }
         
-        // Send WhatsApp message to customer
+        console.log(`[kora-helper] Charge initiated | order: ${orderId} | network: ${networkLower} | ref: ${transactionRef} | auth_model: ${authModel}`);
+        
+        if (authModel === 'OTP') {
+            await supabase
+                .from('customer_sessions')
+                .update({
+                    phase: 'awaiting_momo_otp',
+                    pending_order_id: orderId
+                })
+                .eq('customer_phone', order.customer_phone);
+            
+            await sendWhatsApp(
+                order.customer_phone,
+                `🔐 An OTP has been sent to your MoMo number.\n\nPlease enter the OTP here to authorize your payment:`
+            );
+            console.log(`[kora-helper] OTP flow — session set to awaiting_momo_otp for order ${orderId}`);
+            return;
+        }
+        
         const momoDisplay = order.momo_number.slice(-4);
         await sendWhatsApp(
             order.customer_phone,
             `💳 A payment prompt has been sent to your MoMo number ending in ${momoDisplay}.\n\nPlease check your phone and enter your PIN to complete payment 🙏`
         );
         
-        console.log(`[kora-helper] Payment prompt message sent to customer for order ${orderId}`);
+        console.log(`[kora-helper] STK prompt message sent to customer for order ${orderId}`);
         
     } catch (chargeErr) {
         console.error(`[kora-helper] Charge failed for order ${orderId}:`, chargeErr.message);
