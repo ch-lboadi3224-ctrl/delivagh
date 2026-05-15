@@ -60,6 +60,15 @@ async function sendReturningUserWelcomeAfterBusinessSelect(fromNumber, prevName,
         };
     }
     const displayName = greetingDisplayName(nameSession, prevName);
+
+    // Fetch bot config for this specific business
+    const bizName = matchedBiz.business_name || matchedBiz.name;
+    const { data: bizConfig } = await supabase
+        .from('businesses')
+        .select('bot_greeting, bot_name')
+        .eq('name', bizName)
+        .maybeSingle();
+
     const hasLastOrder =
         lastOrderItems != null &&
         String(lastOrderItems).trim() !== '' &&
@@ -67,8 +76,30 @@ async function sendReturningUserWelcomeAfterBusinessSelect(fromNumber, prevName,
         String(lastOrderTotal).trim() !== '';
 
     if (hasLastOrder) {
-        const buttonText =
-            `Welcome back, ${displayName}! 👋\n\nWant the same as last time?\n\n${lastOrderItems}\nTotal: GHS ${lastOrderTotal}`;
+        // Custom greeting takes precedence over welcome-back repeat order prompt
+        // Only show repeat order if no custom greeting is set
+        if (bizConfig?.bot_greeting) {
+            await sendWhatsApp(fromNumber, bizConfig.bot_greeting);
+            // Still offer repeat order as a follow-up button
+            const buttonText = `Welcome back, ${displayName}! 👋\n\nWant the same as last time?\n\n${lastOrderItems}\nTotal: GHS ${lastOrderTotal}`;
+            const buttons = [
+                { id: 'order_again_yes', title: 'Yes, same order' },
+                { id: 'order_again_no', title: 'No, see menu' }
+            ];
+            const sent = await sendInteractiveButtons(fromNumber, buttonText, buttons);
+            if (!sent) {
+                const fresh = await loadSession(fromNumber);
+                if (fresh) {
+                    fresh.awaiting_text_choice = true;
+                    fresh.text_choice_options = buttons;
+                    await saveSession(fresh);
+                    return buildNumberedTextList(buttonText, buttons);
+                }
+            }
+            return '';
+        }
+
+        const buttonText = `Welcome back, ${displayName}! 👋\n\nWant the same as last time?\n\n${lastOrderItems}\nTotal: GHS ${lastOrderTotal}`;
         const buttons = [
             { id: 'order_again_yes', title: 'Yes, same order' },
             { id: 'order_again_no', title: 'No, see menu' }
@@ -86,7 +117,12 @@ async function sendReturningUserWelcomeAfterBusinessSelect(fromNumber, prevName,
         return '';
     }
 
-    return `Welcome back, ${displayName}! 👋 You selected *${matchedBiz.business_name}*. Type *menu* to see what we have!`;
+    // No last order — use custom greeting if set, otherwise default
+    if (bizConfig?.bot_greeting) {
+        return bizConfig.bot_greeting;
+    }
+
+    return `Welcome back, ${displayName}! 👋 You selected *${bizName}*. Type *menu* to see what we have!`;
 }
 
 /**
@@ -573,7 +609,10 @@ async function handleIdleBrowsing(session, message, fromNumber) {
     // CHECKOUT COMMAND
     // ═══════════════════════════════════════════════════════════
     
-    if (msgLower === 'checkout' || msgLower === 'done' || msgLower === 'order' || msgLower === 'place order') {
+    const checkoutIntent = msgLower === 'checkout' || msgLower === 'done' || msgLower === 'order' || msgLower === 'place order' ||
+        msgLower.includes('checkout') || msgLower.includes('check out') || msgLower.includes('place order') || msgLower.includes("that's all") || msgLower.includes('thats all');
+
+    if (checkoutIntent) {
         // Check if cart is empty
         if (!session.cart || session.cart.length === 0) {
             return {
