@@ -97,12 +97,18 @@ async function processConversation(fromNumber, message, metadata = {}) {
     // Load or create session
     let session = await loadSession(fromNumber);
     
+    // When register_new_user is tapped and no session exists
     if (!session && message.includes('register_new_user')) {
         session = {
             customer_phone: fromNumber,
             cart: [],
-            phase: PHASES.IDLE
+            phase: PHASES.REGISTRATION_NAME,
+            customer_name: null,
+            customer_first_name: null,
+            business_name: null,
+            business_id: null
         };
+        await saveSession(session);
     }
     
     console.log(`[conversation] Session loaded:`, session ? `phase=${session.phase}, business=${session.business_name}` : 'null');
