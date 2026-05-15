@@ -139,50 +139,45 @@ async function callGemini(messages, businessName) {
 
 // ── UNIFIED AI CALL WITH FALLBACK ──
 async function callAI(messages, businessName = 'unknown') {
-    // Try Groq first (Account 1)
+    // Try Groq Account 1 first
     try {
         const groqResponse = await callGroq(messages);
         return groqResponse;
     } catch (groqError) {
-        // If Groq fails with rate limit (429), fall back to Cerebras
         if (groqError.status === 429 || groqError.message?.includes('rate_limit')) {
-            console.log('[ai] Groq (Account 1) rate limited, falling back to Cerebras');
+            console.log('[ai] Groq (Account 1) rate limited, trying Groq Account 2');
+
+            // Try Groq Account 2
+            if (groq2) {
+                try {
+                    const groq2Response = await callGroq2(messages);
+                    console.log('[ai] Groq Account 2 succeeded');
+                    return groq2Response;
+                } catch (groq2Error) {
+                    console.log('[ai] Groq Account 2 failed, falling back to Cerebras');
+                }
+            } else {
+                console.log('[ai] Groq Account 2 not configured, falling back to Cerebras');
+            }
+
+            // Try Cerebras
             try {
                 const cerebrasResponse = await callCerebras(messages);
                 return cerebrasResponse;
             } catch (cerebrasError) {
-                console.log('[ai] Cerebras failed, trying Groq Account 2');
-                // If Cerebras also fails, try second Groq account
-                if (groq2) {
-                    try {
-                        const groq2Response = await callGroq2(messages);
-                        console.log('[ai] Groq Account 2 succeeded');
-                        return groq2Response;
-                    } catch (groq2Error) {
-                        console.log('[ai] Groq Account 2 failed, trying Gemini');
-                        // If Groq 2 also fails, try Gemini as final fallback
-                        try {
-                            const geminiResponse = await callGemini(messages, businessName);
-                            return geminiResponse;
-                        } catch (geminiError) {
-                            console.error('[ai] All providers failed (Groq 1, Cerebras, Groq 2, Gemini)');
-                            return "Sorry, I'm having trouble right now. Please try again in a moment 🙏";
-                        }
-                    }
-                } else {
-                    console.log('[ai] Groq 2 not configured, trying Gemini');
-                    // If Groq 2 not configured, try Gemini
-                    try {
-                        const geminiResponse = await callGemini(messages, businessName);
-                        return geminiResponse;
-                    } catch (geminiError) {
-                        console.error('[ai] All providers failed (Groq 1, Cerebras, Gemini)');
-                        return "Sorry, I'm having trouble right now. Please try again in a moment 🙏";
-                    }
+                console.log('[ai] Cerebras failed, trying Gemini');
+
+                // Try Gemini as final fallback
+                try {
+                    const geminiResponse = await callGemini(messages, businessName);
+                    return geminiResponse;
+                } catch (geminiError) {
+                    console.error('[ai] All providers failed (Groq 1, Groq 2, Cerebras, Gemini)');
+                    return "Sorry, I'm having trouble right now. Please try again in a moment 🙏";
                 }
             }
         }
-        // For non-rate-limit errors, throw the original error
+        // Non-rate-limit errors — rethrow
         throw groqError;
     }
 }
@@ -192,6 +187,10 @@ async function processMessage(customerMessage, businessName, menuItems, conversa
     const businessContext = clampBusinessContext(options.businessContext);
     const recentOrder = options.recentOrder || null; // Recent order context
     const favorites = options.favorites || []; // Customer favorites
+    const botName = options.botName || null;
+    const botGreeting = options.botGreeting || null;
+    const botPersona = options.botPersona || null;
+    const botSpecialInstructions = options.botSpecialInstructions || null;
 
     const menuText = menuItems.map((item, i) => {
         // Only mark as HAS_IMAGE if image_url exists AND is not empty/null
@@ -421,8 +420,18 @@ CUSTOMER FAVORITES:
 `;
     }
 
+    const botIdentityBlock = (botName || botGreeting || botPersona || botSpecialInstructions) ? `
+─── BOT IDENTITY (set by vendor — MANDATORY, overrides defaults) ───
+${botName ? `Your name is: ${botName}` : ''}
+${botGreeting ? `Your opening greeting when starting fresh: "${botGreeting}"` : ''}
+${botPersona ? `Your personality/tone: ${botPersona}` : ''}
+${botSpecialInstructions ? `Special instructions from the vendor:\n${botSpecialInstructions}` : ''}
+─── END BOT IDENTITY ───
+` : '';
+
     const systemPrompt = `${roleAndOverride}
 ${identityBlock}
+${botIdentityBlock}
 CUSTOMER NAME: ${customerName || 'Unknown'}
 - Address the customer by name naturally when it fits — not every message.
 ${recentOrderContext}${favoritesContext}
@@ -698,7 +707,8 @@ ${historyText}`;
     }
 }
 
-async function forceOrderCompletionGroq({ businessName, menuItems, currentCart, conversationHistory, customerName, businessContext: bcRaw }) {
+async function forceOrderCompletionGroq({ businessName, menuItems, currentCart, conversationHistory, customerName, businessContext: bcRaw, options = {} }) {
+    const botName = options?.botName || null;
     const businessContext = clampBusinessContext(bcRaw);
     // Cap to last 20 messages (history cleared after each order)
     const historyTail = conversationHistory.slice(-20);
@@ -715,6 +725,7 @@ async function forceOrderCompletionGroq({ businessName, menuItems, currentCart, 
         : '"items": string e.g. "1x Waakye - GHS 12.00" (from cart below)';
 
     const systemPrompt = `Business: ${businessName}. Customer: ${customerName || 'unknown'}.
+${botName ? `Bot name: ${botName}.` : ''}
 ${ctxLine}
 Output EXACTLY one line: ORDER:{valid JSON}
 No markdown, no backticks, no explanation, no other text before or after.
