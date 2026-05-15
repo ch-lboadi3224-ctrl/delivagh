@@ -63,12 +63,11 @@ async function initiateKoraMoMoCharge(order) {
         amount: parseFloat(order.total_amount),
         currency: 'GHS',
         customer: {
-            name: order.customer_phone.replace(/^whatsapp:/i, ''),
+            name: order.customer_name || 'Customer',
             email: order.id + '@delivagh.app'
         },
         mobile_money: {
-            number: sanitizedNumber,
-            operator: koraOperatorSlug
+            number: sanitizedNumber
         },
         merchant_bears_cost: true,
         notification_url: process.env.KORA_WEBHOOK_URL
