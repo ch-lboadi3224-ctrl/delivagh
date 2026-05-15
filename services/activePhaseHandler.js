@@ -149,7 +149,7 @@ async function handleActivePhase(session, message, fromNumber) {
             
             const { data: businesses } = await supabase
                 .from('businesses')
-                .select('id, business_name')
+                .select('id, name')
                 .eq('is_open', true);
             
             if (!businesses || businesses.length === 0) {
@@ -160,15 +160,15 @@ async function handleActivePhase(session, message, fromNumber) {
             
             if (businesses.length === 1) {
                 session.business_id = businesses[0].id;
-                session.business_name = businesses[0].business_name;
+                session.business_name = businesses[0].name;
                 setPhase(session, PHASES.BROWSING);
-                reply = `Welcome, ${firstName}! 👋 You're all set.\n\nYou're shopping at *${businesses[0].business_name}*. Type *menu* to see what we have!`;
+                reply = `Welcome, ${firstName}! 👋 You're all set.\n\nYou're shopping at *${businesses[0].name}*. Type *menu* to see what we have!`;
                 break;
             }
             
             const bizButtons = businesses.slice(0, 3).map(v => ({
                 id: `biz_${v.id}`,
-                title: v.business_name.substring(0, 20)
+                title: v.name.substring(0, 20)
             }));
             await sendInteractiveButtons(fromNumber, `Welcome, ${firstName}! 👋 You're all set.\n\nWhich restaurant would you like to order from?`, bizButtons);
             setPhase(session, PHASES.IDLE);
