@@ -14,14 +14,27 @@ const { sendInteractiveButtons, sendInteractiveList, buildNumberedTextList, pars
 const { sendWhatsApp } = require('./whatsappSend');
 
 /**
+ * First name for greetings (session record or full name fallback).
+ */
+function greetingDisplayName(session, fullName) {
+    return session?.customer_first_name
+        || (fullName || session?.customer_name || '').split(' ').filter(Boolean)[0]
+        || fullName
+        || session?.customer_name
+        || '';
+}
+
+/**
  * Insert a customer session after business selection (shared by flows).
  */
-async function insertCustomerSessionForBusinessSelection(fromNumber, matchedBiz, prevName, lastOrderItems, lastOrderTotal) {
+async function insertCustomerSessionForBusinessSelection(fromNumber, matchedBiz, prevName, lastOrderItems, lastOrderTotal, prevFirstName = null) {
     const sessionPhase = prevName ? PHASES.BROWSING : PHASES.IDLE;
+    const firstName = prevFirstName || (prevName ? prevName.split(' ').filter(Boolean)[0] : null);
     return supabase.from('customer_sessions').insert([{
         customer_phone: fromNumber,
         business_name: matchedBiz.business_name,
         customer_name: prevName,
+        customer_first_name: firstName,
         phase: sessionPhase,
         cart: [],
         last_order_items: lastOrderItems,
@@ -30,9 +43,110 @@ async function insertCustomerSessionForBusinessSelection(fromNumber, matchedBiz,
 }
 
 /**
+ * Open businesses for a vendor context (Flow registration / businessId from metadata).
+ */
+async function loadOpenBusinessesForVendor(businessId) {
+    if (businessId) {
+        const { data, error } = await supabase
+            .from('businesses')
+            .select('id, business_name')
+            .eq('registered_business_id', businessId)
+            .eq('is_open', true);
+        if (!error && data && data.length > 0) {
+            return data;
+        }
+    }
+    const { data: registered } = await supabase
+        .from('registered_businesses')
+        .select('*')
+        .order('business_name', { ascending: true });
+    if (!registered || registered.length === 0) {
+        return [];
+    }
+    return registered.map((b, i) => ({
+        id: b.id != null ? b.id : i,
+        business_name: b.business_name
+    }));
+}
+
+/**
+ * WhatsApp Flow registration synthetic message handler.
+ */
+async function handleFlowRegistration(fromNumber, message, metadata = {}) {
+    const payload = message.slice('__FLOW_REGISTER__:'.length);
+    const sep = payload.indexOf(':');
+    const fullName = (sep >= 0 ? payload.slice(0, sep) : payload).trim();
+    const email = (sep >= 0 ? payload.slice(sep + 1) : '').trim();
+    const firstName = fullName.split(' ').filter(Boolean)[0] || fullName;
+    const businessId = metadata.businessId || metadata.registeredBusinessId || null;
+
+    await supabase.from('customers').upsert({
+        phone: fromNumber,
+        full_name: fullName,
+        first_name: firstName,
+        email: email || null,
+        registered_at: new Date().toISOString()
+    }, { onConflict: 'phone' });
+
+    let session = await loadSession(fromNumber);
+    if (!session) {
+        session = {
+            customer_phone: fromNumber,
+            cart: [],
+            phase: PHASES.IDLE
+        };
+    }
+    session.customer_name = fullName;
+    session.customer_first_name = firstName;
+
+    const businesses = await loadOpenBusinessesForVendor(businessId);
+
+    if (businesses.length === 1) {
+        const biz = businesses[0];
+        session.business_name = biz.business_name;
+        if (biz.id != null) {
+            session.business_id = biz.id;
+        }
+        setPhase(session, PHASES.BROWSING);
+        await saveSession(session);
+        return `Welcome, ${firstName}! 👋 You're all set.\n\nYou're shopping at *${biz.business_name}*. Type *menu* to see what we have!`;
+    }
+
+    if (businesses.length > 1) {
+        const bizButtons = businesses.slice(0, 3).map(v => ({
+            id: `biz_${v.id}`,
+            title: v.business_name.substring(0, 20)
+        }));
+        await saveSession(session);
+        await sendInteractiveButtons(
+            fromNumber,
+            `Welcome, ${firstName}! 👋 You're all set.\n\nWhich restaurant would you like to order from?`,
+            bizButtons
+        );
+        return '';
+    }
+
+    await saveSession(session);
+    return `Welcome, ${firstName}! 👋 You're registered with DelivaGH. Type *menu* when you're ready to order!`;
+}
+
+/**
  * Returning user after vendor selection: offer repeat last order, or simple welcome.
  */
-async function sendReturningUserWelcomeAfterBusinessSelect(fromNumber, prevName, matchedBiz, lastOrderItems, lastOrderTotal) {
+async function sendReturningUserWelcomeAfterBusinessSelect(fromNumber, prevName, matchedBiz, lastOrderItems, lastOrderTotal, session = null) {
+    let nameSession = session;
+    if (!nameSession?.customer_first_name) {
+        const { data: cust } = await supabase
+            .from('customers')
+            .select('first_name, full_name')
+            .eq('phone', fromNumber)
+            .maybeSingle();
+        nameSession = {
+            customer_first_name: cust?.first_name,
+            customer_name: prevName || cust?.full_name
+        };
+    }
+    const displayName = greetingDisplayName(nameSession, prevName);
     const hasLastOrder =
         lastOrderItems != null &&
         String(lastOrderItems).trim() !== '' &&
@@ -41,7 +155,7 @@ async function sendReturningUserWelcomeAfterBusinessSelect(fromNumber, prevName,
 
     if (hasLastOrder) {
         const buttonText =
-            `Welcome back, ${prevName}! 👋\n\nWant the same as last time?\n\n${lastOrderItems}\nTotal: GHS ${lastOrderTotal}`;
+            `Welcome back, ${displayName}! 👋\n\nWant the same as last time?\n\n${lastOrderItems}\nTotal: GHS ${lastOrderTotal}`;
         const buttons = [
             { id: 'order_again_yes', title: 'Yes, same order' },
             { id: 'order_again_no', title: 'No, see menu' }
@@ -59,7 +173,7 @@ async function sendReturningUserWelcomeAfterBusinessSelect(fromNumber, prevName,
         return '';
     }
 
-    return `Welcome back, ${prevName}! 👋 You selected *${matchedBiz.business_name}*. Type *menu* to see what we have!`;
+    return `Welcome back, ${displayName}! 👋 You selected *${matchedBiz.business_name}*. Type *menu* to see what we have!`;
 }
 
 /**
@@ -67,6 +181,10 @@ async function sendReturningUserWelcomeAfterBusinessSelect(fromNumber, prevName,
  */
 async function processConversation(fromNumber, message, metadata = {}) {
     console.log(`[conversation] Processing message from ${fromNumber}: ${message}`);
+    
+    if (message.startsWith('__FLOW_REGISTER__:')) {
+        return await handleFlowRegistration(fromNumber, message, metadata);
+    }
     
     // Load or create session
     let session = await loadSession(fromNumber);
@@ -425,9 +543,10 @@ async function handleIdleBrowsing(session, message, fromNumber) {
         const trimmed = message.trim();
         if (trimmed.length > 0) {
             session.customer_name = trimmed;
+            session.customer_first_name = trimmed.split(' ').filter(Boolean)[0] || trimmed;
             setPhase(session, PHASES.IDLE);
             return {
-                reply: `Nice to meet you, ${trimmed}! 👋\n\nType 'menu' to see what we have!`,
+                reply: `Nice to meet you, ${greetingDisplayName(session, trimmed)}! 👋\n\nType 'menu' to see what we have!`,
                 buttons: null,
                 session
             };
@@ -665,6 +784,21 @@ async function loadSession(fromNumber) {
         session.phase = session.customer_name ? PHASES.BROWSING : PHASES.IDLE;
     }
     
+    const { data: customerRow } = await supabase
+        .from('customers')
+        .select('full_name, first_name')
+        .eq('phone', fromNumber)
+        .maybeSingle();
+    
+    if (customerRow) {
+        if (customerRow.first_name) {
+            session.customer_first_name = customerRow.first_name;
+        }
+        if (customerRow.full_name && !session.customer_name) {
+            session.customer_name = customerRow.full_name;
+        }
+    }
+    
     return session;
 }
 
@@ -679,6 +813,7 @@ async function saveSession(session) {
             business_name: session.business_name,
             phase: session.phase,
             customer_name: session.customer_name,
+            customer_first_name: session.customer_first_name != null ? session.customer_first_name : null,
             cart: session.cart,
             delivery_type: session.delivery_type,
             delivery_address: session.delivery_address,

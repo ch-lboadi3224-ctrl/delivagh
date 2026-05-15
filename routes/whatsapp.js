@@ -35,7 +35,8 @@ router.post('/webhook', express.json(), async (req, res) => {
                 messageId: item.messageId,
                 timestampSec: item.timestampSec,
                 type: item.type,
-                mediaId: item.mediaId
+                mediaId: item.mediaId,
+                flowRegister: item.type === 'flow_register'
             }).catch(e => {
                 console.error('Webhook message processing error:', e.message, e.stack);
             });

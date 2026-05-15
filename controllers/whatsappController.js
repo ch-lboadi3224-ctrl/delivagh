@@ -232,7 +232,7 @@ function recordProcessedMetaTimestamp(fromNumber, timestampSec) {
     lastProcessedMetaTimestamp.set(fromNumber, next);
 }
 
-function dispatchMetaIncomingMessage({ fromNumber, incomingMsg, messageId, timestampSec: timestampRaw, type, mediaId }) {
+function dispatchMetaIncomingMessage({ fromNumber, incomingMsg, messageId, timestampSec: timestampRaw, type, mediaId, flowRegister }) {
     const metaTs = parseMetaTimestampSec(timestampRaw);
     const orderingSec = metaTs != null ? metaTs : Date.now() / 1000;
 
@@ -256,7 +256,7 @@ function dispatchMetaIncomingMessage({ fromNumber, incomingMsg, messageId, times
 
     return enqueueMetaMessage(fromNumber, async () => {
         try {
-            await handleMetaMessage(fromNumber, incomingMsg, false, { messageId, timestampSec: metaTs, type, mediaId });
+            await handleMetaMessage(fromNumber, incomingMsg, false, { messageId, timestampSec: metaTs, type, mediaId, flowRegister });
         } finally {
             recordProcessedMetaTimestamp(fromNumber, orderingSec);
         }
@@ -289,6 +289,43 @@ function collectWhatsAppTextMessagesFromPayload(body) {
                             timestampSec: message.timestamp,
                             type: 'text'
                         });
+                    }
+                    continue;
+                }
+                
+                // Handle WhatsApp Flow form submissions (nfm_reply)
+                if (message.type === 'nfm_reply') {
+                    try {
+                        const responseJson = message.interactive?.nfm_reply?.response_json;
+                        if (responseJson) {
+                            const formData = JSON.parse(responseJson);
+                            const fullName = (formData.full_name || formData.name || '').trim();
+                            const email = (formData.email || '').trim();
+                            const fromNumber = 'whatsapp:+' + message.from;
+
+                            if (fullName) {
+                                const firstName = fullName.split(' ').filter(Boolean)[0] || fullName;
+                                await supabase.from('customers').upsert({
+                                    phone: fromNumber,
+                                    full_name: fullName,
+                                    first_name: firstName,
+                                    email: email || null,
+                                    registered_at: new Date().toISOString()
+                                }, { onConflict: 'phone' });
+
+                                console.log('[flow] Registered customer:', fullName, fromNumber);
+
+                                out.push({
+                                    fromNumber,
+                                    incomingMsg: '__FLOW_REGISTER__:' + fullName + ':' + email,
+                                    messageId: message.id,
+                                    timestampSec: message.timestamp,
+                                    type: 'flow_register'
+                                });
+                            }
+                        }
+                    } catch (e) {
+                        console.error('[flow] nfm_reply parse error:', e.message);
                     }
                     continue;
                 }
@@ -1291,7 +1328,7 @@ async function handleMetaMessage(fromNumber, incomingMsg, returnReply = false, m
     console.log('Meta message from ' + fromNumber + ': ' + incomingMsg);
     try {
         console.log('handleMetaMessage calling getBotReply for ' + fromNumber);
-        reply = await getBotReply(incomingMsg, fromNumber, meta);
+        reply = await getBotReply(incomingMsg, fromNumber, { ...meta, flowRegister: meta.flowRegister || meta.type === 'flow_register' });
         console.log('handleMetaMessage getBotReply completed for ' + fromNumber + ' with reply length: ' + (reply ? reply.length : 0));
         if (returnReply) return reply;
         if (!reply || !String(reply).trim()) outcome = 'no_reply';
