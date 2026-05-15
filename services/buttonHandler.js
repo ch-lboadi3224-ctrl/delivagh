@@ -61,6 +61,16 @@ async function handleButtonPayload(session, payload, fromNumber) {
     
     switch (slug) {
         // ═══════════════════════════════════════════════════════════
+        // IN-CHAT REGISTRATION
+        // ═══════════════════════════════════════════════════════════
+        
+        case 'register_new_user': {
+            setPhase(session, PHASES.REGISTRATION_NAME);
+            reply = "What's your name? 😊";
+            break;
+        }
+        
+        // ═══════════════════════════════════════════════════════════
         // ORDER AGAIN FLOW
         // ═══════════════════════════════════════════════════════════
         

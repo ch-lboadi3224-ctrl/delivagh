@@ -293,43 +293,6 @@ async function collectWhatsAppTextMessagesFromPayload(body) {
                     continue;
                 }
                 
-                // Handle WhatsApp Flow form submissions (nfm_reply)
-                if (message.type === 'nfm_reply') {
-                    try {
-                        const responseJson = message.interactive?.nfm_reply?.response_json;
-                        if (responseJson) {
-                            const formData = JSON.parse(responseJson);
-                            const fullName = (formData.full_name || formData.name || '').trim();
-                            const email = (formData.email || '').trim();
-                            const fromNumber = 'whatsapp:+' + message.from;
-
-                            if (fullName) {
-                                const firstName = fullName.split(' ').filter(Boolean)[0] || fullName;
-                                await supabase.from('customers').upsert({
-                                    phone: fromNumber,
-                                    full_name: fullName,
-                                    first_name: firstName,
-                                    email: email || null,
-                                    registered_at: new Date().toISOString()
-                                }, { onConflict: 'phone' });
-
-                                console.log('[flow] Registered customer:', fullName, fromNumber);
-
-                                out.push({
-                                    fromNumber,
-                                    incomingMsg: '__FLOW_REGISTER__:' + fullName + ':' + email,
-                                    messageId: message.id,
-                                    timestampSec: message.timestamp,
-                                    type: 'flow_register'
-                                });
-                            }
-                        }
-                    } catch (e) {
-                        console.error('[flow] nfm_reply parse error:', e.message);
-                    }
-                    continue;
-                }
-                
                 // Handle image messages
                 if (message.type === 'image') {
                     const mediaId = message.image?.id;

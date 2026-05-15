@@ -43,94 +43,6 @@ async function insertCustomerSessionForBusinessSelection(fromNumber, matchedBiz,
 }
 
 /**
- * Open businesses for a vendor context (Flow registration / businessId from metadata).
- */
-async function loadOpenBusinessesForVendor(businessId) {
-    if (businessId) {
-        const { data, error } = await supabase
-            .from('businesses')
-            .select('id, business_name')
-            .eq('registered_business_id', businessId)
-            .eq('is_open', true);
-        if (!error && data && data.length > 0) {
-            return data;
-        }
-    }
-    const { data: registered } = await supabase
-        .from('registered_businesses')
-        .select('*')
-        .order('business_name', { ascending: true });
-    if (!registered || registered.length === 0) {
-        return [];
-    }
-    return registered.map((b, i) => ({
-        id: b.id != null ? b.id : i,
-        business_name: b.business_name
-    }));
-}
-
-/**
- * WhatsApp Flow registration synthetic message handler.
- */
-async function handleFlowRegistration(fromNumber, message, metadata = {}) {
-    const payload = message.slice('__FLOW_REGISTER__:'.length);
-    const sep = payload.indexOf(':');
-    const fullName = (sep >= 0 ? payload.slice(0, sep) : payload).trim();
-    const email = (sep >= 0 ? payload.slice(sep + 1) : '').trim();
-    const firstName = fullName.split(' ').filter(Boolean)[0] || fullName;
-    const businessId = metadata.businessId || metadata.registeredBusinessId || null;
-
-    await supabase.from('customers').upsert({
-        phone: fromNumber,
-        full_name: fullName,
-        first_name: firstName,
-        email: email || null,
-        registered_at: new Date().toISOString()
-    }, { onConflict: 'phone' });
-
-    let session = await loadSession(fromNumber);
-    if (!session) {
-        session = {
-            customer_phone: fromNumber,
-            cart: [],
-            phase: PHASES.IDLE
-        };
-    }
-    session.customer_name = fullName;
-    session.customer_first_name = firstName;
-
-    const businesses = await loadOpenBusinessesForVendor(businessId);
-
-    if (businesses.length === 1) {
-        const biz = businesses[0];
-        session.business_name = biz.business_name;
-        if (biz.id != null) {
-            session.business_id = biz.id;
-        }
-        setPhase(session, PHASES.BROWSING);
-        await saveSession(session);
-        return `Welcome, ${firstName}! 👋 You're all set.\n\nYou're shopping at *${biz.business_name}*. Type *menu* to see what we have!`;
-    }
-
-    if (businesses.length > 1) {
-        const bizButtons = businesses.slice(0, 3).map(v => ({
-            id: `biz_${v.id}`,
-            title: v.business_name.substring(0, 20)
-        }));
-        await saveSession(session);
-        await sendInteractiveButtons(
-            fromNumber,
-            `Welcome, ${firstName}! 👋 You're all set.\n\nWhich restaurant would you like to order from?`,
-            bizButtons
-        );
-        return '';
-    }
-
-    await saveSession(session);
-    return `Welcome, ${firstName}! 👋 You're registered with DelivaGH. Type *menu* when you're ready to order!`;
-}
-
-/**
  * Returning user after vendor selection: offer repeat last order, or simple welcome.
  */
 async function sendReturningUserWelcomeAfterBusinessSelect(fromNumber, prevName, matchedBiz, lastOrderItems, lastOrderTotal, session = null) {
@@ -182,12 +94,16 @@ async function sendReturningUserWelcomeAfterBusinessSelect(fromNumber, prevName,
 async function processConversation(fromNumber, message, metadata = {}) {
     console.log(`[conversation] Processing message from ${fromNumber}: ${message}`);
     
-    if (message.startsWith('__FLOW_REGISTER__:')) {
-        return await handleFlowRegistration(fromNumber, message, metadata);
-    }
-    
     // Load or create session
     let session = await loadSession(fromNumber);
+    
+    if (!session && message.includes('register_new_user')) {
+        session = {
+            customer_phone: fromNumber,
+            cart: [],
+            phase: PHASES.IDLE
+        };
+    }
     
     console.log(`[conversation] Session loaded:`, session ? `phase=${session.phase}, business=${session.business_name}` : 'null');
     
