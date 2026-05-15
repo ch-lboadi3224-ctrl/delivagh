@@ -1113,14 +1113,60 @@ async function notifyCustomer(req, res) {
             } else if (paymentMethod === 'momo') {
                 const { data: orderData } = await supabase
                     .from('orders')
-                    .select('momo_number, total_amount')
+                    .select('momo_number, momo_network, total_amount, delivery_type')
                     .eq('id', orderId)
                     .single();
 
                 const savedMomo = orderData?.momo_number;
-                const momoDisplay = savedMomo ? String(savedMomo).replace(/\D/g, '').slice(-4) : null;
                 const total = parseFloat(orderData?.total_amount != null ? orderData.total_amount : totalAmount).toFixed(2);
+                const momoDisplay = savedMomo ? String(savedMomo).replace(/\D/g, '').slice(-4) : null;
 
+                // Detect network
+                const { detectNetwork } = require('../utils/detectNetwork');
+                const { generateKoraPaymentLink } = require('../services/koraPayment');
+                const { sendInteractiveButtons } = require('../services/whatsappHelpers');
+
+                const detectedNetwork = (orderData?.momo_network || detectNetwork(savedMomo || '')).toLowerCase();
+                const deliveryLabel = (orderData?.delivery_type || 'delivery') === 'pickup' ? 'Pay on Pickup' : 'Pay on Delivery';
+
+                if (detectedNetwork === 'airteltigo') {
+                    // AirtelTigo — generate payment link and offer options
+                    console.log(`[whatsappController] AirtelTigo detected for order ${orderId} — offering payment link`);
+
+                    const linkResult = await generateKoraPaymentLink({
+                        id: orderId,
+                        total_amount: total,
+                        business_name: businessName,
+                        customer_name: customerPhone
+                    });
+
+                    if (linkResult.success) {
+                        await supabase
+                            .from('orders')
+                            .update({ payment_link: linkResult.link })
+                            .eq('id', orderId);
+
+                        const msg = `✅ Your order has been confirmed! 🎉\n\n` +
+                            `💳 Ready to pay *GHS ${total}*?\n\n` +
+                            `Auto-prompt isn't available for AirtelTigo. Choose how to pay:`;
+
+                        await sendInteractiveButtons(customerPhone, msg, [
+                            { id: 'pay_via_link', title: 'Pay via Link' },
+                            { id: `pay_on_delivery_${orderId}`, title: deliveryLabel }
+                        ]);
+                    } else {
+                        // Link generation failed — fall back to cash message
+                        await sendWhatsApp(
+                            customerPhone,
+                            `✅ Your order has been confirmed! 🎉\n\n` +
+                            `💳 Please pay *GHS ${total}* on ${deliveryLabel.toLowerCase()}.${vendorContact}`
+                        );
+                    }
+
+                    return res.json({ success: true });
+                }
+
+                // MTN / Telecel — normal STK prompt flow
                 await supabase
                     .from('customer_sessions')
                     .update({
@@ -1129,7 +1175,6 @@ async function notifyCustomer(req, res) {
                     })
                     .eq('customer_phone', customerPhone);
 
-                const { sendInteractiveButtons } = require('../services/whatsappHelpers');
                 const confirmText = savedMomo && momoDisplay
                     ? `✅ Your order has been confirmed! 🎉\n\nReady to pay *GHS ${total}* via MoMo?\n\nWe'll send a prompt to your number ending in *${momoDisplay}*`
                     : `✅ Your order has been confirmed! 🎉\n\nReady to pay *GHS ${total}* via MoMo?\n\nWe'll send a payment prompt to the MoMo number on your order.`;
