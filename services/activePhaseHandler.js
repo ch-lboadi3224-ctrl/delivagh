@@ -12,6 +12,7 @@ const { sendInteractiveButtons } = require('./whatsappHelpers');
 const { placeOrder } = require('./orderHandler');
 const { detectNetwork } = require('../utils/detectNetwork');
 const { triggerKoraIfMomo } = require('../utils/koraHelper');
+const { buildPaymentButtons } = require('./buttonHandler');
 
 /**
  * Handle active phase input
@@ -31,22 +32,44 @@ async function handleActivePhase(session, message, fromNumber) {
         // ═══════════════════════════════════════════════════════════
         
         case PHASES.ADDRESS: {
-            const address = msgTrimmed;
-            
+            let address = msgTrimmed;
+
+            // Extract location from Pidgin patterns:
+            // "I dey Kasoa" → "Kasoa"
+            // "I dey for Kasoa" → "Kasoa"
+            // "I dey around Kasoa" → "Kasoa"
+            // "I am at Kasoa" → "Kasoa"
+            // "am at Kasoa" → "Kasoa"
+            const pidginPatterns = [
+                /^i\s+dey\s+(?:for\s+|around\s+|at\s+)?(.+)$/i,
+                /^i(?:'?m|\s+am)\s+(?:at|in|around|near)\s+(.+)$/i,
+                /^am\s+(?:at|in|around|near)\s+(.+)$/i,
+                /^dey\s+(?:for\s+|around\s+)?(.+)$/i,
+            ];
+
+            for (const pattern of pidginPatterns) {
+                const match = address.match(pattern);
+                if (match) {
+                    address = match[1].trim();
+                    console.log(`[address] Extracted from Pidgin: "${msgTrimmed}" → "${address}"`);
+                    break;
+                }
+            }
+
             if (!address || address.length === 0) {
                 reply = "Please type your delivery address.";
                 break;
             }
-            
-            // Accept ANY non-empty string as address
+
             session.delivery_address = address;
             
             setPhase(session, PHASES.PAYMENT_METHOD);
             reply = `Got it — delivery to ${address}. How would you like to pay?`;
-            buttons = [
-                { id: 'pay_momo', title: 'MoMo' },
-                { id: 'pay_cash', title: session.delivery_type === 'delivery' ? 'Pay on Delivery' : 'Pay on Pickup' }
-            ];
+            buttons = await buildPaymentButtons(session.business_name);
+            buttons = buttons.map(b => b.id === 'pay_cash'
+                ? { ...b, title: session.delivery_type === 'delivery' ? 'Pay on Delivery' : 'Pay on Pickup' }
+                : b
+            );
             break;
         }
         

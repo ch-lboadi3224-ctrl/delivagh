@@ -10,6 +10,26 @@ const { setPhase, PHASES, buildCartSummary, calculateCartTotal } = require('./ph
 const { sendInteractiveButtons } = require('./whatsappHelpers');
 const { placeOrder } = require('./orderHandler');
 
+async function buildPaymentButtons(businessName) {
+    const { data: bizSettings } = await supabase
+        .from('business_settings')
+        .select('pay_directly_enabled, pay_online_enabled')
+        .eq('business_name', businessName)
+        .maybeSingle();
+
+    const momoOn = bizSettings?.pay_online_enabled !== false;
+    const cashOn = bizSettings?.pay_directly_enabled !== false;
+
+    const buttons = [];
+    if (momoOn) buttons.push({ id: 'pay_momo', title: 'MoMo' });
+    if (cashOn) buttons.push({ id: 'pay_cash', title: 'Pay on Delivery' });
+
+    // Fallback: if both disabled somehow, default to cash
+    if (buttons.length === 0) buttons.push({ id: 'pay_cash', title: 'Pay on Delivery' });
+
+    return buttons;
+}
+
 /**
  * Parse button payload to extract slug
  */
@@ -157,18 +177,43 @@ async function handleButtonPayload(session, payload, fromNumber) {
         // CHECKOUT CONFIRM
         // ═══════════════════════════════════════════════════════════
         
-        case 'confirm_order': {
-            setPhase(session, PHASES.DELIVERY_TYPE);
-            reply = 'Great! How would you like to receive your order?';
-            buttons = [
-                { id: 'pickup', title: 'Pickup' },
-                { id: 'delivery', title: 'Delivery' }
-            ];
-            break;
-        }
-        
+        case 'confirm_order':
         case 'checkout_confirm_yes': {
             setPhase(session, PHASES.DELIVERY_TYPE);
+
+            const { data: bizSettings } = await supabase
+                .from('business_settings')
+                .select('delivery_enabled, pickup_enabled')
+                .eq('business_name', session.business_name)
+                .maybeSingle();
+
+            const deliveryOn = bizSettings?.delivery_enabled !== false;
+            const pickupOn = bizSettings?.pickup_enabled !== false;
+
+            if (!deliveryOn && !pickupOn) {
+                setPhase(session, PHASES.BROWSING);
+                reply = "Sorry, we're not accepting orders right now. Please check back later.";
+                break;
+            }
+
+            if (deliveryOn && !pickupOn) {
+                // Only delivery available — skip the choice, go straight to address
+                session.delivery_type = 'delivery';
+                setPhase(session, PHASES.ADDRESS);
+                reply = "We only offer delivery right now. What's your delivery address?";
+                break;
+            }
+
+            if (pickupOn && !deliveryOn) {
+                // Only pickup available — skip the choice, go straight to payment
+                session.delivery_type = 'pickup';
+                setPhase(session, PHASES.PAYMENT_METHOD);
+                reply = "We're only doing pickups right now. How would you like to pay?";
+                buttons = await buildPaymentButtons(session.business_name);
+                break;
+            }
+
+            // Both enabled — show choice
             reply = 'Great! How would you like to receive your order?';
             buttons = [
                 { id: 'pickup', title: 'Pickup' },
@@ -205,21 +250,48 @@ async function handleButtonPayload(session, payload, fromNumber) {
         // ═══════════════════════════════════════════════════════════
         
         case 'pickup': {
+            const { data: bizSettings } = await supabase
+                .from('business_settings')
+                .select('delivery_enabled, pickup_enabled')
+                .eq('business_name', session.business_name)
+                .maybeSingle();
+
+            if (bizSettings?.pickup_enabled === false) {
+                const deliveryOn = bizSettings?.delivery_enabled !== false;
+                reply = "Sorry, we're not doing pickups right now — delivery only! 🙏";
+                if (deliveryOn) {
+                    buttons = [{ id: 'delivery', title: 'Delivery' }];
+                }
+                break;
+            }
+
             session.delivery_type = 'pickup';
             setPhase(session, PHASES.PAYMENT_METHOD);
             reply = 'How would you like to pay?';
-            buttons = [
-                { id: 'pay_momo', title: 'MoMo' },
-                { id: 'pay_cash', title: 'Pay on Pickup' }
-            ];
+            buttons = await buildPaymentButtons(session.business_name);
             break;
         }
         
         case 'delivery': {
+            const { data: bizSettings } = await supabase
+                .from('business_settings')
+                .select('delivery_enabled, pickup_enabled')
+                .eq('business_name', session.business_name)
+                .maybeSingle();
+
+            if (bizSettings?.delivery_enabled === false) {
+                const pickupOn = bizSettings?.pickup_enabled !== false;
+                reply = "Sorry, we're not doing deliveries right now — pickup only! 🙏";
+                if (pickupOn) {
+                    buttons = [{ id: 'pickup', title: 'Pickup' }];
+                }
+                // Don't change phase — stay on DELIVERY_TYPE
+                break;
+            }
+
             session.delivery_type = 'delivery';
             setPhase(session, PHASES.ADDRESS);
             reply = "What's your delivery address?";
-            // NO buttons - expecting free text
             break;
         }
         
@@ -378,5 +450,6 @@ async function handleButtonPayload(session, payload, fromNumber) {
 
 module.exports = {
     handleButtonPayload,
-    parseLastOrderItems
+    parseLastOrderItems,
+    buildPaymentButtons
 };
