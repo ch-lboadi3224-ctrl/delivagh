@@ -132,7 +132,8 @@ async function initiateKoraMoMoCharge(order) {
         }
         
         const errorMsg = error.response?.data?.message || error.message;
-        console.error('[Kora] Charge failed:', errorMsg);
+        const errorData = error.response?.data?.data || {};
+        console.error('[Kora] Charge failed:', errorMsg, '| details:', JSON.stringify(errorData));
         throw new Error('[Kora] Charge failed: ' + errorMsg);
     } finally {
         clearTimeout(timeout);
