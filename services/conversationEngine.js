@@ -249,7 +249,7 @@ async function processConversation(fromNumber, message, metadata = {}) {
             // New customer — show registration form
             console.log('[business-selection] New customer — showing registration button');
             const { sendInteractiveButtons } = require('./whatsappHelpers');
-            const welcomeText = `*Welcome to ${onlyBiz.business_name}!* 🎉\n\nWe are excited to have you here!\n\nPlease register to help us track your order.`;
+            const welcomeText = `*Welcome to DelivaGH!* 🚀\n\nYour food, delivered fast.\n\nPlease create an account to start ordering from *${onlyBiz.business_name}* and track your orders.`;
             await sendInteractiveButtons(fromNumber, welcomeText, [
                 { id: 'register_new_user', title: 'Create Account' }
             ]);
@@ -337,7 +337,7 @@ async function processConversation(fromNumber, message, metadata = {}) {
             
             // New customer — show registration form
             console.log('[business-selection] New customer — showing registration button');
-            const welcomeText = `*Welcome to ${matchedBiz.business_name}!* 🎉\n\nWe are excited to have you here!\n\nPlease register to help us track your order.`;
+            const welcomeText = `*Welcome to DelivaGH!* 🚀\n\nYour food, delivered fast.\n\nPlease create an account to start ordering from *${matchedBiz.business_name}* and track your orders.`;
             await sendInteractiveButtons(fromNumber, welcomeText, [
                 { id: 'register_new_user', title: 'Create Account' }
             ]);
@@ -427,7 +427,7 @@ async function processConversation(fromNumber, message, metadata = {}) {
                     
                     // New customer — show registration form
                     console.log('[business-selection] New customer — showing registration button');
-                    const welcomeText = `*Welcome to ${matchedBiz.business_name}!* 🎉\n\nWe are excited to have you here!\n\nPlease register to help us track your order.`;
+                    const welcomeText = `*Welcome to DelivaGH!* 🚀\n\nYour food, delivered fast.\n\nPlease create an account to start ordering from *${matchedBiz.business_name}* and track your orders.`;
                     await sendInteractiveButtons(fromNumber, welcomeText, [
                         { id: 'register_new_user', title: 'Create Account' }
                     ]);
