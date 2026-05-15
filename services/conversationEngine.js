@@ -736,28 +736,37 @@ async function loadSession(fromNumber) {
  * Save session to database
  */
 async function saveSession(session) {
+    if (!session || !session.customer_phone) {
+        console.error('[saveSession] Cannot save session — missing customer_phone:', session);
+        return;
+    }
+    
     const { error } = await supabase
         .from('customer_sessions')
         .upsert({
             customer_phone: session.customer_phone,
-            business_name: session.business_name,
-            phase: session.phase,
-            customer_name: session.customer_name,
-            customer_first_name: session.customer_first_name != null ? session.customer_first_name : null,
-            cart: session.cart,
-            delivery_type: session.delivery_type,
-            delivery_address: session.delivery_address,
-            momo_number: session.momo_number,
-            contact_phone: session.contact_phone,
-            last_order_items: session.last_order_items,
-            last_order_total: session.last_order_total,
+            business_name: session.business_name || null,
+            business_id: session.business_id || null,
+            customer_name: session.customer_name || null,
+            customer_first_name: session.customer_first_name || null,
+            phase: session.phase || PHASES.IDLE,
+            cart: session.cart || [],
             pending_item: session.pending_item || null,
-            pending_order_id: session.pending_order_id != null ? session.pending_order_id : null,
-            replacing_momo_for_order: session.replacing_momo_for_order != null ? session.replacing_momo_for_order : null
-        });
+            delivery_type: session.delivery_type || null,
+            delivery_address: session.delivery_address || null,
+            momo_number: session.momo_number || null,
+            contact_phone: session.contact_phone || null,
+            last_order_items: session.last_order_items || null,
+            last_order_total: session.last_order_total || null,
+            pending_order_id: session.pending_order_id || null,
+            replacing_momo_for_order: session.replacing_momo_for_order || null,
+            updated_at: new Date().toISOString()
+        }, { onConflict: 'customer_phone' });
     
     if (error) {
-        console.error('[session] Save error:', error.message);
+        console.error('[saveSession] Upsert failed:', error.message, error.details);
+    } else {
+        console.log('[saveSession] Saved session for', session.customer_phone, 'phase:', session.phase);
     }
 }
 
