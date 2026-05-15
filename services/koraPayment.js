@@ -164,7 +164,46 @@ async function verifyKoraCharge(reference) {
     }
 }
 
+/**
+ * Generate a Kora payment link for manual/AirtelTigo payments
+ */
+async function generateKoraPaymentLink(order) {
+    try {
+        const response = await axios.post(
+            'https://api.korapay.com/merchant/api/v1/payments/initialize',
+            {
+                reference: 'DELIVAGH-LINK-' + order.id,
+                amount: parseFloat(order.total_amount),
+                currency: 'GHS',
+                narration: `Payment for order at ${order.business_name}`,
+                customer: {
+                    name: order.customer_name || 'Customer',
+                    email: order.id + '@delivagh.app'
+                },
+                merchant_bears_cost: true,
+                notification_url: process.env.KORA_WEBHOOK_URL
+            },
+            {
+                headers: {
+                    'Authorization': `Bearer ${process.env.KORA_SECRET_KEY}`,
+                    'Content-Type': 'application/json'
+                },
+                timeout: 10000
+            }
+        );
+
+        const data = response.data.data || response.data;
+        console.log('[Kora] Payment link generated for order:', order.id, '| link:', data.checkout_url);
+        return { success: true, link: data.checkout_url, reference: data.reference };
+    } catch (error) {
+        const errorMsg = error.response?.data?.message || error.message;
+        console.error('[Kora] Payment link generation failed:', errorMsg);
+        return { success: false, error: errorMsg };
+    }
+}
+
 module.exports = {
     initiateKoraMoMoCharge,
-    verifyKoraCharge
+    verifyKoraCharge,
+    generateKoraPaymentLink
 };

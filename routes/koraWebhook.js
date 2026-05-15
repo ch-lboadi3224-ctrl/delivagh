@@ -89,33 +89,65 @@ router.post('/webhook', express.json(), async (req, res) => {
 
         // ── ON EVENT "charge.failed" ──
         if (event === 'charge.failed') {
-            // 1. Update Supabase
             await supabase
                 .from('orders')
                 .update({ payment_status: 'failed' })
                 .eq('id', orderId);
 
-            // 2. Fetch the order to get customer_phone
             const { data: order } = await supabase
                 .from('orders')
-                .select('customer_phone')
+                .select('customer_phone, total_amount, delivery_type, business_name, customer_name')
                 .eq('id', orderId)
                 .single();
 
-            if (order) {
-                // 3. Send WhatsApp message
+            if (!order) {
+                console.warn('[Kora Webhook] Order not found for failed charge:', orderId);
+                return;
+            }
+
+            // Generate a new payment link for retry
+            const { generateKoraPaymentLink } = require('../services/koraPayment');
+            const { sendInteractiveButtons } = require('../services/whatsappHelpers');
+
+            const linkResult = await generateKoraPaymentLink({
+                id: orderId,
+                total_amount: order.total_amount,
+                business_name: order.business_name,
+                customer_name: order.customer_name
+            });
+
+            const deliveryLabel = order.delivery_type === 'pickup' ? 'Pay on Pickup' : 'Pay on Delivery';
+
+            if (linkResult.success) {
+                await supabase
+                    .from('orders')
+                    .update({ payment_link: linkResult.link })
+                    .eq('id', orderId);
+
+                const msg = `❌ Payment wasn't completed for your *${order.business_name}* order.\n\n` +
+                    `Your order is still confirmed. How would you like to pay?`;
+
+                const buttons = [
+                    { id: 'pay_via_link', title: 'Pay via Link' },
+                    { id: `pay_on_delivery_${orderId}`, title: deliveryLabel }
+                ];
+
+                const sent = await sendInteractiveButtons(order.customer_phone, msg, buttons);
+                if (!sent) {
+                    await sendWhatsApp(
+                        order.customer_phone,
+                        `❌ Payment wasn't completed. Pay here: ${linkResult.link}\nOr pay on ${order.delivery_type === 'pickup' ? 'pickup' : 'delivery'}.`
+                    );
+                }
+            } else {
                 await sendWhatsApp(
                     order.customer_phone,
-                    `❌ Your MoMo payment could not be processed.\n\n` +
-                    `Your order is still confirmed — please have cash ready for ` +
-                    `delivery/pickup, or contact the vendor directly.`
+                    `❌ Payment wasn't completed for your *${order.business_name}* order.\n\n` +
+                    `Your order is still confirmed — please pay on ${order.delivery_type === 'pickup' ? 'pickup' : 'delivery'}.`
                 );
-
-                // 4. Log failure
-                console.log('[Kora Webhook] Order', orderId, 'payment failed ❌');
-            } else {
-                console.warn('[Kora Webhook] Order not found:', orderId);
             }
+
+            console.log('[Kora Webhook] Order', orderId, 'payment failed — customer notified with options ❌');
         }
 
     } catch (error) {

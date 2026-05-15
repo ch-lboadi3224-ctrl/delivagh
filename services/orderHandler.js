@@ -45,6 +45,17 @@ async function placeOrder(session, fromNumber) {
     }
     
     console.log('[order] Order placed successfully:', order.id);
+
+    // Fetch vendor contact number
+    const { data: biz } = await supabase
+        .from('businesses')
+        .select('contact_number')
+        .eq('name', session.business_name)
+        .maybeSingle();
+
+    const contactLine = biz?.contact_number
+        ? `\n📞 Need help? Contact ${session.business_name} on *${biz.contact_number}*`
+        : '';
     
     // Save to session for next order-again
     session.last_order_items = itemsString;
@@ -76,7 +87,8 @@ async function placeOrder(session, fromNumber) {
         `${itemsString}\n` +
         `💰 Total: GHS ${total.toFixed(2)}\n` +
         `${addressLine}\n` +
-        `${paymentLine}\n\n` +
+        `${paymentLine}` +
+        `${contactLine}\n\n` +
         `We'll notify you when ${session.business_name} confirms your order. ` +
         `Reply 'status' to check anytime.`;
     

@@ -441,6 +441,52 @@ async function handleButtonPayload(session, payload, fromNumber) {
                 // Return a special marker to indicate business selection
                 return { reply: '[BUSINESS_SELECTION]', buttons: null, session, businessSlug: slug };
             }
+
+            // Pay via link — send the stored payment link
+            if (slug === 'pay_via_link') {
+                const { data: order } = await supabase
+                    .from('orders')
+                    .select('payment_link, total_amount, business_name')
+                    .eq('customer_phone', session.customer_phone)
+                    .order('created_at', { ascending: false })
+                    .limit(1)
+                    .maybeSingle();
+
+                if (order?.payment_link) {
+                    reply = `💳 Click the link below to complete your payment of *GHS ${parseFloat(order.total_amount).toFixed(2)}*:\n\n${order.payment_link}`;
+                } else {
+                    reply = "Sorry, the payment link isn't available. Please contact the vendor directly.";
+                }
+                break;
+            }
+
+            // Pay on delivery/pickup — customer chooses cash
+            if (slug.startsWith('pay_on_delivery_')) {
+                const oid = slug.replace('pay_on_delivery_', '');
+                await supabase
+                    .from('orders')
+                    .update({ payment_method: 'cash', payment_status: 'unpaid' })
+                    .eq('id', oid);
+
+                const { data: order } = await supabase
+                    .from('orders')
+                    .select('delivery_type, business_name, contact_number')
+                    .eq('id', oid)
+                    .maybeSingle();
+
+                const { data: biz } = await supabase
+                    .from('businesses')
+                    .select('contact_number')
+                    .eq('name', order?.business_name)
+                    .maybeSingle();
+
+                const contactLine = biz?.contact_number
+                    ? `\n\n📞 Vendor contact: ${biz.contact_number}`
+                    : '';
+
+                reply = `✅ Got it! You'll pay on ${order?.delivery_type === 'pickup' ? 'pickup' : 'delivery'}.${contactLine}`;
+                break;
+            }
             
             console.log(`[button] Unknown slug: ${slug}`);
             reply = "Sorry, I didn't understand that. Please try again.";
