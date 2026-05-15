@@ -210,6 +210,7 @@ async function handleButtonPayload(session, payload, fromNumber) {
                 setPhase(session, PHASES.PAYMENT_METHOD);
                 reply = "We're only doing pickups right now. How would you like to pay?";
                 buttons = await buildPaymentButtons(session.business_name);
+                buttons = buttons.map(b => b.id === 'pay_cash' ? { ...b, title: 'Pay on Pickup' } : b);
                 break;
             }
 
@@ -269,6 +270,7 @@ async function handleButtonPayload(session, payload, fromNumber) {
             setPhase(session, PHASES.PAYMENT_METHOD);
             reply = 'How would you like to pay?';
             buttons = await buildPaymentButtons(session.business_name);
+            buttons = buttons.map(b => b.id === 'pay_cash' ? { ...b, title: 'Pay on Pickup' } : b);
             break;
         }
         
