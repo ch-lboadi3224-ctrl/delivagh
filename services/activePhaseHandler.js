@@ -315,12 +315,9 @@ async function handleActivePhase(session, message, fromNumber) {
                 return { reply: '__PASSTHROUGH__', session };
             }
             
-            console.log(`[active-phase] Unexpected phase: ${phase}`);
-            return {
-                reply: "Sorry, I didn't understand that. Please try again.",
-                buttons: null,
-                session
-            };
+            console.log(`[active-phase] Unexpected phase: ${phase} — passing to idle_browsing`);
+            session.phase = PHASES.IDLE;
+            return { reply: '__PASSTHROUGH__', session };
         }
     }
     

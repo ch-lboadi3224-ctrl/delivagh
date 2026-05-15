@@ -646,11 +646,66 @@ async function handleIdleBrowsing(session, message, fromNumber) {
     }
     
     // ═══════════════════════════════════════════════════════════
-    // DEFAULT: AI HANDLES IT
+    // GROQ AI FALLBACK — natural language understanding
     // ═══════════════════════════════════════════════════════════
-    
-    // For now, return a simple response
-    // TODO: Integrate with AI service for natural language understanding
+    try {
+        const Groq = require('groq-sdk');
+        const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+
+        const { data: menuItems } = await supabase
+            .from('menus')
+            .select('item_name, item_price, item_description')
+            .eq('business_name', session.business_name)
+            .eq('available', true);
+
+        const menuText = menuItems && menuItems.length > 0
+            ? menuItems.map(i => `- ${i.item_name} (GHS ${parseFloat(i.item_price).toFixed(2)})${i.item_description ? ': ' + i.item_description : ''}`).join('\n')
+            : 'Menu not available';
+
+        const cartText = session.cart && session.cart.length > 0
+            ? buildCartSummary(session.cart)
+            : 'Cart is empty';
+
+        const firstName = session.customer_first_name || session.customer_name || 'there';
+
+        const systemPrompt = `You are a friendly WhatsApp ordering assistant for ${session.business_name} on DelivaGH.
+Customer name: ${firstName}
+Current cart: ${cartText}
+Menu:
+${menuText}
+
+Your job:
+- Help customers browse and order food naturally
+- If they mention a menu item, confirm it and ask how many they want
+- If they want to checkout/pay/place order, tell them to type "checkout"
+- If they want to see the menu, tell them to type "menu"
+- If they want to cancel, tell them to type "cancel"
+- If they ask about their order status, tell them to type "status"
+- Keep responses SHORT (1-3 sentences max), friendly, and WhatsApp-appropriate
+- Use emojis sparingly
+- Never make up menu items or prices not listed above
+- If completely off-topic, gently redirect to ordering`;
+
+        const completion = await groq.chat.completions.create({
+            model: 'llama-3.3-70b-versatile',
+            messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: message }
+            ],
+            max_tokens: 150,
+            temperature: 0.4
+        });
+
+        const aiReply = completion.choices[0]?.message?.content?.trim();
+
+        if (aiReply) {
+            console.log('[ai-fallback] Groq reply:', aiReply.substring(0, 80));
+            return { reply: aiReply, buttons: null, session };
+        }
+    } catch (e) {
+        console.error('[ai-fallback] Groq error:', e.message);
+    }
+
     return {
         reply: "I didn't quite understand that. Type 'menu' to browse or 'checkout' to complete your order.",
         buttons: null,
