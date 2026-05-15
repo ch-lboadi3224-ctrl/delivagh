@@ -26,7 +26,7 @@ router.post('/webhook', express.json(), async (req, res) => {
     res.status(200).send('OK');
 
     try {
-        const items = collectWhatsAppTextMessagesFromPayload(req.body);
+        const items = await collectWhatsAppTextMessagesFromPayload(req.body);
         for (const item of items) {
             console.log('Meta message from ' + item.fromNumber + ': ' + (item.type === 'image' ? '[Image]' : item.incomingMsg));
             dispatchMetaIncomingMessage({

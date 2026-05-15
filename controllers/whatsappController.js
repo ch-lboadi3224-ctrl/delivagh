@@ -263,7 +263,7 @@ function dispatchMetaIncomingMessage({ fromNumber, incomingMsg, messageId, times
     });
 }
 
-function collectWhatsAppTextMessagesFromPayload(body) {
+async function collectWhatsAppTextMessagesFromPayload(body) {
     const out = [];
     if (body?.object !== 'whatsapp_business_account') return out;
     for (const entry of body.entry || []) {
