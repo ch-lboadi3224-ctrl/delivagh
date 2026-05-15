@@ -387,6 +387,9 @@ async function processConversation(fromNumber, message, metadata = {}) {
     
     if (result.reply === '[SEND_MENU]') {
         await saveSession(sess);
+        if (result.cartCleared) {
+            await sendWhatsApp(fromNumber, "🗑️ Cart cleared! Select new items from the menu below.");
+        }
         await sendMenuList(fromNumber, sess.business_name);
         return '';
     }

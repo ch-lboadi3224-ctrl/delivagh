@@ -184,9 +184,9 @@ async function handleButtonPayload(session, payload, fromNumber) {
         }
         
         case 'change_items': {
+            session.cart = [];
             setPhase(session, PHASES.BROWSING);
-            reply = '[SEND_MENU]'; // Keep cart, show menu
-            break;
+            return { reply: '[SEND_MENU]', cartCleared: true, buttons: null, session };
         }
         
         case 'cancel_order': {
