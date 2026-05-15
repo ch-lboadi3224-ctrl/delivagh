@@ -246,20 +246,14 @@ async function processConversation(fromNumber, message, metadata = {}) {
                 );
             }
             
-            console.log('[business-selection] Single vendor auto-select for new customer:', onlyBiz.business_name);
-            await resetSession(fromNumber);
-            const { error: insertErrNewSingle } = await insertCustomerSessionForBusinessSelection(
-                fromNumber,
-                onlyBiz,
-                null,
-                null,
-                null
-            );
-            if (insertErrNewSingle) {
-                console.error('[business-selection] Session insert error:', insertErrNewSingle.message);
-                return 'Sorry, something went wrong. Please try again.';
-            }
-            return `Welcome to *${onlyBiz.business_name}*! Type *menu* to see what we have!`;
+            // New customer — show registration form
+            console.log('[business-selection] New customer — showing registration button');
+            const { sendInteractiveButtons } = require('./whatsappHelpers');
+            const welcomeText = `*Welcome to ${onlyBiz.business_name}!* 🎉\n\nWe are excited to have you here!\n\nPlease register to help us track your order.`;
+            await sendInteractiveButtons(fromNumber, welcomeText, [
+                { id: 'register_new_user', title: 'Create Account' }
+            ]);
+            return '';
         }
         
         // Check if message is a business selection (button payload or plain text)
@@ -311,26 +305,27 @@ async function processConversation(fromNumber, message, metadata = {}) {
                 .limit(1);
             
             const prevName = prevOrders && prevOrders.length > 0 ? prevOrders[0].customer_name : null;
-            const lastOrderItems = prevOrders && prevOrders.length > 0 ? prevOrders[0].items : null;
-            const lastOrderTotal = prevOrders && prevOrders.length > 0 ? prevOrders[0].total_amount : null;
-            
-            console.log('[business-selection] Creating session for', fromNumber, 'with business', matchedBiz.business_name);
-            
-            const { error: insertError } = await insertCustomerSessionForBusinessSelection(
-                fromNumber,
-                matchedBiz,
-                prevName,
-                lastOrderItems,
-                lastOrderTotal
-            );
-            
-            if (insertError) {
-                console.error('[business-selection] Session insert error:', insertError.message);
-                return 'Sorry, something went wrong. Please try again.';
-            }
-            console.log('[business-selection] Session created successfully');
             
             if (prevName) {
+                const lastOrderItems = prevOrders && prevOrders.length > 0 ? prevOrders[0].items : null;
+                const lastOrderTotal = prevOrders && prevOrders.length > 0 ? prevOrders[0].total_amount : null;
+                
+                console.log('[business-selection] Creating session for', fromNumber, 'with business', matchedBiz.business_name);
+                
+                const { error: insertError } = await insertCustomerSessionForBusinessSelection(
+                    fromNumber,
+                    matchedBiz,
+                    prevName,
+                    lastOrderItems,
+                    lastOrderTotal
+                );
+                
+                if (insertError) {
+                    console.error('[business-selection] Session insert error:', insertError.message);
+                    return 'Sorry, something went wrong. Please try again.';
+                }
+                console.log('[business-selection] Session created successfully');
+                
                 return await sendReturningUserWelcomeAfterBusinessSelect(
                     fromNumber,
                     prevName,
@@ -340,7 +335,13 @@ async function processConversation(fromNumber, message, metadata = {}) {
                 );
             }
             
-            return `You selected ${matchedBiz.business_name}! 🎉\n\nWhat's your name? 😊`;
+            // New customer — show registration form
+            console.log('[business-selection] New customer — showing registration button');
+            const welcomeText = `*Welcome to ${matchedBiz.business_name}!* 🎉\n\nWe are excited to have you here!\n\nPlease register to help us track your order.`;
+            await sendInteractiveButtons(fromNumber, welcomeText, [
+                { id: 'register_new_user', title: 'Create Account' }
+            ]);
+            return '';
         }
         
         // No match found - show business selection
@@ -393,27 +394,28 @@ async function processConversation(fromNumber, message, metadata = {}) {
                         .limit(1);
                     
                     const prevName = prevOrders && prevOrders.length > 0 ? prevOrders[0].customer_name : null;
-                    const lastOrderItems = prevOrders && prevOrders.length > 0 ? prevOrders[0].items : null;
-                    const lastOrderTotal = prevOrders && prevOrders.length > 0 ? prevOrders[0].total_amount : null;
-                    
-                    console.log('[business-selection] Creating session for', fromNumber, 'with business', matchedBiz.business_name);
-                    
-                    const { error: insertError } = await insertCustomerSessionForBusinessSelection(
-                        fromNumber,
-                        matchedBiz,
-                        prevName,
-                        lastOrderItems,
-                        lastOrderTotal
-                    );
-                    
-                    if (insertError) {
-                        console.error('[business-selection] Session insert error:', insertError.message);
-                        return "Sorry, something went wrong. Please try again.";
-                    }
-                    
-                    console.log('[business-selection] Session created successfully');
                     
                     if (prevName) {
+                        const lastOrderItems = prevOrders && prevOrders.length > 0 ? prevOrders[0].items : null;
+                        const lastOrderTotal = prevOrders && prevOrders.length > 0 ? prevOrders[0].total_amount : null;
+                        
+                        console.log('[business-selection] Creating session for', fromNumber, 'with business', matchedBiz.business_name);
+                        
+                        const { error: insertError } = await insertCustomerSessionForBusinessSelection(
+                            fromNumber,
+                            matchedBiz,
+                            prevName,
+                            lastOrderItems,
+                            lastOrderTotal
+                        );
+                        
+                        if (insertError) {
+                            console.error('[business-selection] Session insert error:', insertError.message);
+                            return "Sorry, something went wrong. Please try again.";
+                        }
+                        
+                        console.log('[business-selection] Session created successfully');
+                        
                         return await sendReturningUserWelcomeAfterBusinessSelect(
                             fromNumber,
                             prevName,
@@ -423,7 +425,13 @@ async function processConversation(fromNumber, message, metadata = {}) {
                         );
                     }
                     
-                    return `You selected ${matchedBiz.business_name}! 🎉\n\nWhat's your name? 😊`;
+                    // New customer — show registration form
+                    console.log('[business-selection] New customer — showing registration button');
+                    const welcomeText = `*Welcome to ${matchedBiz.business_name}!* 🎉\n\nWe are excited to have you here!\n\nPlease register to help us track your order.`;
+                    await sendInteractiveButtons(fromNumber, welcomeText, [
+                        { id: 'register_new_user', title: 'Create Account' }
+                    ]);
+                    return '';
                 }
                 
                 return "Sorry, I couldn't find that business. Please try again.";
