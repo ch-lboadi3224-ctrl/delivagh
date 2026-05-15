@@ -66,7 +66,7 @@ async function handleButtonPayload(session, payload, fromNumber) {
         
         case 'register_new_user': {
             setPhase(session, PHASES.REGISTRATION_NAME);
-            reply = "What's your name? 😊";
+            reply = "What's your full name? 😊";
             break;
         }
         
