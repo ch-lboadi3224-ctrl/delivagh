@@ -178,6 +178,7 @@ async function processConversation(fromNumber, message, metadata = {}) {
         // Single registered business: returning users skip the vendor picker
         if (businesses.length === 1) {
             const onlyBiz = businesses[0];
+            // Check orders at this specific business
             const { data: prevOrdersSingle } = await supabase
                 .from('orders')
                 .select('customer_name, items, total_amount')
@@ -186,40 +187,51 @@ async function processConversation(fromNumber, message, metadata = {}) {
                 .not('customer_name', 'is', null)
                 .order('created_at', { ascending: false })
                 .limit(1);
-            
-            const prevNameSingle = prevOrdersSingle && prevOrdersSingle.length > 0 ? prevOrdersSingle[0].customer_name : null;
-            
-            if (prevNameSingle) {
-                console.log('[business-selection] Single vendor auto-select for returning user:', onlyBiz.business_name);
+
+            const prevNameSingle = prevOrdersSingle?.[0]?.customer_name || null;
+
+            // Also check customers table — phone may exist from another business
+            let resolvedName = prevNameSingle;
+            if (!resolvedName) {
+                const { data: existingCustomer } = await supabase
+                    .from('customers')
+                    .select('full_name, first_name')
+                    .eq('phone', fromNumber)
+                    .maybeSingle();
+                resolvedName = existingCustomer?.full_name || existingCustomer?.first_name || null;
+            }
+
+            if (resolvedName) {
+                console.log('[business-selection] Returning customer (known phone) — skipping registration:', onlyBiz.business_name);
                 await resetSession(fromNumber);
-                
-                const lastOrderItems = prevOrdersSingle[0].items ?? null;
-                const lastOrderTotal = prevOrdersSingle[0].total_amount ?? null;
-                
+
+                const lastOrderItems = prevOrdersSingle?.[0]?.items ?? null;
+                const lastOrderTotal = prevOrdersSingle?.[0]?.total_amount ?? null;
+
                 const { error: insertError } = await insertCustomerSessionForBusinessSelection(
                     fromNumber,
                     onlyBiz,
-                    prevNameSingle,
+                    resolvedName,
                     lastOrderItems,
                     lastOrderTotal
                 );
-                
+
                 if (insertError) {
                     console.error('[business-selection] Session insert error:', insertError.message);
                     return 'Sorry, something went wrong. Please try again.';
                 }
-                console.log('[business-selection] Session created successfully');
-                
+
                 return await sendReturningUserWelcomeAfterBusinessSelect(
                     fromNumber,
-                    prevNameSingle,
+                    resolvedName,
                     onlyBiz,
                     lastOrderItems,
-                    lastOrderTotal
+                    lastOrderTotal,
+                    session
                 );
             }
-            
-            // New customer — show registration form
+
+            // Truly new customer — show registration form
             console.log('[business-selection] New customer — showing registration button');
             const { sendInteractiveButtons } = require('./whatsappHelpers');
             const welcomeText = `*Welcome to DelivaGH!* 🚀\n\nYour food, delivered fast.\n\nPlease create an account to start ordering from *${onlyBiz.business_name}* and track your orders.`;
@@ -276,38 +288,48 @@ async function processConversation(fromNumber, message, metadata = {}) {
                 .not('customer_name', 'is', null)
                 .order('created_at', { ascending: false })
                 .limit(1);
-            
-            const prevName = prevOrders && prevOrders.length > 0 ? prevOrders[0].customer_name : null;
-            
-            if (prevName) {
-                const lastOrderItems = prevOrders && prevOrders.length > 0 ? prevOrders[0].items : null;
-                const lastOrderTotal = prevOrders && prevOrders.length > 0 ? prevOrders[0].total_amount : null;
-                
+
+            const prevName = prevOrders?.[0]?.customer_name || null;
+
+            let resolvedName = prevName;
+            if (!resolvedName) {
+                const { data: existingCustomer } = await supabase
+                    .from('customers')
+                    .select('full_name, first_name')
+                    .eq('phone', fromNumber)
+                    .maybeSingle();
+                resolvedName = existingCustomer?.full_name || existingCustomer?.first_name || null;
+            }
+
+            if (resolvedName) {
+                const lastOrderItems = prevOrders?.[0]?.items ?? null;
+                const lastOrderTotal = prevOrders?.[0]?.total_amount ?? null;
+
                 console.log('[business-selection] Creating session for', fromNumber, 'with business', matchedBiz.business_name);
-                
+
                 const { error: insertError } = await insertCustomerSessionForBusinessSelection(
                     fromNumber,
                     matchedBiz,
-                    prevName,
+                    resolvedName,
                     lastOrderItems,
                     lastOrderTotal
                 );
-                
+
                 if (insertError) {
                     console.error('[business-selection] Session insert error:', insertError.message);
                     return 'Sorry, something went wrong. Please try again.';
                 }
                 console.log('[business-selection] Session created successfully');
-                
+
                 return await sendReturningUserWelcomeAfterBusinessSelect(
                     fromNumber,
-                    prevName,
+                    resolvedName,
                     matchedBiz,
                     lastOrderItems,
                     lastOrderTotal
                 );
             }
-            
+
             // New customer — show registration form
             console.log('[business-selection] New customer — showing registration button');
             const welcomeText = `*Welcome to DelivaGH!* 🚀\n\nYour food, delivered fast.\n\nPlease create an account to start ordering from *${matchedBiz.business_name}* and track your orders.`;
@@ -365,39 +387,49 @@ async function processConversation(fromNumber, message, metadata = {}) {
                         .not('customer_name', 'is', null)
                         .order('created_at', { ascending: false })
                         .limit(1);
-                    
-                    const prevName = prevOrders && prevOrders.length > 0 ? prevOrders[0].customer_name : null;
-                    
-                    if (prevName) {
-                        const lastOrderItems = prevOrders && prevOrders.length > 0 ? prevOrders[0].items : null;
-                        const lastOrderTotal = prevOrders && prevOrders.length > 0 ? prevOrders[0].total_amount : null;
-                        
+
+                    const prevName = prevOrders?.[0]?.customer_name || null;
+
+                    let resolvedName = prevName;
+                    if (!resolvedName) {
+                        const { data: existingCustomer } = await supabase
+                            .from('customers')
+                            .select('full_name, first_name')
+                            .eq('phone', fromNumber)
+                            .maybeSingle();
+                        resolvedName = existingCustomer?.full_name || existingCustomer?.first_name || null;
+                    }
+
+                    if (resolvedName) {
+                        const lastOrderItems = prevOrders?.[0]?.items ?? null;
+                        const lastOrderTotal = prevOrders?.[0]?.total_amount ?? null;
+
                         console.log('[business-selection] Creating session for', fromNumber, 'with business', matchedBiz.business_name);
-                        
+
                         const { error: insertError } = await insertCustomerSessionForBusinessSelection(
                             fromNumber,
                             matchedBiz,
-                            prevName,
+                            resolvedName,
                             lastOrderItems,
                             lastOrderTotal
                         );
-                        
+
                         if (insertError) {
                             console.error('[business-selection] Session insert error:', insertError.message);
                             return "Sorry, something went wrong. Please try again.";
                         }
-                        
+
                         console.log('[business-selection] Session created successfully');
-                        
+
                         return await sendReturningUserWelcomeAfterBusinessSelect(
                             fromNumber,
-                            prevName,
+                            resolvedName,
                             matchedBiz,
                             lastOrderItems,
                             lastOrderTotal
                         );
                     }
-                    
+
                     // New customer — show registration form
                     console.log('[business-selection] New customer — showing registration button');
                     const welcomeText = `*Welcome to DelivaGH!* 🚀\n\nYour food, delivered fast.\n\nPlease create an account to start ordering from *${matchedBiz.business_name}* and track your orders.`;
