@@ -618,7 +618,11 @@ async function handleIdleBrowsing(session, message, fromNumber) {
     // MENU COMMAND
     // ═══════════════════════════════════════════════════════════
     
-    if (msgLower === 'menu' || msgLower === 'show menu' || msgLower === 'see menu') {
+    if (msgLower === 'menu' || msgLower === 'show menu' || msgLower === 'see menu' ||
+    msgLower.includes('see the menu') || msgLower.includes('show the menu') ||
+    msgLower.includes('let me see') || msgLower.includes('check menu') ||
+    msgLower.includes('check our menu') || msgLower.includes('view menu') ||
+    msgLower === 'food' || msgLower === 'what do you have') {
         setPhase(session, PHASES.BROWSING);
         return { reply: '[SEND_MENU]', buttons: null, session };
     }
