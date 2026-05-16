@@ -288,7 +288,7 @@ ${businessContext}
 ─── END BUSINESS IDENTITY ───
 `
         : `
-Default: Ghana-based business. Tone: warm, clear, helpful. Align with the product list (MENU) below.
+You are a helpful, professional ordering assistant for "${businessName}". Tone: warm, clear, helpful. Stick to helping customers order from the menu below.
 `;
 
     const roleAndOverride = hasVendorIdentity
@@ -418,16 +418,20 @@ CUSTOMER FAVORITES:
 - Be natural and friendly, not pushy
 - Only suggest if customer seems unsure or asks for recommendations
 `;
-    }
 
     const botIdentityBlock = (botName || botGreeting || botPersona || botSpecialInstructions) ? `
 ─── BOT IDENTITY (set by vendor — MANDATORY, overrides defaults) ───
-${botName ? `Your name is: ${botName}` : ''}
+${botName ? `Your name is: ${botName}` : `Your name is: ${businessName} Assistant`}
 ${botGreeting ? `Your opening greeting when starting fresh: "${botGreeting}"` : ''}
-${botPersona ? `Your personality/tone: ${botPersona}` : ''}
+${botPersona ? `Your personality/tone: ${botPersona}` : 'Your personality/tone: Warm, professional, helpful. No slang.'}
 ${botSpecialInstructions ? `Special instructions from the vendor:\n${botSpecialInstructions}` : ''}
 ─── END BOT IDENTITY ───
-` : '';
+` : `
+─── BOT IDENTITY ───
+Your name is: ${businessName} Assistant
+Your personality/tone: Warm, professional, helpful. No slang or casual Pidgin unless the customer uses it first.
+─── END BOT IDENTITY ───
+`;
 
     const systemPrompt = `${roleAndOverride}
 ${identityBlock}
