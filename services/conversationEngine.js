@@ -454,9 +454,25 @@ async function processConversation(fromNumber, message, metadata = {}) {
             }
             break;
             
-        case 'idle_browsing':
+        case 'idle_browsing': {
+            // Intercept delivery type text input when in DELIVERY_TYPE phase
+            if (session.phase === PHASES.DELIVERY_TYPE) {
+                const msgL = message.toLowerCase().trim();
+                const isPickup = msgL.includes('pickup') || msgL.includes('pick up') || msgL === 'pickup' || msgL === '1';
+                const isDelivery = msgL.includes('delivery') || msgL.includes('deliver') || msgL === '2';
+                
+                if (isPickup) {
+                    result = await handleButtonPayload(session, 'ai_btn_0_pickup', fromNumber);
+                    break;
+                }
+                if (isDelivery) {
+                    result = await handleButtonPayload(session, 'ai_btn_0_delivery', fromNumber);
+                    break;
+                }
+            }
             result = await handleIdleBrowsing(session, message, fromNumber);
             break;
+        }
             
         default:
             result = { reply: "Sorry, something went wrong. Please try again.", buttons: null, session };

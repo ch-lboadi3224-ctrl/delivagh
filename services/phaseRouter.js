@@ -44,16 +44,16 @@ function setPhase(session, newPhase) {
  * Returns: { handler: string, session: object }
  */
 async function routeMessage(session, message) {
+    // FIRST: check if we're waiting for a numbered text choice
+    if (session.awaiting_text_choice && session.text_choice_options?.length) {
+        return { handler: 'text_choice', session };
+    }
+
     const msgLower = message.toLowerCase().trim();
     
     // RULE 1: Button payload (starts with ai_btn_)
     if (message.startsWith('ai_btn_')) {
         return { handler: 'button', session };
-    }
-    
-    // RULE 2: Awaiting text choice (fallback from failed buttons)
-    if (session.awaiting_text_choice === true) {
-        return { handler: 'text_choice', session };
     }
     
     // RULE 3: Active phase (not idle or browsing)

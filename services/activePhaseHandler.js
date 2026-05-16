@@ -325,6 +325,101 @@ async function handleActivePhase(session, message, fromNumber) {
         }
         
         // ═══════════════════════════════════════════════════════════
+        // DELIVERY TYPE — plain text pickup/delivery input
+        // ═══════════════════════════════════════════════════════════
+        
+        case PHASES.DELIVERY_TYPE: {
+            const msgL = msgTrimmed.toLowerCase();
+            const isPickup = msgL.includes('pickup') || msgL.includes('pick up') || msgL === '1';
+            const isDelivery = msgL.includes('delivery') || msgL.includes('deliver') || msgL === '2';
+
+            if (isPickup) {
+                // Simulate pickup button press
+                const { data: bizSettings } = await supabase
+                    .from('business_settings')
+                    .select('pickup_enabled')
+                    .eq('business_name', session.business_name)
+                    .maybeSingle();
+
+                if (bizSettings?.pickup_enabled === false) {
+                    reply = "Sorry, we're not doing pickups right now — delivery only! 🙏";
+                    buttons = [{ id: 'delivery', title: 'Delivery' }];
+                    break;
+                }
+
+                session.delivery_type = 'pickup';
+                setPhase(session, PHASES.PAYMENT_METHOD);
+                reply = 'How would you like to pay?';
+                buttons = await buildPaymentButtons(session.business_name);
+                buttons = buttons.map(b => b.id === 'pay_cash' ? { ...b, title: 'Pay on Pickup' } : b);
+                break;
+            }
+
+            if (isDelivery) {
+                const { data: bizSettings } = await supabase
+                    .from('business_settings')
+                    .select('delivery_enabled')
+                    .eq('business_name', session.business_name)
+                    .maybeSingle();
+
+                if (bizSettings?.delivery_enabled === false) {
+                    reply = "Sorry, we're not doing deliveries right now — pickup only! 🙏";
+                    buttons = [{ id: 'pickup', title: 'Pickup' }];
+                    break;
+                }
+
+                session.delivery_type = 'delivery';
+                setPhase(session, PHASES.ADDRESS);
+                reply = "What's your delivery address?";
+                break;
+            }
+
+            // Unrecognised input
+            reply = "Please choose: *Pickup* or *Delivery*?";
+            buttons = [
+                { id: 'pickup', title: 'Pickup' },
+                { id: 'delivery', title: 'Delivery' }
+            ];
+            break;
+        }
+        
+        // ═══════════════════════════════════════════════════════════
+        // PAYMENT METHOD — plain text "1"/"2" when buttons fail
+        // ═══════════════════════════════════════════════════════════
+        
+        case PHASES.PAYMENT_METHOD: {
+            const msgL = msgTrimmed.toLowerCase();
+            const payButtons = await buildPaymentButtons(session.business_name);
+
+            // "1" or "momo" → first payment option
+            if (msgL === '1' || msgL.includes('momo') || msgL.includes('mobile money')) {
+                const momoBtn = payButtons.find(b => b.id === 'pay_momo');
+                if (momoBtn) {
+                    // Simulate pay_momo button
+                    setPhase(session, PHASES.MOMO_NUMBER);
+                    reply = `What's your MoMo number? (e.g. 0241234567)`;
+                    break;
+                }
+            }
+
+            // "2" or "cash" → cash option
+            if (msgL === '2' || msgL.includes('cash') || msgL.includes('delivery') || msgL.includes('pickup')) {
+                session.payment_method = 'cash';
+                const orderResult = await placeOrder(session, fromNumber);
+                reply = orderResult.message || "Order placed! Pay on delivery/pickup.";
+                break;
+            }
+
+            // Unrecognised — resend options
+            reply = "Please choose how to pay:";
+            buttons = payButtons.map(b => b.id === 'pay_cash'
+                ? { ...b, title: session.delivery_type === 'pickup' ? 'Pay on Pickup' : 'Pay on Delivery' }
+                : b
+            );
+            break;
+        }
+        
+        // ═══════════════════════════════════════════════════════════
         // UNEXPECTED PHASE
         // ═══════════════════════════════════════════════════════════
         
