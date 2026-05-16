@@ -288,7 +288,7 @@ ${businessContext}
 ─── END BUSINESS IDENTITY ───
 `
         : `
-Default: Ghana-based business. Tone: warm, clear, helpful. Align with the product list (MENU) below.
+You are a helpful, professional assistant for "${businessName}". Tone: warm, clear, helpful. No slang unless the customer uses it first.
 `;
 
     const roleAndOverride = hasVendorIdentity
@@ -427,7 +427,9 @@ ${botGreeting ? `Your opening greeting when starting fresh: "${botGreeting}"` : 
 ${botPersona ? `Your personality/tone: ${botPersona}` : ''}
 ${botSpecialInstructions ? `Special instructions from the vendor:\n${botSpecialInstructions}` : ''}
 ─── END BOT IDENTITY ───
-` : '';
+` : `
+Your name is the ${businessName} assistant. Be warm, professional and helpful.
+`;
 
     const systemPrompt = `${roleAndOverride}
 ${identityBlock}
