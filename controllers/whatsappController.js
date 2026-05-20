@@ -1,5 +1,6 @@
 const supabase = require('../services/supabase');
 const { logWebhookInbound, resolveSessionBusinessName } = require('../services/webhookInboundLog');
+const { checkAndMarkProcessed } = require('../services/messageDedup');
 const { processConversation } = require('../services/conversationEngine');
 const { sendWhatsApp } = require('../services/whatsappSend');
 const { getBotReply } = require('./getBotReply_new');
@@ -151,46 +152,8 @@ const {
 const Groq = require('groq-sdk');
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
 
-// FIX 3 — Message deduplication at module level (persists across requests)
-const processedMsgIds = new Map(); // messageId → timestamp
-
-// Cleanup old message IDs every 5 minutes to prevent memory leak
-setInterval(() => {
-    const cutoff = Date.now() - 60000; // 60 seconds
-    let cleaned = 0;
-    for (const [id, ts] of processedMsgIds.entries()) {
-        if (ts < cutoff) {
-            processedMsgIds.delete(id);
-            cleaned++;
-        }
-    }
-    if (cleaned > 0) {
-        console.log(`[dedup] Cleaned ${cleaned} old message IDs from memory`);
-    }
-}, 5 * 60 * 1000); // Run every 5 minutes
-
 const metaMessageTail = new Map();
-const seenMetaMessageIds = new Set();
 const lastProcessedMetaTimestamp = new Map();
-
-function shouldProcessMetaMessageId(messageId) {
-    if (!messageId) return true;
-    
-    // FIX 3 — Check module-level deduplication map
-    if (processedMsgIds.has(messageId)) {
-        console.log('[dedup] Duplicate message ignored:', messageId);
-        return false;
-    }
-    
-    // Mark as processed with current timestamp
-    processedMsgIds.set(messageId, Date.now());
-    
-    // Also keep the old Set for backward compatibility (will be cleaned by interval)
-    if (seenMetaMessageIds.has(messageId)) return false;
-    seenMetaMessageIds.add(messageId);
-    setTimeout(() => seenMetaMessageIds.delete(messageId), 5 * 60 * 1000);
-    return true;
-}
 
 function enqueueMetaMessage(fromNumber, job) {
     const key = String(fromNumber || 'unknown');
@@ -232,26 +195,26 @@ function recordProcessedMetaTimestamp(fromNumber, timestampSec) {
     lastProcessedMetaTimestamp.set(fromNumber, next);
 }
 
-function dispatchMetaIncomingMessage({ fromNumber, incomingMsg, messageId, timestampSec: timestampRaw, type, mediaId, flowRegister }) {
+async function dispatchMetaIncomingMessage({ fromNumber, incomingMsg, messageId, timestampSec: timestampRaw, type, mediaId, flowRegister }) {
     const metaTs = parseMetaTimestampSec(timestampRaw);
     const orderingSec = metaTs != null ? metaTs : Date.now() / 1000;
 
     if (metaTs != null && isMetaMessageTooOldForBacklog(metaTs)) {
         console.log('Meta skip backlog message (older than META_MAX_MESSAGE_AGE_SECONDS):', { messageId, metaTs, preview: String(incomingMsg || '').slice(0, 40) });
         logWebhookInbound({ source: 'meta', customer_phone: fromNumber, message_id: messageId || null, body: incomingMsg || '', business_name: null, outcome: 'skipped', skip_reason: 'backlog_too_old', meta_timestamp: new Date(metaTs * 1000).toISOString() }).catch(() => { });
-        return Promise.resolve();
+        return;
     }
 
     if (shouldSkipOlderThanLastProcessed(fromNumber, orderingSec)) {
         console.log('Meta skip out-of-order message:', { messageId, orderingSec, last: lastProcessedMetaTimestamp.get(fromNumber), preview: String(incomingMsg || '').slice(0, 40) });
         logWebhookInbound({ source: 'meta', customer_phone: fromNumber, message_id: messageId || null, body: incomingMsg || '', business_name: null, outcome: 'skipped', skip_reason: 'out_of_order', meta_timestamp: metaTs != null ? new Date(metaTs * 1000).toISOString() : null }).catch(() => { });
-        return Promise.resolve();
+        return;
     }
 
-    if (!shouldProcessMetaMessageId(messageId)) {
-        console.log('Meta skip duplicate message id:', messageId);
+    const isNew = await checkAndMarkProcessed(messageId);
+    if (!isNew) {
         logWebhookInbound({ source: 'meta', customer_phone: fromNumber, message_id: messageId || null, body: incomingMsg || '', business_name: null, outcome: 'skipped', skip_reason: 'duplicate_message_id', meta_timestamp: metaTs != null ? new Date(metaTs * 1000).toISOString() : null }).catch(() => { });
-        return Promise.resolve();
+        return;
     }
 
     return enqueueMetaMessage(fromNumber, async () => {

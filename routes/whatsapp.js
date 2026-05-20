@@ -2,11 +2,6 @@ const express = require('express');
 const router = express.Router();
 const { handleMetaMessage, dispatchMetaIncomingMessage, collectWhatsAppTextMessagesFromPayload, notifyCustomer, broadcastMessage, updateSettings, resyncBusinesses } = require('../controllers/whatsappController');
 
-// ── WEBHOOK DEDUPLICATION ──
-// Meta sends the same message up to 3x. Deduplicate by message ID.
-const processedMessageIds = new Set();
-const MESSAGE_ID_TTL_MS = 30000; // 30 seconds
-
 const WEBHOOK_VERIFY_TOKEN = process.env.META_WEBHOOK_VERIFY_TOKEN || 'delivagh_webhook_token';
 
 // ── META WEBHOOK VERIFICATION ──
@@ -33,17 +28,6 @@ router.post('/webhook', express.json(), async (req, res) => {
     try {
         const items = await collectWhatsAppTextMessagesFromPayload(req.body);
         for (const item of items) {
-            // ── DEDUP CHECK ──
-            if (item.messageId) {
-                if (processedMessageIds.has(item.messageId)) {
-                    console.log(`[dedup] Skipping duplicate message: ${item.messageId}`);
-                    continue;
-                }
-                processedMessageIds.add(item.messageId);
-                // Auto-cleanup after 30s to prevent memory leak
-                setTimeout(() => processedMessageIds.delete(item.messageId), MESSAGE_ID_TTL_MS);
-            }
-
             console.log('Meta message from ' + item.fromNumber + ': ' + (item.type === 'image' ? '[Image]' : item.incomingMsg));
             dispatchMetaIncomingMessage({
                 fromNumber: item.fromNumber,
