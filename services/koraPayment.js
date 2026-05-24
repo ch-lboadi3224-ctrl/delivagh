@@ -41,20 +41,6 @@ async function initiateKoraMoMoCharge(order) {
     
     console.log('[Kora] Phone sanitized:', order.momo_number, '→', sanitizedNumber);
 
-    // Step C — Map network to Kora operator slug
-    const networkLower = order.momo_network.toLowerCase();
-    let koraOperatorSlug;
-    
-    if (networkLower === 'mtn') {
-        koraOperatorSlug = 'mtn';
-    } else if (networkLower === 'telecel') {
-        koraOperatorSlug = 'telecel';
-    } else if (networkLower === 'airteltigo') {
-        koraOperatorSlug = 'airteltigo';
-    } else {
-        throw new Error(`Unsupported network: ${order.momo_network}`);
-    }
-
     // Step D — Initiate the charge
     const chargePayload = {
         reference: 'DELIVAGH-' + order.id,
@@ -65,7 +51,6 @@ async function initiateKoraMoMoCharge(order) {
             email: order.id + '@delivagh.app'
         },
         mobile_money: {
-            operator: koraOperatorSlug,
             number: sanitizedNumber
         },
         merchant_bears_cost: true,
