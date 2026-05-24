@@ -59,66 +59,8 @@ async function triggerKoraIfMomo(orderId) {
         console.log(`[kora-helper] Updated order ${orderId} with network: ${networkLower}`);
     }
     
-    // GUARD 6 — AirtelTigo: offer payment link + pay on delivery
-    if (networkLower === 'airteltigo') {
-        console.log(`[kora-helper] AirtelTigo — offering payment link for order ${orderId}`);
-
-        // Fetch business contact + vendor momo number
-        const { data: biz } = await supabase
-            .from('businesses')
-            .select('contact_number, momo_number, name')
-            .eq('name', order.business_name)
-            .maybeSingle();
-
-        // Generate Kora payment link
-        const linkResult = await generateKoraPaymentLink({
-            id: orderId,
-            total_amount: order.total_amount,
-            business_name: order.business_name,
-            customer_name: order.customer_name
-        });
-
-        const deliveryLabel = order.delivery_type === 'pickup' ? 'Pay on Pickup' : 'Pay on Delivery';
-
-        if (linkResult.success) {
-            // Save payment link to order
-            await supabase
-                .from('orders')
-                .update({ payment_link: linkResult.link })
-                .eq('id', orderId);
-
-            const msg = `💳 Ready to pay *GHS ${parseFloat(order.total_amount).toFixed(2)}*?\n\n` +
-                `AirtelTigo doesn't support auto-prompts. Choose how to pay:`;
-
-            const buttons = [
-                { id: 'pay_via_link', title: 'Pay via Link' },
-                { id: `pay_on_delivery_${orderId}`, title: deliveryLabel }
-            ];
-
-            const sent = await sendInteractiveButtons(order.customer_phone, msg, buttons);
-
-            if (!sent) {
-                // Fallback: send link as plain text
-                await sendWhatsApp(
-                    order.customer_phone,
-                    `💳 Pay GHS ${parseFloat(order.total_amount).toFixed(2)} here:\n${linkResult.link}\n\nOr reply *cash* to pay on ${order.delivery_type === 'pickup' ? 'pickup' : 'delivery'}.`
-                );
-            }
-        } else {
-            // Link generation failed — fall back to cash message
-            const contactLine = biz?.contact_number
-                ? `\n\n📞 Contact vendor: ${biz.contact_number}`
-                : '';
-            await sendWhatsApp(
-                order.customer_phone,
-                `💳 Please pay *GHS ${parseFloat(order.total_amount).toFixed(2)}* on ${order.delivery_type === 'pickup' ? 'pickup' : 'delivery'}.${contactLine}`
-            );
-        }
-        return;
-    }
-    
-    // GUARD 7 — Only MTN and Telecel go through Kora
-    if (networkLower !== 'mtn' && networkLower !== 'telecel') {
+    // GUARD 7 — MTN, Telecel, and AirtelTigo go through Kora STK push
+    if (networkLower !== 'mtn' && networkLower !== 'telecel' && networkLower !== 'airteltigo') {
         console.log(`[kora-helper] Unknown network ${network} — skipping order ${orderId}`);
         return;
     }
