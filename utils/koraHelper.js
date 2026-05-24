@@ -184,6 +184,48 @@ async function triggerKoraIfMomo(orderId) {
         
         console.log(`[kora-helper] Reverted order ${orderId} to unpaid status`);
         
+        // Send user-friendly WhatsApp message to customer
+        try {
+            const { data: ord } = await supabase
+                .from('orders')
+                .select('customer_phone, business_name, business_id')
+                .eq('id', orderId)
+                .single();
+            
+            if (ord?.customer_phone) {
+                let vendorPhone = null;
+                
+                const businessQuery = supabase
+                    .from('businesses')
+                    .select('phone, contact_number');
+                
+                if (ord.business_id) {
+                    businessQuery.eq('id', ord.business_id);
+                } else {
+                    businessQuery.eq('name', ord.business_name);
+                }
+                
+                const { data: biz } = await businessQuery.maybeSingle();
+                vendorPhone = biz?.contact_number || biz?.phone || null;
+                
+                const phoneLine = vendorPhone ? ` on ${vendorPhone}` : '';
+                
+                if (chargeErr.message && chargeErr.message.includes('below minimum charge amount')) {
+                    await sendWhatsApp(
+                        ord.customer_phone,
+                        `Sorry, your order total is below the minimum of GHS 10 required for MoMo payment. Please add more items or contact the vendor directly${phoneLine}.`
+                    );
+                } else {
+                    await sendWhatsApp(
+                        ord.customer_phone,
+                        `Sorry, we couldn't process your MoMo payment. Please try again or contact the vendor directly${phoneLine}.`
+                    );
+                }
+            }
+        } catch (msgErr) {
+            console.error(`[kora-helper] Failed to send error message for order ${orderId}:`, msgErr.message);
+        }
+        
         // Do NOT re-throw — caller must not crash
     }
 }

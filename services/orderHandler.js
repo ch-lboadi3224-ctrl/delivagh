@@ -19,10 +19,20 @@ async function placeOrder(session, fromNumber) {
         .map(i => `${i.quantity}x ${i.item_name} - GHS ${(i.item_price * i.quantity).toFixed(2)}`)
         .join(', ');
     
+    // Look up business_id from businesses table
+    const { data: bizLookup } = await supabase
+        .from('businesses')
+        .select('id')
+        .eq('name', session.business_name)
+        .maybeSingle();
+    
+    const business_id = bizLookup?.id || null;
+    
     // Insert order to Supabase
     const { data: order, error } = await supabase
         .from('orders')
         .insert({
+            business_id: business_id,
             business_name: session.business_name,
             customer_phone: session.customer_phone,
             customer_name: session.customer_name,

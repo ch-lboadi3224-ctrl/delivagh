@@ -170,7 +170,7 @@ async function verifyKoraCharge(reference) {
 async function generateKoraPaymentLink(order) {
     try {
         const response = await axios.post(
-            'https://api.korapay.com/merchant/api/v1/payments/initialize',
+            'https://api.korapay.com/merchant/api/v1/charges/initialize',
             {
                 reference: 'DELIVAGH-LINK-' + order.id,
                 amount: parseFloat(order.total_amount),
