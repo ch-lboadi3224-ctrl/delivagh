@@ -1092,44 +1092,7 @@ async function notifyCustomer(req, res) {
                 const detectedNetwork = (orderData?.momo_network || detectNetwork(savedMomo || '')).toLowerCase();
                 const deliveryLabel = (orderData?.delivery_type || 'delivery') === 'pickup' ? 'Pay on Pickup' : 'Pay on Delivery';
 
-                if (detectedNetwork === 'airteltigo') {
-                    // AirtelTigo — generate payment link and offer options
-                    console.log(`[whatsappController] AirtelTigo detected for order ${orderId} — offering payment link`);
-
-                    const linkResult = await generateKoraPaymentLink({
-                        id: orderId,
-                        total_amount: total,
-                        business_name: businessName,
-                        customer_name: customerPhone
-                    });
-
-                    if (linkResult.success) {
-                        await supabase
-                            .from('orders')
-                            .update({ payment_link: linkResult.link })
-                            .eq('id', orderId);
-
-                        const msg = `✅ Your order has been confirmed! 🎉\n\n` +
-                            `💳 Ready to pay *GHS ${total}*?\n\n` +
-                            `Auto-prompt isn't available for AirtelTigo. Choose how to pay:`;
-
-                        await sendInteractiveButtons(customerPhone, msg, [
-                            { id: 'pay_via_link', title: 'Pay via Link' },
-                            { id: `pay_on_delivery_${orderId}`, title: deliveryLabel }
-                        ]);
-                    } else {
-                        // Link generation failed — fall back to cash message
-                        await sendWhatsApp(
-                            customerPhone,
-                            `✅ Your order has been confirmed! 🎉\n\n` +
-                            `💳 Please pay *GHS ${total}* on ${deliveryLabel.toLowerCase()}.${vendorContact}`
-                        );
-                    }
-
-                    return res.json({ success: true });
-                }
-
-                // MTN / Telecel — normal STK prompt flow
+                // All networks — normal STK prompt flow
                 await supabase
                     .from('customer_sessions')
                     .update({
