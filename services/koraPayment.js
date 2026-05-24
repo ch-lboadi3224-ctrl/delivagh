@@ -11,10 +11,6 @@ async function initiateKoraMoMoCharge(order) {
         throw new Error('Missing required fields: momo_number and momo_network');
     }
 
-    if (order.momo_network.toLowerCase() === 'airteltigo') {
-        throw new Error('AirtelTigo not routed through Kora — should not reach here');
-    }
-
     // FIX 5 — Kora minimum amount guard
     const KORA_GHS_MINIMUM = 10;
     const amount = parseFloat(order.total_amount);
@@ -53,6 +49,8 @@ async function initiateKoraMoMoCharge(order) {
         koraOperatorSlug = 'mtn';
     } else if (networkLower === 'telecel') {
         koraOperatorSlug = 'telecel';
+    } else if (networkLower === 'airteltigo') {
+        koraOperatorSlug = 'airteltigo';
     } else {
         throw new Error(`Unsupported network: ${order.momo_network}`);
     }
@@ -67,6 +65,7 @@ async function initiateKoraMoMoCharge(order) {
             email: order.id + '@delivagh.app'
         },
         mobile_money: {
+            operator: koraOperatorSlug,
             number: sanitizedNumber
         },
         merchant_bears_cost: true,
