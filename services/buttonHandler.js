@@ -79,6 +79,33 @@ async function handleButtonPayload(session, payload, fromNumber) {
     let reply = null;
     let buttons = null;
     
+    // Handle order-specific cancel button (cancel_order_[orderId])
+    if (slug.startsWith('cancel_order_')) {
+        const orderId = slug.slice('cancel_order_'.length);
+        
+        const { data: order } = await supabase
+            .from('orders')
+            .select('id, status, customer_phone')
+            .eq('id', orderId)
+            .single();
+        
+        if (!order || order.customer_phone !== session.customer_phone) {
+            return { reply: null, buttons: null, session };
+        }
+        
+        if (order.status === 'pending') {
+            await supabase
+                .from('orders')
+                .update({ status: 'cancelled', cancelled_by: 'customer' })
+                .eq('id', order.id);
+            
+            setPhase(session, PHASES.IDLE);
+            return { reply: "Your order has been cancelled. If you change your mind, feel free to order again!", buttons: null, session };
+        } else {
+            return { reply: "Sorry, your order can no longer be cancelled as the vendor has already confirmed it. Please contact the vendor directly.", buttons: null, session };
+        }
+    }
+    
     switch (slug) {
         // ═══════════════════════════════════════════════════════════
         // IN-CHAT REGISTRATION
@@ -161,7 +188,6 @@ async function handleButtonPayload(session, payload, fromNumber) {
                 console.error('[button] Kora trigger error:', e.message)
             );
             
-            reply = "💳 Payment prompt sent! Please check your phone and enter your MoMo PIN to complete payment 🙏";
             break;
         }
         
@@ -423,7 +449,7 @@ async function handleButtonPayload(session, payload, fromNumber) {
             if (orders && orders.length > 0) {
                 await supabase
                     .from('orders')
-                    .update({ status: 'cancelled' })
+                    .update({ status: 'cancelled', cancelled_by: 'customer' })
                     .eq('id', orders[0].id);
             }
             

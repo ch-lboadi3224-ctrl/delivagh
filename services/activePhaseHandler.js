@@ -116,7 +116,7 @@ async function handleActivePhase(session, message, fromNumber) {
                 if (session.phase === PHASES.AWAITING_MOMO_OTP) {
                     reply = '🔐 Enter the OTP sent to your MoMo number here to complete payment.';
                 } else {
-                    reply = '💳 Payment prompt sent! Please check your phone and enter your MoMo PIN to complete payment 🙏';
+                    reply = null;
                 }
                 break;
             }

@@ -71,6 +71,7 @@ async function placeOrder(session, fromNumber) {
     session.last_order_items = itemsString;
     session.last_order_total = total;
     session.last_order_name = session.customer_name;
+    session.order_id = order.id;
     
     // Build these BEFORE clearing session
     const paymentLine = session.momo_number
@@ -102,7 +103,11 @@ async function placeOrder(session, fromNumber) {
         `We'll notify you when ${session.business_name} confirms your order. ` +
         `Reply 'status' to check anytime.`;
     
-    return { reply: confirmMsg, buttons: null, session, order };
+    const cancelButtons = [
+        { id: `cancel_order_${order.id}`, title: 'Cancel Order' }
+    ];
+    
+    return { reply: confirmMsg, buttons: cancelButtons, session, order };
 }
 
 /**
