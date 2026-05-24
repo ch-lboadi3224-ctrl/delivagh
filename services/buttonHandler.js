@@ -410,7 +410,7 @@ async function handleButtonPayload(session, payload, fromNumber) {
         
         case 'keep_order': {
             setPhase(session, PHASES.BROWSING);
-            reply = "No problem! Your order is still active. Want to add more items or check your order status?";
+            reply = "No problem! Your order is still active. Reply 'status' to check it anytime.";
             break;
         }
         

@@ -39,7 +39,8 @@ async function insertCustomerSessionForBusinessSelection(fromNumber, matchedBiz,
         phase: sessionPhase,
         cart: [],
         last_order_items: lastOrderItems,
-        last_order_total: lastOrderTotal
+        last_order_total: lastOrderTotal,
+        greeting_sent: false
     }]);
 }
 
@@ -61,7 +62,6 @@ async function sendReturningUserWelcomeAfterBusinessSelect(fromNumber, prevName,
     }
     const displayName = greetingDisplayName(nameSession, prevName);
 
-    // Fetch bot config for this specific business
     const bizName = matchedBiz.business_name || matchedBiz.name;
     const { data: bizConfig } = await supabase
         .from('businesses')
@@ -76,10 +76,9 @@ async function sendReturningUserWelcomeAfterBusinessSelect(fromNumber, prevName,
         String(lastOrderTotal).trim() !== '';
 
     if (hasLastOrder) {
-        // Custom greeting takes precedence over welcome-back repeat order prompt
-        // Only show repeat order if no custom greeting is set
-        if (bizConfig?.bot_greeting) {
+        if (bizConfig?.bot_greeting && !session?.greeting_sent) {
             await sendWhatsApp(fromNumber, bizConfig.bot_greeting);
+            if (session) session.greeting_sent = true;
             // Still offer repeat order as a follow-up button
             const buttonText = `Welcome back, ${displayName}! 👋\n\nWant the same as last time?\n\n${lastOrderItems}\nTotal: GHS ${lastOrderTotal}`;
             const buttons = [
@@ -118,7 +117,8 @@ async function sendReturningUserWelcomeAfterBusinessSelect(fromNumber, prevName,
     }
 
     // No last order — use custom greeting if set, otherwise default
-    if (bizConfig?.bot_greeting) {
+    if (bizConfig?.bot_greeting && !session?.greeting_sent) {
+        if (session) session.greeting_sent = true;
         return bizConfig.bot_greeting;
     }
 
@@ -927,7 +927,7 @@ async function saveSession(session) {
             last_order_total: session.last_order_total || null,
             pending_order_id: session.pending_order_id || null,
             replacing_momo_for_order: session.replacing_momo_for_order || null,
-            updated_at: new Date().toISOString()
+            greeting_sent: session.greeting_sent || false,
         }, { onConflict: 'customer_phone' });
     
     if (error) {
