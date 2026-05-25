@@ -25,6 +25,27 @@ function greetingDisplayName(session, fullName) {
         || '';
 }
 
+function isBusinessOpen(settings) {
+    if (!settings) return true;
+    if (!settings.is_open) return false;
+    if (!settings.open_time || !settings.close_time) return true;
+    const now = new Date();
+    const ghanaTime = new Date(now.toLocaleString('en-US',
+        { timeZone: 'Africa/Accra' }));
+    const currentMinutes = ghanaTime.getHours() * 60 +
+        ghanaTime.getMinutes();
+    const [openH, openM] = settings.open_time.split(':').map(Number);
+    const [closeH, closeM] = settings.close_time.split(':').map(Number);
+    const openMinutes = openH * 60 + openM;
+    const closeMinutes = closeH * 60 + closeM;
+    if (closeMinutes < openMinutes) {
+        return currentMinutes >= openMinutes ||
+               currentMinutes < closeMinutes;
+    }
+    return currentMinutes >= openMinutes &&
+           currentMinutes < closeMinutes;
+}
+
 /**
  * Insert a customer session after business selection (shared by flows).
  */
@@ -208,6 +229,22 @@ async function processConversation(fromNumber, message, metadata = {}) {
                 const lastOrderItems = prevOrdersSingle?.[0]?.items ?? null;
                 const lastOrderTotal = prevOrdersSingle?.[0]?.total_amount ?? null;
 
+                const { data: bizSettings } = await supabase
+                    .from('business_settings')
+                    .select('is_open, open_time, close_time')
+                    .eq('business_name', onlyBiz.business_name)
+                    .maybeSingle();
+
+                if (!isBusinessOpen(bizSettings)) {
+                    const openTime = bizSettings?.open_time || '08:00';
+                    const closeTime = bizSettings?.close_time || '22:00';
+                    await sendWhatsApp(
+                        fromNumber,
+                        `Sorry, *${onlyBiz.business_name}* is currently closed 🔒\n\nOpening hours: ${openTime} - ${closeTime}\n\nPlease try again during opening hours!`
+                    );
+                    return '';
+                }
+
                 const { error: insertError } = await insertCustomerSessionForBusinessSelection(
                     fromNumber,
                     onlyBiz,
@@ -307,6 +344,22 @@ async function processConversation(fromNumber, message, metadata = {}) {
 
                 console.log('[business-selection] Creating session for', fromNumber, 'with business', matchedBiz.business_name);
 
+                const { data: bizSettings } = await supabase
+                    .from('business_settings')
+                    .select('is_open, open_time, close_time')
+                    .eq('business_name', matchedBiz.business_name)
+                    .maybeSingle();
+
+                if (!isBusinessOpen(bizSettings)) {
+                    const openTime = bizSettings?.open_time || '08:00';
+                    const closeTime = bizSettings?.close_time || '22:00';
+                    await sendWhatsApp(
+                        fromNumber,
+                        `Sorry, *${matchedBiz.business_name}* is currently closed 🔒\n\nOpening hours: ${openTime} - ${closeTime}\n\nPlease try again during opening hours!`
+                    );
+                    return '';
+                }
+
                 const { error: insertError } = await insertCustomerSessionForBusinessSelection(
                     fromNumber,
                     matchedBiz,
@@ -405,6 +458,22 @@ async function processConversation(fromNumber, message, metadata = {}) {
                         const lastOrderTotal = prevOrders?.[0]?.total_amount ?? null;
 
                         console.log('[business-selection] Creating session for', fromNumber, 'with business', matchedBiz.business_name);
+
+                        const { data: bizSettings } = await supabase
+                            .from('business_settings')
+                            .select('is_open, open_time, close_time')
+                            .eq('business_name', matchedBiz.business_name)
+                            .maybeSingle();
+
+                        if (!isBusinessOpen(bizSettings)) {
+                            const openTime = bizSettings?.open_time || '08:00';
+                            const closeTime = bizSettings?.close_time || '22:00';
+                            await sendWhatsApp(
+                                fromNumber,
+                                `Sorry, *${matchedBiz.business_name}* is currently closed 🔒\n\nOpening hours: ${openTime} - ${closeTime}\n\nPlease try again during opening hours!`
+                            );
+                            return '';
+                        }
 
                         const { error: insertError } = await insertCustomerSessionForBusinessSelection(
                             fromNumber,
