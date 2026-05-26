@@ -203,6 +203,7 @@ async function handleButtonPayload(session, payload, fromNumber) {
         // CHECKOUT CONFIRM
         // ═══════════════════════════════════════════════════════════
         
+        case 'confirm_checkout':
         case 'confirm_order':
         case 'checkout_confirm_yes': {
             setPhase(session, PHASES.DELIVERY_TYPE);
