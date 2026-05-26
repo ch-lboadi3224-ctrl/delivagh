@@ -435,13 +435,35 @@ async function processConversation(fromNumber, message, metadata = {}) {
                     return `Welcome, ${firstName}! 🎉\n\nOrder summary:\n${summary}\n\nLooks good?`;
                 }
                 
-                return `Welcome, ${firstName}! 🎉 Your account is created. Type *menu* to start ordering!`;
+                // Check if cart has items — if so, trigger checkout directly
+            if (session.cart && session.cart.length > 0) {
+                const { handleButtonPayload } = require('./buttonHandler');
+                const checkoutResult = await handleButtonPayload(session, 'ai_btn_0_checkout', fromNumber);
+                if (checkoutResult.reply) return checkoutResult.reply;
+                if (checkoutResult.buttons) {
+                    const { sendInteractiveButtons } = require('./whatsappHelpers');
+                    await sendInteractiveButtons(fromNumber, checkoutResult.buttonText || checkoutResult.reply, checkoutResult.buttons);
+                    return '';
+                }
+            }
+            return `Welcome, ${firstName}! 🎉 Your account is created. Type *menu* to start ordering!`;
             }
             
             session.phase = PHASES.BROWSING;
             await saveSession(session);
             
-            return `Welcome, ${firstName}! 🎉 Your account is created. Type *menu* to start ordering!`;
+            // Check if cart has items — if so, trigger checkout directly
+        if (session.cart && session.cart.length > 0) {
+            const { handleButtonPayload } = require('./buttonHandler');
+            const checkoutResult = await handleButtonPayload(session, 'ai_btn_0_checkout', fromNumber);
+            if (checkoutResult.reply) return checkoutResult.reply;
+            if (checkoutResult.buttons) {
+                const { sendInteractiveButtons } = require('./whatsappHelpers');
+                await sendInteractiveButtons(fromNumber, checkoutResult.buttonText || checkoutResult.reply, checkoutResult.buttons);
+                return '';
+            }
+        }
+        return `Welcome, ${firstName}! 🎉 Your account is created. Type *menu* to start ordering!`;
         } catch (e) {
             console.error('[flow_register] Error:', e.message);
             return '';
