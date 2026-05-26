@@ -395,7 +395,7 @@ async function processConversation(fromNumber, message, metadata = {}) {
             const parsed = typeof message === 'string' ? JSON.parse(message) : message;
             const { name, email } = parsed;
             console.log('[flow_register] Received:', { name, email });
-            
+
             if (!session) {
                 console.log('[flow_register] No session — skipping');
                 return '';
@@ -405,9 +405,9 @@ async function processConversation(fromNumber, message, metadata = {}) {
                 await sendRegistrationFlow(fromNumber, process.env.WHATSAPP_FLOW_ID, session.business_name);
                 return '';
             }
-            
+
             const firstName = name.split(' ').filter(Boolean)[0];
-            
+
             // Upsert into customers table
             await supabase.from('customers').upsert({
                 phone: fromNumber,
@@ -416,54 +416,45 @@ async function processConversation(fromNumber, message, metadata = {}) {
                 email: email || null,
                 registered_at: new Date().toISOString()
             }, { onConflict: 'phone' });
-            
+
             // Update session
             session.customer_name = name;
             session.customer_first_name = firstName;
-            
+
             // Restore pre-registration phase if stored
             if (session.pre_registration_phase) {
                 session.phase = session.pre_registration_phase;
                 session.pre_registration_phase = null;
-                
+
                 await saveSession(session);
-                
+
                 // If they were at checkout, continue the checkout flow
                 if (session.phase === PHASES.CHECKOUT_CONFIRM) {
                     const summary = buildCartSummary(session.cart);
                     const total = calculateCartTotal(session.cart);
                     return `Welcome, ${firstName}! 🎉\n\nOrder summary:\n${summary}\n\nLooks good?`;
                 }
-                
-                // Check if cart has items — if so, trigger checkout directly
-            if (session.cart && session.cart.length > 0) {
-                const { handleButtonPayload } = require('./buttonHandler');
-                const checkoutResult = await handleButtonPayload(session, 'ai_btn_0_checkout', fromNumber);
-                if (checkoutResult.reply) return checkoutResult.reply;
-                if (checkoutResult.buttons) {
-                    const { sendInteractiveButtons } = require('./whatsappHelpers');
-                    await sendInteractiveButtons(fromNumber, checkoutResult.buttonText || checkoutResult.reply, checkoutResult.buttons);
-                    return '';
-                }
-            }
-            return `Welcome, ${firstName}! 🎉 Your account is created. Type *menu* to start ordering!`;
-            }
-            
-            session.phase = PHASES.BROWSING;
-            await saveSession(session);
-            
-            // Check if cart has items — if so, trigger checkout directly
-        if (session.cart && session.cart.length > 0) {
-            const { handleButtonPayload } = require('./buttonHandler');
-            const checkoutResult = await handleButtonPayload(session, 'ai_btn_0_checkout', fromNumber);
-            if (checkoutResult.reply) return checkoutResult.reply;
-            if (checkoutResult.buttons) {
-                const { sendInteractiveButtons } = require('./whatsappHelpers');
-                await sendInteractiveButtons(fromNumber, checkoutResult.buttonText || checkoutResult.reply, checkoutResult.buttons);
+
+                const summary = buildCartSummary(session.cart);
+                setPhase(session, PHASES.CHECKOUT_CONFIRM);
+                await saveSession(session);
+                const confirmText = `Welcome, ${firstName}! 🎉 Account created!\n\nHere's your order:\n\n${summary}\n\nReady to checkout?`;
+                await sendInteractiveButtons(fromNumber, confirmText, [
+                    { id: 'confirm_checkout', title: 'Yes, checkout' },
+                    { id: 'order_again_no', title: 'Edit order' }
+                ]);
                 return '';
             }
-        }
-        return `Welcome, ${firstName}! 🎉 Your account is created. Type *menu* to start ordering!`;
+
+            const summary = buildCartSummary(session.cart);
+            setPhase(session, PHASES.CHECKOUT_CONFIRM);
+            await saveSession(session);
+            const confirmText = `Welcome, ${firstName}! 🎉 Account created!\n\nHere's your order:\n\n${summary}\n\nReady to checkout?`;
+            await sendInteractiveButtons(fromNumber, confirmText, [
+                { id: 'confirm_checkout', title: 'Yes, checkout' },
+                { id: 'order_again_no', title: 'Edit order' }
+            ]);
+            return '';
         } catch (e) {
             console.error('[flow_register] Error:', e.message);
             return '';
