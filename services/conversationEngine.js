@@ -169,20 +169,6 @@ async function processConversation(fromNumber, message, metadata = {}) {
     // Load or create session
     let session = await loadSession(fromNumber);
     
-    // When register_new_user is tapped and no session exists
-    if (!session && message.includes('register_new_user')) {
-        session = {
-            customer_phone: fromNumber,
-            cart: [],
-            phase: PHASES.REGISTRATION_NAME,
-            customer_name: null,
-            customer_first_name: null,
-            business_name: null,
-            business_id: null
-        };
-        await saveSession(session);
-    }
-    
     console.log(`[conversation] Session loaded:`, session ? `phase=${session.phase}, business=${session.business_name}` : 'null');
     
     if (!session) {
@@ -268,13 +254,16 @@ async function processConversation(fromNumber, message, metadata = {}) {
                 );
             }
 
-            // Truly new customer — show registration form
-            console.log('[business-selection] New customer — showing registration button');
-            const { sendInteractiveButtons } = require('./whatsappHelpers');
-            const welcomeText = `*Welcome to DelivaGH!* 🚀\n\nYour food, delivered fast.\n\nPlease create an account to start ordering from *${onlyBiz.business_name}* and track your orders.`;
-            await sendInteractiveButtons(fromNumber, welcomeText, [
-                { id: 'register_new_user', title: 'Create Account' }
-            ]);
+            // New customer — let them browse, registration happens at checkout
+            console.log('[business-selection] New customer — creating session and showing menu');
+            const { error: insertError } = await insertCustomerSessionForBusinessSelection(
+                fromNumber,
+                onlyBiz,
+                null,
+                null,
+                null
+            );
+            await sendMenuList(fromNumber, onlyBiz.business_name);
             return '';
         }
         
@@ -383,12 +372,16 @@ async function processConversation(fromNumber, message, metadata = {}) {
                 );
             }
 
-            // New customer — show registration form
-            console.log('[business-selection] New customer — showing registration button');
-            const welcomeText = `*Welcome to DelivaGH!* 🚀\n\nYour food, delivered fast.\n\nPlease create an account to start ordering from *${matchedBiz.business_name}* and track your orders.`;
-            await sendInteractiveButtons(fromNumber, welcomeText, [
-                { id: 'register_new_user', title: 'Create Account' }
-            ]);
+            // New customer — let them browse, registration happens at checkout
+            console.log('[business-selection] New customer — creating session and showing menu');
+            const { error: insertError } = await insertCustomerSessionForBusinessSelection(
+                fromNumber,
+                matchedBiz,
+                null,
+                null,
+                null
+            );
+            await sendMenuList(fromNumber, matchedBiz.business_name);
             return '';
         }
         
@@ -552,12 +545,16 @@ async function processConversation(fromNumber, message, metadata = {}) {
                         );
                     }
 
-                    // New customer — show registration form
-                    console.log('[business-selection] New customer — showing registration button');
-                    const welcomeText = `*Welcome to DelivaGH!* 🚀\n\nYour food, delivered fast.\n\nPlease create an account to start ordering from *${matchedBiz.business_name}* and track your orders.`;
-                    await sendInteractiveButtons(fromNumber, welcomeText, [
-                        { id: 'register_new_user', title: 'Create Account' }
-                    ]);
+                    // New customer — let them browse, registration happens at checkout
+                    console.log('[business-selection] New customer — creating session and showing menu');
+                    const { error: insertError } = await insertCustomerSessionForBusinessSelection(
+                        fromNumber,
+                        matchedBiz,
+                        null,
+                        null,
+                        null
+                    );
+                    await sendMenuList(fromNumber, matchedBiz.business_name);
                     return '';
                 }
                 

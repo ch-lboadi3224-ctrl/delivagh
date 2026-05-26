@@ -138,66 +138,14 @@ async function handleActivePhase(session, message, fromNumber) {
             break;
         }
         
-        // Deprecated — replaced by WhatsApp Flow. Kept for fallback if Flow fails.
+        // Deprecated — replaced by WhatsApp Flow. Passthrough if somehow reached.
         case PHASES.REGISTRATION_NAME: {
-            const name = msgTrimmed;
-            if (!name || name.length < 2) {
-                reply = "Please enter your full name.";
-                break;
-            }
-            const firstName = name.split(' ').filter(Boolean)[0];
-            session.customer_name = name;
-            session.customer_first_name = firstName;
-            setPhase(session, PHASES.REGISTRATION_EMAIL);
-            reply = `Nice name, ${firstName}! 😊\n\nWhat's your email address? (type *skip* to skip)`;
-            break;
+            return { reply: '__PASSTHROUGH__', session };
         }
         
+        // Deprecated — replaced by WhatsApp Flow. Passthrough if somehow reached.
         case PHASES.REGISTRATION_EMAIL: {
-            const email = /^skip$/i.test(msgTrimmed) ? null : msgTrimmed;
-            
-            if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-                reply = "That doesn't look like a valid email. Please try again or type *skip*.";
-                break;
-            }
-            
-            const firstName = session.customer_first_name || session.customer_name.split(' ')[0];
-            
-            await supabase.from('customers').upsert({
-                phone: fromNumber,
-                full_name: session.customer_name,
-                first_name: firstName,
-                email: email || null,
-                registered_at: new Date().toISOString()
-            }, { onConflict: 'phone' });
-            
-            const { data: businesses } = await supabase
-                .from('businesses')
-                .select('id, name')
-                .eq('is_open', true);
-            
-            if (!businesses || businesses.length === 0) {
-                setPhase(session, PHASES.BROWSING);
-                reply = `Welcome, ${firstName}! 👋 You're all set with DelivaGH. We'll let you know when restaurants are available.`;
-                break;
-            }
-            
-            if (businesses.length === 1) {
-                session.business_id = businesses[0].id;
-                session.business_name = businesses[0].name;
-                setPhase(session, PHASES.BROWSING);
-                reply = `Welcome, ${firstName}! 👋 You're all set.\n\nYou're shopping at *${businesses[0].name}*. Type *menu* to see what we have!`;
-                break;
-            }
-            
-            const bizButtons = businesses.slice(0, 3).map(v => ({
-                id: `biz_${v.id}`,
-                title: v.name.substring(0, 20)
-            }));
-            await sendInteractiveButtons(fromNumber, `Welcome, ${firstName}! 👋 You're all set.\n\nWhich restaurant would you like to order from?`, bizButtons);
-            setPhase(session, PHASES.IDLE);
-            reply = null;
-            break;
+            return { reply: '__PASSTHROUGH__', session };
         }
         
         case PHASES.AWAITING_MOMO_OTP: {
