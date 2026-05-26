@@ -249,9 +249,10 @@ async function collectWhatsAppTextMessagesFromPayload(body) {
                         if (responseJson) {
                             try {
                                 const parsed = JSON.parse(responseJson);
-                                const name = parsed.name || '';
+                                const name = parsed.full_name || parsed.name || '';
                                 const email = parsed.email || '';
                                 const flowToken = parsed.flow_token || '';
+                                console.log('[nfm_reply] Parsed flow data:', { name, email, raw: responseJson });
                                 out.push({
                                     fromNumber: 'whatsapp:+' + message.from,
                                     incomingMsg: JSON.stringify({ type: 'flow_register', name, email, flow_token: flowToken }),

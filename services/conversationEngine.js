@@ -394,6 +394,7 @@ async function processConversation(fromNumber, message, metadata = {}) {
         try {
             const parsed = typeof message === 'string' ? JSON.parse(message) : message;
             const { name, email } = parsed;
+            console.log('[flow_register] Received:', { name, email });
             
             if (!session) {
                 console.log('[flow_register] No session — skipping');
