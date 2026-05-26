@@ -1,4 +1,5 @@
 const express = require('express');
+const crypto = require('crypto');
 const router = express.Router();
 const { handleMetaMessage, dispatchMetaIncomingMessage, collectWhatsAppTextMessagesFromPayload, notifyCustomer, broadcastMessage, updateSettings, resyncBusinesses } = require('../controllers/whatsappController');
 
@@ -59,45 +60,73 @@ router.get('/health', async (_req, res) => {
 
 // ── WHATSAPP FLOW WEBHOOK ──
 // Meta calls this endpoint for Flow data exchange (ping, INIT, data_exchange)
+// All payloads are encrypted — must decrypt with RSA private key + AES-128-GCM
 router.post('/webhook/flow', express.json(), async (req, res) => {
     try {
-        const body = req.body;
-        console.log('[flow-webhook] Received:', JSON.stringify(body));
+        const { encrypted_flow_data, encrypted_aes_key, initial_vector } = req.body;
 
-        // Handle ping (Meta health check)
-        if (body.action === 'ping') {
-            return res.json({ data: { status: 'active' } });
+        // Step 1: Decrypt AES key using RSA private key
+        const privateKey = process.env.FLOW_PRIVATE_KEY;
+        const decryptedAesKey = crypto.privateDecrypt(
+            {
+                key: privateKey,
+                padding: crypto.constants.RSA_PKCS1_OAEP_PADDING,
+                oaepHash: 'sha256'
+            },
+            Buffer.from(encrypted_aes_key, 'base64')
+        );
+
+        // Step 2: Decrypt flow data using AES-128-GCM
+        const iv = Buffer.from(initial_vector, 'base64');
+        const encryptedData = Buffer.from(encrypted_flow_data, 'base64');
+        const TAG_LENGTH = 16;
+        const encryptedBody = encryptedData.slice(0, -TAG_LENGTH);
+        const authTag = encryptedData.slice(-TAG_LENGTH);
+
+        const decipher = crypto.createDecipheriv('aes-128-gcm', decryptedAesKey, iv);
+        decipher.setAuthTag(authTag);
+        const decryptedBody = Buffer.concat([
+            decipher.update(encryptedBody),
+            decipher.final()
+        ]);
+
+        const payload = JSON.parse(decryptedBody.toString('utf-8'));
+        console.log('[flow] Decrypted payload:', JSON.stringify(payload));
+
+        // Step 3: Build response based on action
+        let responseData;
+
+        if (payload.action === 'ping') {
+            responseData = { data: { status: 'active' } };
+        } else if (payload.action === 'INIT' || payload.action === 'data_exchange') {
+            const screenData = payload.data || {};
+            const name = screenData.full_name || screenData.name || '';
+            const email = screenData.email || '';
+
+            responseData = {
+                screen: 'SUCCESS',
+                data: { extension_message_response: { params: { flow_token: payload.flow_token } } }
+            };
+        } else {
+            responseData = { data: { status: 'active' } };
         }
 
-        // Handle data_exchange or INIT — extract registration data
-        if (body.action === 'data_exchange' || body.action === 'INIT') {
-            const screen = body.screen || body.data?.screen;
-            const payload = body.data || body.payload || body;
+        // Step 4: Encrypt response
+        const responseJson = JSON.stringify(responseData);
+        const flippedIv = Buffer.from(iv.map(b => ~b & 0xff));
 
-            if (screen === 'REGISTER' || body.action === 'INIT') {
-                const name = payload.name || payload.full_name || '';
-                const email = payload.email || '';
+        const cipher = crypto.createCipheriv('aes-128-gcm', decryptedAesKey, flippedIv);
+        const encryptedResponse = Buffer.concat([
+            cipher.update(responseJson, 'utf-8'),
+            cipher.final(),
+            cipher.getAuthTag()
+        ]);
 
-                if (name) {
-                    // Respond with success screen
-                    return res.json({
-                        screen: 'SUCCESS',
-                        data: {
-                            message: `Welcome, ${name.split(' ')[0]}! Your account has been created.`
-                        }
-                    });
-                }
-            }
+        res.send(encryptedResponse.toString('base64'));
 
-            // Default: return active status
-            return res.json({ data: { status: 'active' } });
-        }
-
-        // Unknown action — respond with active status
-        res.json({ data: { status: 'active' } });
-    } catch (e) {
-        console.error('[flow-webhook] Error:', e.message);
-        res.status(500).json({ error: 'Internal server error' });
+    } catch (err) {
+        console.error('[flow] Encryption error:', err.message);
+        res.status(500).send('');
     }
 });
 router.post('/notify', notifyCustomer);
