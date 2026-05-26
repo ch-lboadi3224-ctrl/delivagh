@@ -864,19 +864,33 @@ async function handleIdleBrowsing(session, message, fromNumber) {
             }
             
             // Find matching item (case-insensitive)
-            const matchedItem = menuItems.find(m => 
+            let matchedItem = menuItems.find(m => 
                 m.item_name.toLowerCase() === itemName.toLowerCase()
             );
             
+                        // Fallback: match by item name (from list reply plain text)
+            if (!matchedItem && session.business_name) {
+                const msgLower = message.trim().toLowerCase();
+                const found = menuItems.find(item =>
+                    item.item_name.toLowerCase() === msgLower ||
+                    item.item_name.toLowerCase().includes(msgLower) ||
+                    msgLower.includes(item.item_name.toLowerCase())
+                );
+                if (found) {
+                    matchedItem = found;
+                }
+            }
+
             if (matchedItem) {
                 // Store pending item
                 session.pending_item = {
                     item_name: matchedItem.item_name,
                     item_price: parseFloat(matchedItem.item_price)
                 };
-                
+
                 setPhase(session, PHASES.ITEM_QTY);
-                
+                await saveSession(session);
+
                 return {
                     reply: `How many ${matchedItem.item_name} would you like?`,
                     buttons: null,
