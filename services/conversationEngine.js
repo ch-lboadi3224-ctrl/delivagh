@@ -683,25 +683,8 @@ async function handleIdleBrowsing(session, message, fromNumber) {
     // ═══════════════════════════════════════════════════════════
     
     if (!session.customer_name || !String(session.customer_name).trim()) {
-        if (msgLower === 'hi' || msgLower === 'hello' || msgLower === 'start') {
-            return {
-                reply: "What's your name? 😊",
-                buttons: null,
-                session
-            };
-        }
-        
-        const trimmed = message.trim();
-        if (trimmed.length > 0) {
-            session.customer_name = trimmed;
-            session.customer_first_name = trimmed.split(' ').filter(Boolean)[0] || trimmed;
-            setPhase(session, PHASES.IDLE);
-            return {
-                reply: `Nice to meet you, ${greetingDisplayName(session, trimmed)}! 👋\n\nType 'menu' to see what we have!`,
-                buttons: null,
-                session
-            };
-        }
+        // No name yet — let them browse freely, name captured at checkout via Flow
+        // Fall through to normal routing
     }
     
     // ═══════════════════════════════════════════════════════════
