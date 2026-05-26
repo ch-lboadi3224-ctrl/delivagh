@@ -50,7 +50,7 @@ function isBusinessOpen(settings) {
  * Insert a customer session after business selection (shared by flows).
  */
 async function insertCustomerSessionForBusinessSelection(fromNumber, matchedBiz, prevName, lastOrderItems, lastOrderTotal, prevFirstName = null) {
-    const sessionPhase = prevName ? PHASES.BROWSING : PHASES.IDLE;
+    const sessionPhase = PHASES.BROWSING;
     const firstName = prevFirstName || (prevName ? prevName.split(' ').filter(Boolean)[0] : null);
     return supabase.from('customer_sessions').insert([{
         customer_phone: fromNumber,
@@ -395,8 +395,13 @@ async function processConversation(fromNumber, message, metadata = {}) {
             const parsed = typeof message === 'string' ? JSON.parse(message) : message;
             const { name, email } = parsed;
             
-            if (!name || !session) {
-                console.log('[flow_register] Missing name or session — skipping');
+            if (!session) {
+                console.log('[flow_register] No session — skipping');
+                return '';
+            }
+            if (!name || name.trim() === '') {
+                // Name was empty — re-send the flow
+                await sendRegistrationFlow(fromNumber, process.env.WHATSAPP_FLOW_ID, session.business_name);
                 return '';
             }
             
