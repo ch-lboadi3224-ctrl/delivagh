@@ -66,7 +66,7 @@ router.post('/webhook/flow', express.json(), async (req, res) => {
         const { encrypted_flow_data, encrypted_aes_key, initial_vector } = req.body;
 
         // Step 1: Decrypt AES key using RSA private key
-        const privateKey = process.env.FLOW_PRIVATE_KEY;
+        const privateKey = (process.env.FLOW_PRIVATE_KEY || '').replace(/\\n/g, '\n');
         const decryptedAesKey = crypto.privateDecrypt(
             {
                 key: privateKey,
