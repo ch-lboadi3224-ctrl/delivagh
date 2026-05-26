@@ -10,7 +10,7 @@ const { routeMessage, setPhase, PHASES, buildCartSummary } = require('./phaseRou
 const { handleButtonPayload } = require('./buttonHandler');
 const { handleActivePhase } = require('./activePhaseHandler');
 const { checkActiveOrder } = require('./orderHandler');
-const { sendInteractiveButtons, sendInteractiveList, buildNumberedTextList, parseTextChoice } = require('./whatsappHelpers');
+const { sendInteractiveButtons, sendInteractiveList, buildNumberedTextList, parseTextChoice, sendRegistrationFlow } = require('./whatsappHelpers');
 const { sendWhatsApp } = require('./whatsappSend');
 const { processMessage } = require('./ai');
 
