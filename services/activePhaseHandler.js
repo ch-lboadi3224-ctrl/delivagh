@@ -138,6 +138,7 @@ async function handleActivePhase(session, message, fromNumber) {
             break;
         }
         
+        // Deprecated — replaced by WhatsApp Flow. Kept for fallback if Flow fails.
         case PHASES.REGISTRATION_NAME: {
             const name = msgTrimmed;
             if (!name || name.length < 2) {

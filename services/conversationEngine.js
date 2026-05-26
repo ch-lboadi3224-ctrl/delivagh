@@ -396,6 +396,59 @@ async function processConversation(fromNumber, message, metadata = {}) {
         return await handleBusinessSelection(fromNumber, message);
     }
     
+    // Handle WhatsApp Flow registration completion
+    if (metadata.type === 'flow_register' || (typeof message === 'string' && message.startsWith('{"type":"flow_register"'))) {
+        try {
+            const parsed = typeof message === 'string' ? JSON.parse(message) : message;
+            const { name, email } = parsed;
+            
+            if (!name || !session) {
+                console.log('[flow_register] Missing name or session — skipping');
+                return '';
+            }
+            
+            const firstName = name.split(' ').filter(Boolean)[0];
+            
+            // Upsert into customers table
+            await supabase.from('customers').upsert({
+                phone: fromNumber,
+                full_name: name,
+                first_name: firstName,
+                email: email || null,
+                registered_at: new Date().toISOString()
+            }, { onConflict: 'phone' });
+            
+            // Update session
+            session.customer_name = name;
+            session.customer_first_name = firstName;
+            
+            // Restore pre-registration phase if stored
+            if (session.pre_registration_phase) {
+                session.phase = session.pre_registration_phase;
+                session.pre_registration_phase = null;
+                
+                await saveSession(session);
+                
+                // If they were at checkout, continue the checkout flow
+                if (session.phase === PHASES.CHECKOUT_CONFIRM) {
+                    const summary = buildCartSummary(session.cart);
+                    const total = calculateCartTotal(session.cart);
+                    return `Welcome, ${firstName}! 🎉\n\nOrder summary:\n${summary}\n\nLooks good?`;
+                }
+                
+                return `Welcome, ${firstName}! 🎉 Your account is created. Type *menu* to start ordering!`;
+            }
+            
+            session.phase = PHASES.BROWSING;
+            await saveSession(session);
+            
+            return `Welcome, ${firstName}! 🎉 Your account is created. Type *menu* to start ordering!`;
+        } catch (e) {
+            console.error('[flow_register] Error:', e.message);
+            return '';
+        }
+    }
+
     // Route message through phase machine
     const route = await routeMessage(session, message);
     
@@ -760,6 +813,36 @@ async function handleIdleBrowsing(session, message, fromNumber) {
             };
         }
         
+        // Check if customer is registered — trigger Flow if not
+        const { data: customer } = await supabase
+            .from('customers')
+            .select('id')
+            .eq('phone', fromNumber)
+            .maybeSingle();
+
+        if (!customer) {
+            // Store pre-registration phase so we can resume after Flow completes
+            session.pre_registration_phase = PHASES.CHECKOUT_CONFIRM;
+            await saveSession(session);
+
+            const flowId = process.env.WHATSAPP_FLOW_ID;
+            if (flowId) {
+                const { sendRegistrationFlow } = require('./whatsappHelpers');
+                const sent = await sendRegistrationFlow(fromNumber, flowId, session.business_name);
+                if (sent) {
+                    return { reply: '[INTERACTIVE_SENT]', buttons: null, session };
+                }
+            }
+
+            // Fallback: use old registration flow if Flow fails
+            setPhase(session, PHASES.REGISTRATION_NAME);
+            return {
+                reply: "What's your full name? 😊",
+                buttons: null,
+                session
+            };
+        }
+
         // Go to checkout confirm
         setPhase(session, PHASES.CHECKOUT_CONFIRM);
         

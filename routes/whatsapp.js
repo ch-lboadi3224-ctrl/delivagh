@@ -57,7 +57,49 @@ router.get('/health', async (_req, res) => {
     });
 });
 
-// ── OTHER ROUTES (unchanged) ──
+// ── WHATSAPP FLOW WEBHOOK ──
+// Meta calls this endpoint for Flow data exchange (ping, INIT, data_exchange)
+router.post('/webhook/flow', express.json(), async (req, res) => {
+    try {
+        const body = req.body;
+        console.log('[flow-webhook] Received:', JSON.stringify(body));
+
+        // Handle ping (Meta health check)
+        if (body.action === 'ping') {
+            return res.json({ data: { status: 'active' } });
+        }
+
+        // Handle data_exchange or INIT — extract registration data
+        if (body.action === 'data_exchange' || body.action === 'INIT') {
+            const screen = body.screen || body.data?.screen;
+            const payload = body.data || body.payload || body;
+
+            if (screen === 'REGISTER' || body.action === 'INIT') {
+                const name = payload.name || payload.full_name || '';
+                const email = payload.email || '';
+
+                if (name) {
+                    // Respond with success screen
+                    return res.json({
+                        screen: 'SUCCESS',
+                        data: {
+                            message: `Welcome, ${name.split(' ')[0]}! Your account has been created.`
+                        }
+                    });
+                }
+            }
+
+            // Default: return active status
+            return res.json({ data: { status: 'active' } });
+        }
+
+        // Unknown action — respond with active status
+        res.json({ data: { status: 'active' } });
+    } catch (e) {
+        console.error('[flow-webhook] Error:', e.message);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
 router.post('/notify', notifyCustomer);
 router.post('/broadcast', broadcastMessage);
 router.post('/settings', updateSettings);

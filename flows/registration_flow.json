@@ -1,0 +1,46 @@
+{
+  "version": "3.1",
+  "screens": [
+    {
+      "id": "REGISTER",
+      "title": "Create Your Account",
+      "terminal": true,
+      "data": {},
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "Form",
+            "name": "registration_form",
+            "children": [
+              {
+                "type": "TextInput",
+                "name": "name",
+                "label": "Full Name",
+                "required": true,
+                "input-type": "text"
+              },
+              {
+                "type": "TextInput",
+                "name": "email",
+                "label": "Email Address",
+                "required": false,
+                "input-type": "email"
+              },
+              {
+                "type": "Footer",
+                "label": "Create Account",
+                "on-click-action": {
+                  "name": "complete",
+                  "payload": {
+                    "screen": "REGISTER"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -243,6 +243,27 @@ async function collectWhatsAppTextMessagesFromPayload(body) {
                         const rowId = message.interactive.list_reply?.id || '';
                         const rowTitle = message.interactive.list_reply?.title || '';
                         interactiveMsg = rowTitle || rowId.replace(/^biz_\d+_/, '').replace(/_/g, ' ');
+                    } else if (message.interactive?.type === 'nfm_reply') {
+                        // WhatsApp Flow completion — extract response_json
+                        const responseJson = message.interactive.nfm_reply?.response_json;
+                        if (responseJson) {
+                            try {
+                                const parsed = JSON.parse(responseJson);
+                                const name = parsed.name || '';
+                                const email = parsed.email || '';
+                                const flowToken = parsed.flow_token || '';
+                                out.push({
+                                    fromNumber: 'whatsapp:+' + message.from,
+                                    incomingMsg: JSON.stringify({ type: 'flow_register', name, email, flow_token: flowToken }),
+                                    messageId: message.id,
+                                    timestampSec: message.timestamp,
+                                    type: 'flow_register'
+                                });
+                            } catch (parseErr) {
+                                console.error('[nfm_reply] Failed to parse response_json:', parseErr.message);
+                            }
+                        }
+                        continue;
                     }
                     if (interactiveMsg) {
                         out.push({ 
