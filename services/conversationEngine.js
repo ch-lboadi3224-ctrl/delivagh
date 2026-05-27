@@ -716,8 +716,9 @@ async function handleIdleBrowsing(session, message, fromNumber) {
         
         const { data: recentOrders } = await supabase
             .from('orders')
-            .select('id, created_at')
+            .select('id, created_at, status')
             .eq('customer_phone', fromNumber)
+            .in('status', ['pending', 'confirmed', 'preparing', 'ready'])
             .gte('created_at', recentActivityCutoff)
             .limit(1);
         

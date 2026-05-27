@@ -286,7 +286,7 @@ async function handleActivePhase(session, message, fromNumber) {
                     { id: 'add_special_instructions', title: 'Add note' }
                 ]
             );
-            return { reply: '', session };
+            return { reply: '[INTERACTIVE_SENT]', session };
         }
         
         // ═══════════════════════════════════════════════════════════
