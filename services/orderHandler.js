@@ -28,7 +28,19 @@ async function placeOrder(session, fromNumber) {
     
     const business_id = bizLookup?.id || null;
     
+    // Fetch delivery fee for this business
+    let deliveryFee = 0;
+    if (session.delivery_type === 'delivery') {
+        const { data: bizSettings } = await supabase
+            .from('business_settings')
+            .select('delivery_fee')
+            .eq('business_name', session.business_name)
+            .maybeSingle();
+        deliveryFee = parseFloat(bizSettings?.delivery_fee) || 0;
+    }
+    
     console.log('[order] special_instructions:', session.special_instructions);
+    console.log('[order] delivery_fee:', deliveryFee);
     
     // Insert order to Supabase
     const { data: order, error } = await supabase
@@ -40,14 +52,15 @@ async function placeOrder(session, fromNumber) {
             customer_name: session.customer_name,
             contact_phone: session.contact_phone,
             items: itemsString,
-            total_amount: total,
+            total_amount: total + deliveryFee,
             delivery_type: session.delivery_type,
             delivery_address: session.delivery_address || null,
             momo_number: session.momo_number || null,
             payment_method: session.momo_number ? 'momo' : 'cash',
             payment_status: 'unpaid',
             status: 'pending',
-            special_instructions: session.special_instructions || null
+            special_instructions: session.special_instructions || null,
+            delivery_fee: deliveryFee
         })
         .select()
         .single();
@@ -106,7 +119,8 @@ async function placeOrder(session, fromNumber) {
         `✅ Order placed! Here's your summary:\n\n` +
         `${itemsString}\n` +
         `${noteLine}` +
-        `💰 Total: GHS ${total.toFixed(2)}\n` +
+        (deliveryFee > 0 ? `� Delivery fee: GHS ${deliveryFee.toFixed(2)}\n` : '') +
+        `�💰 Total: GHS ${(total + deliveryFee).toFixed(2)}\n` +
         `${addressLine}\n` +
         `${paymentLine}` +
         `${contactLine}\n\n` +
