@@ -1,4 +1,5 @@
 const supabase = require('../services/supabase');
+const axios = require('axios');
 const { logWebhookInbound, resolveSessionBusinessName } = require('../services/webhookInboundLog');
 const { checkAndMarkProcessed } = require('../services/messageDedup');
 const { processConversation } = require('../services/conversationEngine');
@@ -1270,6 +1271,29 @@ async function handleBaileysMessage(req, res) {
     }
 }
 
+async function sendTypingIndicator(toNumber) {
+    try {
+        await axios.post(
+            `https://graph.facebook.com/v17.0/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
+            {
+                messaging_product: 'whatsapp',
+                recipient_type: 'individual',
+                to: toNumber.replace('whatsapp:+', ''),
+                type: 'typing_indicator',
+                typing_indicator: { type: 'text' }
+            },
+            {
+                headers: {
+                    Authorization: `Bearer ${process.env.META_ACCESS_TOKEN}`,
+                    'Content-Type': 'application/json'
+                }
+            }
+        );
+    } catch (err) {
+        console.error('[typing] Failed:', err.message);
+    }
+}
+
 async function handleMetaMessage(fromNumber, incomingMsg, returnReply = false, meta = {}) {
     const messageId = meta.messageId || null;
     const metaTimestampIso =
@@ -1283,6 +1307,7 @@ async function handleMetaMessage(fromNumber, incomingMsg, returnReply = false, m
 
     console.log('Meta message from ' + fromNumber + ': ' + incomingMsg);
     try {
+        await sendTypingIndicator(fromNumber);
         console.log('handleMetaMessage calling getBotReply for ' + fromNumber);
         reply = await getBotReply(incomingMsg, fromNumber, { ...meta, flowRegister: meta.flowRegister || meta.type === 'flow_register' });
         console.log('handleMetaMessage getBotReply completed for ' + fromNumber + ' with reply length: ' + (reply ? reply.length : 0));
