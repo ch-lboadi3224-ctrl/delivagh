@@ -277,8 +277,7 @@ async function handleActivePhase(session, message, fromNumber) {
             // Clear pending item
             session.pending_item = null;
             
-            setPhase(session, PHASES.BROWSING);
-            
+            // Send special instructions prompt BEFORE changing phase
             await sendInteractiveButtons(fromNumber, 
                 `Got it! ${quantity}x ${item_name} added.\n\nAny special instructions?`, 
                 [
@@ -286,6 +285,10 @@ async function handleActivePhase(session, message, fromNumber) {
                     { id: 'add_special_instructions', title: 'Add note' }
                 ]
             );
+            
+            // Only set phase to BROWSING AFTER buttons are sent
+            setPhase(session, PHASES.BROWSING);
+            
             return { reply: '[INTERACTIVE_SENT]', session };
         }
         
