@@ -28,6 +28,8 @@ async function placeOrder(session, fromNumber) {
     
     const business_id = bizLookup?.id || null;
     
+    console.log('[order] special_instructions:', session.special_instructions);
+    
     // Insert order to Supabase
     const { data: order, error } = await supabase
         .from('orders')
