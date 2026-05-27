@@ -1274,7 +1274,7 @@ async function handleBaileysMessage(req, res) {
 async function sendTypingIndicator(toNumber) {
     try {
         await axios.post(
-            `https://graph.facebook.com/v17.0/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
+            `https://graph.facebook.com/v21.0/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
             {
                 messaging_product: 'whatsapp',
                 recipient_type: 'individual',
