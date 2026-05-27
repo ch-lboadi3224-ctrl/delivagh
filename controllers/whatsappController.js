@@ -1279,7 +1279,8 @@ async function sendTypingIndicator(toNumber, messageId) {
             {
                 messaging_product: 'whatsapp',
                 status: 'read',
-                message_id: messageId
+                message_id: messageId,
+                typing_indicator: { type: 'text' }
             },
             {
                 headers: {
