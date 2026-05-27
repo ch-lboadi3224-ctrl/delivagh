@@ -1271,16 +1271,15 @@ async function handleBaileysMessage(req, res) {
     }
 }
 
-async function sendTypingIndicator(toNumber) {
+async function sendTypingIndicator(toNumber, messageId) {
     try {
+        if (!messageId) return;
         await axios.post(
             `https://graph.facebook.com/v21.0/${process.env.META_PHONE_NUMBER_ID}/messages`,
             {
                 messaging_product: 'whatsapp',
-                recipient_type: 'individual',
-                to: toNumber.replace('whatsapp:+', ''),
-                type: 'typing_indicator',
-                typing_indicator: { type: 'text' }
+                status: 'read',
+                message_id: messageId
             },
             {
                 headers: {
@@ -1289,8 +1288,9 @@ async function sendTypingIndicator(toNumber) {
                 }
             }
         );
+        console.log('[read-receipt] Sent for message:', messageId);
     } catch (err) {
-        console.error('[typing] Failed:', err.message, err.response?.data ? JSON.stringify(err.response.data) : '');
+        console.error('[read-receipt] Failed:', err.message, err.response?.data ? JSON.stringify(err.response.data) : '');
     }
 }
 
@@ -1307,7 +1307,7 @@ async function handleMetaMessage(fromNumber, incomingMsg, returnReply = false, m
 
     console.log('Meta message from ' + fromNumber + ': ' + incomingMsg);
     try {
-        await sendTypingIndicator(fromNumber);
+        await sendTypingIndicator(fromNumber, messageId);
         console.log('handleMetaMessage calling getBotReply for ' + fromNumber);
         reply = await getBotReply(incomingMsg, fromNumber, { ...meta, flowRegister: meta.flowRegister || meta.type === 'flow_register' });
         console.log('handleMetaMessage getBotReply completed for ' + fromNumber + ' with reply length: ' + (reply ? reply.length : 0));
