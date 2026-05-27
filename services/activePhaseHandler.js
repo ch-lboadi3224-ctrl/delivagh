@@ -151,6 +151,7 @@ async function handleActivePhase(session, message, fromNumber) {
         case PHASES.SPECIAL_INSTRUCTIONS: {
             // Customer typed their note
             session.special_instructions = message.trim();
+            console.log('[special-instructions] Saved:', session.special_instructions);
             setPhase(session, PHASES.BROWSING);
             return {
                 reply: `Got it! We'll pass that on to ${session.business_name}. 👍\n\nAnything else to add or type *checkout* to proceed.`,

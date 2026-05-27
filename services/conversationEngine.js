@@ -1093,6 +1093,7 @@ async function saveSession(session) {
             pending_order_id: session.pending_order_id || null,
             replacing_momo_for_order: session.replacing_momo_for_order || null,
             greeting_sent: session.greeting_sent || false,
+            special_instructions: session.special_instructions || null,
         }, { onConflict: 'customer_phone' });
     
     if (error) {
