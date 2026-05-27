@@ -44,7 +44,8 @@ async function placeOrder(session, fromNumber) {
             momo_number: session.momo_number || null,
             payment_method: session.momo_number ? 'momo' : 'cash',
             payment_status: 'unpaid',
-            status: 'pending'
+            status: 'pending',
+            special_instructions: session.special_instructions || null
         })
         .select()
         .single();
@@ -84,6 +85,11 @@ async function placeOrder(session, fromNumber) {
         ? `📍 ${session.delivery_address}`
         : '🏪 Pickup';
     
+    // Build note line BEFORE clearing session
+    const noteLine = session.special_instructions 
+        ? `📝 Note: ${session.special_instructions}\n` 
+        : '';
+    
     // Clear checkout state but keep identity
     session.cart = [];
     session.delivery_type = null;
@@ -91,11 +97,13 @@ async function placeOrder(session, fromNumber) {
     session.momo_number = null;
     session.contact_phone = null;
     session.pending_item = null;
+    session.special_instructions = null;
     session.phase = 'idle';
     
     const confirmMsg = 
         `✅ Order placed! Here's your summary:\n\n` +
         `${itemsString}\n` +
+        `${noteLine}` +
         `💰 Total: GHS ${total.toFixed(2)}\n` +
         `${addressLine}\n` +
         `${paymentLine}` +

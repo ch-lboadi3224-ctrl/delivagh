@@ -148,6 +148,16 @@ async function handleActivePhase(session, message, fromNumber) {
             return { reply: '__PASSTHROUGH__', session };
         }
         
+        case PHASES.SPECIAL_INSTRUCTIONS: {
+            // Customer typed their note
+            session.special_instructions = message.trim();
+            setPhase(session, PHASES.BROWSING);
+            return {
+                reply: `Got it! We'll pass that on to ${session.business_name}. 👍\n\nAnything else to add or type *checkout* to proceed.`,
+                session
+            };
+        }
+        
         case PHASES.AWAITING_MOMO_OTP: {
             const otp = msgTrimmed.replace(/\D/g, '');
             
@@ -268,9 +278,14 @@ async function handleActivePhase(session, message, fromNumber) {
             
             setPhase(session, PHASES.BROWSING);
             
-            const summary = buildCartSummary(session.cart);
-            reply = `Got it! 🛒\n\n${summary}\n\nType 'menu' to add more or 'checkout' when ready.`;
-            break;
+            await sendInteractiveButtons(fromNumber, 
+                `Got it! ${quantity}x ${item_name} added.\n\nAny special instructions?`, 
+                [
+                    { id: 'no_special_instructions', title: 'No thanks' },
+                    { id: 'add_special_instructions', title: 'Add note' }
+                ]
+            );
+            return { reply: '', session };
         }
         
         // ═══════════════════════════════════════════════════════════

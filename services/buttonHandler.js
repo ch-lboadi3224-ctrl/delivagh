@@ -262,6 +262,24 @@ async function handleButtonPayload(session, payload, fromNumber) {
             return { reply: '[SEND_MENU]', cartCleared: true, buttons: null, session };
         }
         
+        case 'no_special_instructions': {
+            // Clear any previous instructions, continue browsing
+            session.special_instructions = null;
+            setPhase(session, PHASES.BROWSING);
+            return { 
+                reply: `No problem! Type *menu* to keep browsing or *checkout* when ready.`,
+                session 
+            };
+        }
+        
+        case 'add_special_instructions': {
+            setPhase(session, PHASES.SPECIAL_INSTRUCTIONS);
+            return {
+                reply: `What would you like us to know? (e.g. no pepper, extra groundnuts, less spice)`,
+                session
+            };
+        }
+        
         case 'cancel_order': {
             session.cart = [];
             session.delivery_type = null;
