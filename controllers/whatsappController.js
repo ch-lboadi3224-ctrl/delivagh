@@ -1290,7 +1290,7 @@ async function sendTypingIndicator(toNumber) {
             }
         );
     } catch (err) {
-        console.error('[typing] Failed:', err.message);
+        console.error('[typing] Failed:', err.message, err.response?.data ? JSON.stringify(err.response.data) : '');
     }
 }
 
