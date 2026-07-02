@@ -2,6 +2,8 @@ const express = require('express');
 const crypto = require('crypto');
 const router = express.Router();
 const { handleMetaMessage, dispatchMetaIncomingMessage, collectWhatsAppTextMessagesFromPayload, notifyCustomer, broadcastMessage, updateSettings, resyncBusinesses } = require('../controllers/whatsappController');
+const requireAdmin = require('../middleware/requireAdmin');
+const requireVendor = require('../middleware/requireVendor');
 
 const WEBHOOK_VERIFY_TOKEN = process.env.META_WEBHOOK_VERIFY_TOKEN || 'delivagh_webhook_token';
 
@@ -129,10 +131,10 @@ router.post('/webhook/flow', express.json(), async (req, res) => {
         res.status(500).send('');
     }
 });
-router.post('/notify', notifyCustomer);
-router.post('/broadcast', broadcastMessage);
-router.post('/settings', updateSettings);
-router.post('/resync-businesses', resyncBusinesses);
+router.post('/notify', requireVendor, notifyCustomer);
+router.post('/broadcast', requireVendor, broadcastMessage);
+router.post('/settings', requireAdmin, updateSettings);
+router.post('/resync-businesses', requireAdmin, resyncBusinesses);
 
 // Keep /baileys route for backward compat just in case
 router.post('/baileys', async (req, res) => {

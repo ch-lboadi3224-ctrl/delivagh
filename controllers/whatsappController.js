@@ -1058,8 +1058,42 @@ async function processInBackground(incomingMsg, fromNumber) {
     }
 }
 
+// Resolve the business name(s) owned by an authenticated vendor (by auth user_id).
+// Used to scope /notify and /broadcast to the vendor's own data so vendor A
+// cannot act on vendor B's orders/customers.
+async function getVendorBusinessNames(userId) {
+    if (!userId) return [];
+    const { data } = await supabase
+        .from('businesses')
+        .select('name')
+        .eq('user_id', userId);
+    return (data || [])
+        .map(b => (b.name || '').trim())
+        .filter(Boolean);
+}
+
 async function notifyCustomer(req, res) {
     const { customerPhone, orderId, status, deliveryType } = req.body;
+
+    // ── AUTHORIZATION ──
+    // The order must belong to a business owned by the authenticated vendor.
+    // Ownership is derived from the verified token (req.vendorUser), NOT from
+    // any business identifier in the request body.
+    if (!orderId) return res.status(400).json({ error: 'orderId required' });
+    try {
+        const ownedNames = await getVendorBusinessNames(req.vendorUser?.id);
+        const { data: ownOrder } = await supabase
+            .from('orders')
+            .select('business_name')
+            .eq('id', orderId)
+            .maybeSingle();
+        if (!ownOrder || !ownedNames.includes((ownOrder.business_name || '').trim())) {
+            return res.status(403).json({ error: 'Forbidden' });
+        }
+    } catch (e) {
+        console.log('notifyCustomer authorization error:', e.message);
+        return res.status(403).json({ error: 'Forbidden' });
+    }
     let message = '';
     console.log('notifyCustomer called:', { customerPhone, orderId, status, deliveryType });
 
@@ -1181,8 +1215,17 @@ async function notifyCustomer(req, res) {
 }
 
 async function broadcastMessage(req, res) {
-    const { businessName, message } = req.body;
-    if (!businessName || !message) return res.status(400).json({ success: false, error: 'businessName and message required' });
+    const { businessName: requestedName, message } = req.body;
+    if (!message) return res.status(400).json({ success: false, error: 'message required' });
+
+    // ── AUTHORIZATION ──
+    // Broadcast target is derived from the authenticated vendor's own business,
+    // NOT from an arbitrary businessName in the request body. If a name is
+    // supplied it must be one the vendor owns; otherwise default to their business.
+    const ownedNames = await getVendorBusinessNames(req.vendorUser?.id);
+    if (ownedNames.length === 0) return res.status(403).json({ success: false, error: 'Forbidden' });
+    const requested = (requestedName || '').trim();
+    const businessName = requested && ownedNames.includes(requested) ? requested : ownedNames[0];
 
     try {
         const { data: orders } = await supabase.from('orders').select('customer_phone').eq('business_name', businessName);

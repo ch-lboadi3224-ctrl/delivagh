@@ -8,6 +8,8 @@ const supabase = require('./services/supabase');
 const { createClient } = require('@supabase/supabase-js');
 const whatsappRoutes = require('./routes/whatsapp');
 const koraWebhookRoutes = require('./routes/koraWebhook');
+const requireAdmin = require('./middleware/requireAdmin');
+const requireVendor = require('./middleware/requireVendor');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -149,7 +151,7 @@ function normalizeExtractedMenuItems(rows) {
     });
 }
 
-app.post('/api/menu/extract', (req, res) => {
+app.post('/api/menu/extract', requireVendor, (req, res) => {
     menuExtractUpload.single('menuFile')(req, res, async (uploadErr) => {
         if (uploadErr) {
             if (uploadErr.code === 'LIMIT_FILE_SIZE') {
@@ -261,18 +263,8 @@ app.post('/api/menu/extract', (req, res) => {
     });
 });
 
-// ── ADMIN MIDDLEWARE ──
-function requireAdminKey(req, res, next) {
-    const key = req.headers['x-admin-key'];
-    if (!key || key !== process.env.ADMIN_SECRET_KEY) {
-        console.log('Unauthorized admin access attempt from:', req.ip);
-        return res.status(401).json({ error: 'Unauthorized' });
-    }
-    next();
-}
-
 // ── ADMIN ROUTES ──
-app.post('/admin/approve', adminLimiter, requireAdminKey, async (req, res) => {
+app.post('/admin/approve', adminLimiter, requireAdmin, async (req, res) => {
     const { id, businessName, phone, botGreeting } = req.body;
     if (!id || !businessName) return res.status(400).json({ error: 'Missing required fields' });
 
@@ -294,7 +286,7 @@ app.post('/admin/approve', adminLimiter, requireAdminKey, async (req, res) => {
     res.json({ success: true });
 });
 
-app.post('/admin/suspend', adminLimiter, requireAdminKey, async (req, res) => {
+app.post('/admin/suspend', adminLimiter, requireAdmin, async (req, res) => {
     const { id, businessName, newStatus, phone, botGreeting } = req.body;
     if (!id || !businessName) return res.status(400).json({ error: 'Missing required fields' });
 
@@ -316,7 +308,7 @@ app.post('/admin/suspend', adminLimiter, requireAdminKey, async (req, res) => {
     res.json({ success: true });
 });
 
-app.post('/admin/reject', adminLimiter, requireAdminKey, async (req, res) => {
+app.post('/admin/reject', adminLimiter, requireAdmin, async (req, res) => {
     const { id, businessName } = req.body;
     if (!id || !businessName) return res.status(400).json({ error: 'Missing required fields' });
 
@@ -326,7 +318,7 @@ app.post('/admin/reject', adminLimiter, requireAdminKey, async (req, res) => {
     res.json({ success: true });
 });
 
-app.post('/admin/update-bot-config', adminLimiter, requireAdminKey, async (req, res) => {
+app.post('/admin/update-bot-config', adminLimiter, requireAdmin, async (req, res) => {
     const { id, bot_name, bot_greeting, delivery_zones, min_order_amount, bot_type, business_context, bot_persona, bot_location, bot_special_instructions, bot_boundaries } = req.body;
     if (!id) return res.status(400).json({ error: 'Missing id' });
 
@@ -463,11 +455,11 @@ async function handleCreateVendor(req, res) {
     }
 }
 
-app.post('/admin/create-vendor', adminLimiter, requireAdminKey, handleCreateVendor);
-app.post('/api/admin/create-vendor', adminLimiter, requireAdminKey, handleCreateVendor);
+app.post('/admin/create-vendor', adminLimiter, requireAdmin, handleCreateVendor);
+app.post('/api/admin/create-vendor', adminLimiter, requireAdmin, handleCreateVendor);
 
 // ── GET USER EMAILS ──
-app.get('/admin/user-emails', adminLimiter, requireAdminKey, async (req, res) => {
+app.get('/admin/user-emails', adminLimiter, requireAdmin, async (req, res) => {
     try {
         console.log('Fetching user emails via admin API...');
         const { data, error } = await adminSupabase.auth.admin.listUsers();
