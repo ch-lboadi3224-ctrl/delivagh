@@ -113,54 +113,11 @@ function validateGhanaianPhone(phone) {
     return /^(0\d{9}|233\d{9})$/.test(cleaned);
 }
 
-/**
- * Parse quantity from user input
- */
-function parseQuantity(input) {
-    const cleaned = input.trim().toLowerCase();
-    
-    // Direct numbers
-    const match = cleaned.match(/^\d+$/);
-    if (match) {
-        const qty = parseInt(match[0]);
-        if (qty >= 1 && qty <= 20) return qty;
-    }
-    
-    // "just 1", "2 please", etc.
-    const wordMatch = cleaned.match(/(\d+)/);
-    if (wordMatch) {
-        const qty = parseInt(wordMatch[1]);
-        if (qty >= 1 && qty <= 20) return qty;
-    }
-    
-    // Word numbers
-    const wordNumbers = {
-        'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5,
-        'six': 6, 'seven': 7, 'eight': 8, 'nine': 9, 'ten': 10
-    };
-    
-    for (const [word, num] of Object.entries(wordNumbers)) {
-        if (cleaned.includes(word)) return num;
-    }
-    
-    return null;
-}
-
-/**
- * Check if message is affirmative
- */
-function isAffirmative(msg) {
-    const t = msg.toLowerCase().trim();
-    return /^(yes+|yeah+|yep+|yh|y|sure|correct|right|ok+|okay|same|exactly|that'?s me|thats me|true|affirmative|uh huh|mhm|yea+|yas+|yass+|for sure|of course|absolutely|indeed|confirm(ed)?|👍|✅)\.?$/i.test(t);
-}
-
 module.exports = {
     PHASES,
     setPhase,
     routeMessage,
     buildCartSummary,
     calculateCartTotal,
-    validateGhanaianPhone,
-    parseQuantity,
-    isAffirmative
+    validateGhanaianPhone
 };

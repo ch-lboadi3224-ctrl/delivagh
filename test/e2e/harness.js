@@ -158,6 +158,8 @@ function supabaseHandler(url, init) {
 // ── Fake Meta / AI / payments ──
 const lastInteractive = {};
 let wamid = 0;
+// scenario.aiReply may be a fixed string or a function of the prompt messages.
+const aiText = msgs => (typeof scenario.aiReply === 'function' ? scenario.aiReply(msgs) : scenario.aiReply) || 'Sure, how can I help?';
 function externalHandler(url, method, body) {
   const u = new URL(url);
   if (u.hostname === 'fake.supabase.test') throw new Error('unreachable');
@@ -170,11 +172,12 @@ function externalHandler(url, method, body) {
     const msgs = (body && body.messages) || [];
     const prompt = msgs.map(m => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('|');
     log.push({ kind: 'ai', host: u.hostname, model: body && body.model, promptChars: prompt.length, promptHash: crypto.createHash('sha1').update(prompt.replace(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/g, '')).digest('hex').slice(0, 12) });
-    return { status: 200, data: { id: 'c1', object: 'chat.completion', created: 1, model: 'm', choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: scenario.aiReply || 'Sure, how can I help?' } }], usage: {} } };
+    return { status: 200, data: { id: 'c1', object: 'chat.completion', created: 1, model: 'm', choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: aiText(msgs) } }], usage: {} } };
   }
   if (u.hostname === 'generativelanguage.googleapis.com') {
+    const msgs = ((body && body.contents) || []).map(c => ({ role: c.role, content: c.parts.map(p => p.text).join('') }));
     log.push({ kind: 'ai', host: u.hostname });
-    return { status: 200, data: { candidates: [{ content: { parts: [{ text: scenario.aiReply || 'Sure, how can I help?' }] } }] } };
+    return { status: 200, data: { candidates: [{ content: { parts: [{ text: aiText(msgs) }] } }] } };
   }
   if (u.hostname === 'api.korapay.com') {
     log.push({ kind: 'kora', method, path: u.pathname, body });

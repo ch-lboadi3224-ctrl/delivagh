@@ -63,7 +63,7 @@ module.exports = {
     'vendor-token': { id: 'vendor-1', email: 'v@test', aud: 'authenticated', role: 'authenticated' },
     'other-vendor-token': { id: 'vendor-2', email: 'o@test', aud: 'authenticated', role: 'authenticated' },
   },
-  aiReply: 'Sure, how can I help?',
+  aiReply: JSON.stringify({ action: 'answer', reply: 'Sure, how can I help?' }),
   async run(t) {
     const vendor = { headers: { authorization: 'Bearer vendor-token' } };
     const other = { headers: { authorization: 'Bearer other-vendor-token' } };

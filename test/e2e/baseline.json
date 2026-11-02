@@ -302,31 +302,34 @@
   },
   {
    "kind": "db",
-   "op": "upsert",
-   "table": "customer_sessions",
+   "op": "delete",
+   "table": "conversation_history",
+   "where": [
+    [
+     "created_at",
+     "lt.<ts>"
+    ]
+   ],
+   "matched": 0
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
    "rows": [
     {
      "customer_phone": "whatsapp:+233200000001",
      "business_name": "Mama Kitchen",
-     "business_id": null,
-     "customer_name": null,
-     "customer_first_name": null,
-     "phase": "item_qty",
-     "cart": [],
-     "pending_item": {
-      "item_name": "Jollof Rice",
-      "item_price": 30
-     },
-     "delivery_type": null,
-     "delivery_address": null,
-     "momo_number": null,
-     "contact_phone": null,
-     "last_order_items": null,
-     "last_order_total": null,
-     "pending_order_id": null,
-     "replacing_momo_for_order": null,
-     "greeting_sent": false,
-     "special_instructions": null
+     "role": "user",
+     "content": "Jollof Rice",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "How many Jollof Rice would you like?",
+     "created_at": "<ts>"
     }
    ]
   },
@@ -395,6 +398,41 @@
    }
   },
   {
+   "kind": "db",
+   "op": "upsert",
+   "table": "customer_sessions",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "business_id": null,
+     "customer_name": null,
+     "customer_first_name": null,
+     "phase": "browsing",
+     "cart": [
+      {
+       "item_name": "Jollof Rice",
+       "item_price": 30,
+       "quantity": 2
+      }
+     ],
+     "pending_item": {
+      "note_for": "Jollof Rice"
+     },
+     "delivery_type": null,
+     "delivery_address": null,
+     "momo_number": null,
+     "contact_phone": null,
+     "last_order_items": null,
+     "last_order_total": null,
+     "pending_order_id": null,
+     "replacing_momo_for_order": null,
+     "greeting_sent": false,
+     "special_instructions": null
+    }
+   ]
+  },
+  {
    "kind": "meta",
    "method": "POST",
    "path": "/v19.0/1000/messages",
@@ -405,7 +443,7 @@
     "interactive": {
      "type": "button",
      "body": {
-      "text": "Got it! 2x Jollof Rice added.\n\nAny special instructions?"
+      "text": "Got it! 2x Jollof Rice added.\n\n🛒 Cart total: GHS 60.00\n\nAny special instructions?"
      },
      "action": {
       "buttons": [
@@ -430,34 +468,22 @@
   },
   {
    "kind": "db",
-   "op": "upsert",
-   "table": "customer_sessions",
+   "op": "insert",
+   "table": "conversation_history",
    "rows": [
     {
      "customer_phone": "whatsapp:+233200000001",
      "business_name": "Mama Kitchen",
-     "business_id": null,
-     "customer_name": null,
-     "customer_first_name": null,
-     "phase": "browsing",
-     "cart": [
-      {
-       "item_name": "Jollof Rice",
-       "item_price": 30,
-       "quantity": 2
-      }
-     ],
-     "pending_item": null,
-     "delivery_type": null,
-     "delivery_address": null,
-     "momo_number": null,
-     "contact_phone": null,
-     "last_order_items": null,
-     "last_order_total": null,
-     "pending_order_id": null,
-     "replacing_momo_for_order": null,
-     "greeting_sent": false,
-     "special_instructions": null
+     "role": "user",
+     "content": "2",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "Got it! 2x Jollof Rice added.\n\n🛒 Cart total: GHS 60.00\n\nAny special instructions?\n[buttons: No thanks / Add note]",
+     "created_at": "<ts>"
     }
    ]
   },
@@ -542,6 +568,27 @@
      "replacing_momo_for_order": null,
      "greeting_sent": false,
      "special_instructions": null
+    }
+   ]
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "[tapped: no special instructions]",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "No problem! Type *menu* to keep browsing or *checkout* when ready.",
+     "created_at": "<ts>"
     }
    ]
   },
@@ -681,6 +728,27 @@
   {
    "kind": "db",
    "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "menu",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "(sent the menu)",
+     "created_at": "<ts>"
+    }
+   ]
+  },
+  {
+   "kind": "db",
+   "op": "insert",
    "table": "webhook_inbound_logs",
    "rows": [
     {
@@ -767,37 +835,22 @@
   },
   {
    "kind": "db",
-   "op": "upsert",
-   "table": "customer_sessions",
+   "op": "insert",
+   "table": "conversation_history",
    "rows": [
     {
      "customer_phone": "whatsapp:+233200000001",
      "business_name": "Mama Kitchen",
-     "business_id": null,
-     "customer_name": null,
-     "customer_first_name": null,
-     "phase": "item_qty",
-     "cart": [
-      {
-       "item_name": "Jollof Rice",
-       "item_price": 30,
-       "quantity": 2
-      }
-     ],
-     "pending_item": {
-      "item_name": "Waakye",
-      "item_price": 25
-     },
-     "delivery_type": null,
-     "delivery_address": null,
-     "momo_number": null,
-     "contact_phone": null,
-     "last_order_items": null,
-     "last_order_total": null,
-     "pending_order_id": null,
-     "replacing_momo_for_order": null,
-     "greeting_sent": false,
-     "special_instructions": null
+     "role": "user",
+     "content": "Waakye",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "How many Waakye would you like?",
+     "created_at": "<ts>"
     }
    ]
   },
@@ -866,6 +919,46 @@
    }
   },
   {
+   "kind": "db",
+   "op": "upsert",
+   "table": "customer_sessions",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "business_id": null,
+     "customer_name": null,
+     "customer_first_name": null,
+     "phase": "browsing",
+     "cart": [
+      {
+       "item_name": "Jollof Rice",
+       "item_price": 30,
+       "quantity": 2
+      },
+      {
+       "item_name": "Waakye",
+       "item_price": 25,
+       "quantity": 1
+      }
+     ],
+     "pending_item": {
+      "note_for": "Waakye"
+     },
+     "delivery_type": null,
+     "delivery_address": null,
+     "momo_number": null,
+     "contact_phone": null,
+     "last_order_items": null,
+     "last_order_total": null,
+     "pending_order_id": null,
+     "replacing_momo_for_order": null,
+     "greeting_sent": false,
+     "special_instructions": null
+    }
+   ]
+  },
+  {
    "kind": "meta",
    "method": "POST",
    "path": "/v19.0/1000/messages",
@@ -876,7 +969,7 @@
     "interactive": {
      "type": "button",
      "body": {
-      "text": "Got it! 1x Waakye added.\n\nAny special instructions?"
+      "text": "Got it! 1x Waakye added.\n\n🛒 Cart total: GHS 85.00\n\nAny special instructions?"
      },
      "action": {
       "buttons": [
@@ -901,39 +994,22 @@
   },
   {
    "kind": "db",
-   "op": "upsert",
-   "table": "customer_sessions",
+   "op": "insert",
+   "table": "conversation_history",
    "rows": [
     {
      "customer_phone": "whatsapp:+233200000001",
      "business_name": "Mama Kitchen",
-     "business_id": null,
-     "customer_name": null,
-     "customer_first_name": null,
-     "phase": "browsing",
-     "cart": [
-      {
-       "item_name": "Jollof Rice",
-       "item_price": 30,
-       "quantity": 2
-      },
-      {
-       "item_name": "Waakye",
-       "item_price": 25,
-       "quantity": 1
-      }
-     ],
-     "pending_item": null,
-     "delivery_type": null,
-     "delivery_address": null,
-     "momo_number": null,
-     "contact_phone": null,
-     "last_order_items": null,
-     "last_order_total": null,
-     "pending_order_id": null,
-     "replacing_momo_for_order": null,
-     "greeting_sent": false,
-     "special_instructions": null
+     "role": "user",
+     "content": "1",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "Got it! 1x Waakye added.\n\n🛒 Cart total: GHS 85.00\n\nAny special instructions?\n[buttons: No thanks / Add note]",
+     "created_at": "<ts>"
     }
    ]
   },
@@ -1012,7 +1088,9 @@
        "quantity": 1
       }
      ],
-     "pending_item": null,
+     "pending_item": {
+      "note_for": "Waakye"
+     },
      "delivery_type": null,
      "delivery_address": null,
      "momo_number": null,
@@ -1023,6 +1101,27 @@
      "replacing_momo_for_order": null,
      "greeting_sent": false,
      "special_instructions": null
+    }
+   ]
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "[tapped: add special instructions]",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "What would you like us to know? (e.g. no pepper, extra groundnuts, less spice)",
+     "created_at": "<ts>"
     }
    ]
   },
@@ -1124,7 +1223,28 @@
      "pending_order_id": null,
      "replacing_momo_for_order": null,
      "greeting_sent": false,
-     "special_instructions": "less pepper please"
+     "special_instructions": "Waakye: less pepper please"
+    }
+   ]
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "less pepper please",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "Got it! We'll pass that on to Mama Kitchen. 👍\n\nAnything else to add or type *checkout* to proceed.",
+     "created_at": "<ts>"
     }
    ]
   },
@@ -1226,7 +1346,7 @@
      "pending_order_id": null,
      "replacing_momo_for_order": null,
      "greeting_sent": false,
-     "special_instructions": "less pepper please"
+     "special_instructions": "Waakye: less pepper please"
     }
    ]
   },
@@ -1297,7 +1417,28 @@
      "pending_order_id": null,
      "replacing_momo_for_order": null,
      "greeting_sent": false,
-     "special_instructions": "less pepper please"
+     "special_instructions": "Waakye: less pepper please"
+    }
+   ]
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "checkout",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "(sent the account sign-up form)",
+     "created_at": "<ts>"
     }
    ]
   },
@@ -1400,7 +1541,7 @@
      "pending_order_id": null,
      "replacing_momo_for_order": null,
      "greeting_sent": false,
-     "special_instructions": "less pepper please"
+     "special_instructions": "Waakye: less pepper please"
     }
    ]
   },
@@ -1519,7 +1660,7 @@
      "pending_order_id": null,
      "replacing_momo_for_order": null,
      "greeting_sent": false,
-     "special_instructions": "less pepper please"
+     "special_instructions": "Waakye: less pepper please"
     }
    ]
   },
@@ -1556,6 +1697,27 @@
      }
     }
    }
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "[tapped: confirm checkout]",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "Great! How would you like to receive your order?\n[buttons: Pickup / Delivery]",
+     "created_at": "<ts>"
+    }
+   ]
   },
   {
    "kind": "db",
@@ -1642,7 +1804,28 @@
      "pending_order_id": null,
      "replacing_momo_for_order": null,
      "greeting_sent": false,
-     "special_instructions": "less pepper please"
+     "special_instructions": "Waakye: less pepper please"
+    }
+   ]
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "[tapped: delivery]",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "What's your delivery address?",
+     "created_at": "<ts>"
     }
    ]
   },
@@ -1744,7 +1927,7 @@
      "pending_order_id": null,
      "replacing_momo_for_order": null,
      "greeting_sent": false,
-     "special_instructions": "less pepper please"
+     "special_instructions": "Waakye: less pepper please"
     }
    ]
   },
@@ -1781,6 +1964,27 @@
      }
     }
    }
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "12 Oxford Street, Osu",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "Got it — delivery to 12 Oxford Street, Osu. How would you like to pay?\n[buttons: MoMo / Pay on Delivery]",
+     "created_at": "<ts>"
+    }
+   ]
   },
   {
    "kind": "db",
@@ -1867,7 +2071,7 @@
      "pending_order_id": null,
      "replacing_momo_for_order": null,
      "greeting_sent": false,
-     "special_instructions": "less pepper please"
+     "special_instructions": "Waakye: less pepper please"
     }
    ]
   },
@@ -1904,6 +2108,27 @@
      }
     }
    }
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "[tapped: pay cash]",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "What number should we call you on?\n[buttons: Same as WhatsApp / Different number]",
+     "created_at": "<ts>"
+    }
+   ]
   },
   {
    "kind": "db",
@@ -1975,7 +2200,7 @@
      "payment_method": "cash",
      "payment_status": "unpaid",
      "status": "pending",
-     "special_instructions": "less pepper please",
+     "special_instructions": "Waakye: less pepper please",
      "delivery_fee": 0
     }
    ]
@@ -2018,14 +2243,14 @@
     "interactive": {
      "type": "button",
      "body": {
-      "text": "✅ Order placed! Here's your summary:\n\n2x Jollof Rice - GHS 60.00, 1x Waakye - GHS 25.00\n📝 Note: less pepper please\n�💰 Total: GHS 85.00\n📍 12 Oxford Street, Osu\n💵 Pay on Delivery\n\nWe'll notify you when Mama Kitchen confirms your order. Reply 'status' to check anytime."
+      "text": "✅ Order placed! Here's your summary:\n\n2x Jollof Rice - GHS 60.00, 1x Waakye - GHS 25.00\n📝 Note: Waakye: less pepper please\n💰 Total: GHS 85.00\n📍 12 Oxford Street, Osu\n💵 Pay on Delivery\n\nWe'll notify you when Mama Kitchen confirms your order. Reply 'status' to check anytime."
      },
      "action": {
       "buttons": [
        {
         "type": "reply",
         "reply": {
-         "id": "ai_btn_0_cancel_order_00000000-0000-4000-8000-000000000036",
+         "id": "ai_btn_0_cancel_order_00000000-0000-4000-8000-000000000062",
          "title": "Cancel Order"
         }
        }
@@ -2033,6 +2258,27 @@
      }
     }
    }
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "[tapped: contact same wa]",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "✅ Order placed! Here's your summary:\n\n2x Jollof Rice - GHS 60.00, 1x Waakye - GHS 25.00\n📝 Note: Waakye: less pepper please\n💰 Total: GHS 85.00\n📍 12 Oxford Street, Osu\n💵 Pay on Delivery\n\nWe'll notify you when Mama Kitchen confirms your order. Reply 'status' to check anytime.\n[buttons: Cancel Order]",
+     "created_at": "<ts>"
+    }
+   ]
   },
   {
    "kind": "db",
@@ -2100,7 +2346,7 @@
      "business_id": null,
      "customer_name": "Ama Mensah",
      "customer_first_name": "Ama",
-     "phase": "idle",
+     "phase": "browsing",
      "cart": [],
      "pending_item": null,
      "delivery_type": null,
@@ -2117,6 +2363,27 @@
    ]
   },
   {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "hi",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "Hey! 👋 We've got your order. Reply *status* to check on it, or tell me if you need anything else.",
+     "created_at": "<ts>"
+    }
+   ]
+  },
+  {
    "kind": "meta",
    "method": "POST",
    "path": "/v18.0/1000/messages",
@@ -2125,7 +2392,7 @@
     "to": "233200000001",
     "type": "text",
     "text": {
-     "body": "Hey! 👋 Your order is on the way. Anything else I can help with?"
+     "body": "Hey! 👋 We've got your order. Reply *status* to check on it, or tell me if you need anything else."
     }
    }
   },
@@ -2142,7 +2409,7 @@
      "business_name": "Mama Kitchen",
      "outcome": "replied",
      "skip_reason": null,
-     "reply_preview": "Hey! 👋 Your order is on the way. Anything else I can help with?",
+     "reply_preview": "Hey! 👋 We've got your order. Reply *status* to check on it, or tell me if you need anything else.",
      "error_message": null,
      "meta_timestamp": "<ts>"
     }
@@ -2232,7 +2499,7 @@
    "where": [
     [
      "id",
-     "eq.00000000-0000-4000-8000-000000000036"
+     "eq.00000000-0000-4000-8000-000000000062"
     ]
    ],
    "set": {
@@ -2313,7 +2580,7 @@
      "eq.whatsapp:+233200000001"
     ]
    ],
-   "matched": 0
+   "matched": 30
   },
   {
    "kind": "db",
@@ -2646,6 +2913,27 @@
   {
    "kind": "db",
    "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "[tapped: order again yes]",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "Perfect! 🛒\n\nOrder summary:\n2x Jollof Rice - GHS 60.00\n1x Waakye - GHS 25.00\n──────────\nTotal: GHS 85.00\n\nLooks good?\n[buttons: Confirm Order / Change Items / Cancel]",
+     "created_at": "<ts>"
+    }
+   ]
+  },
+  {
+   "kind": "db",
+   "op": "insert",
    "table": "webhook_inbound_logs",
    "rows": [
     {
@@ -2765,6 +3053,27 @@
      }
     }
    }
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "[tapped: confirm order]",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "Great! How would you like to receive your order?\n[buttons: Pickup / Delivery]",
+     "created_at": "<ts>"
+    }
+   ]
   },
   {
    "kind": "db",
@@ -2892,6 +3201,27 @@
   {
    "kind": "db",
    "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "[tapped: pickup]",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "How would you like to pay?\n[buttons: MoMo / Pay on Pickup]",
+     "created_at": "<ts>"
+    }
+   ]
+  },
+  {
+   "kind": "db",
+   "op": "insert",
    "table": "webhook_inbound_logs",
    "rows": [
     {
@@ -3015,6 +3345,27 @@
   {
    "kind": "db",
    "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "[tapped: pay cash]",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "What number should we call you on?\n[buttons: Same as WhatsApp / Different number]",
+     "created_at": "<ts>"
+    }
+   ]
+  },
+  {
+   "kind": "db",
+   "op": "insert",
    "table": "webhook_inbound_logs",
    "rows": [
     {
@@ -3125,14 +3476,14 @@
     "interactive": {
      "type": "button",
      "body": {
-      "text": "✅ Order placed! Here's your summary:\n\n2x Jollof Rice - GHS 60.00, 1x Waakye - GHS 25.00\n�💰 Total: GHS 85.00\n🏪 Pickup\n💵 Pay on Pickup\n\nWe'll notify you when Mama Kitchen confirms your order. Reply 'status' to check anytime."
+      "text": "✅ Order placed! Here's your summary:\n\n2x Jollof Rice - GHS 60.00, 1x Waakye - GHS 25.00\n💰 Total: GHS 85.00\n🏪 Pickup\n💵 Pay on Pickup\n\nWe'll notify you when Mama Kitchen confirms your order. Reply 'status' to check anytime."
      },
      "action": {
       "buttons": [
        {
         "type": "reply",
         "reply": {
-         "id": "ai_btn_0_cancel_order_00000000-0000-4000-8000-000000000054",
+         "id": "ai_btn_0_cancel_order_00000000-0000-4000-8000-000000000092",
          "title": "Cancel Order"
         }
        }
@@ -3140,6 +3491,27 @@
      }
     }
    }
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "[tapped: contact same wa]",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "✅ Order placed! Here's your summary:\n\n2x Jollof Rice - GHS 60.00, 1x Waakye - GHS 25.00\n💰 Total: GHS 85.00\n🏪 Pickup\n💵 Pay on Pickup\n\nWe'll notify you when Mama Kitchen confirms your order. Reply 'status' to check anytime.\n[buttons: Cancel Order]",
+     "created_at": "<ts>"
+    }
+   ]
   },
   {
    "kind": "db",
@@ -3199,7 +3571,7 @@
    "where": [
     [
      "id",
-     "eq.00000000-0000-4000-8000-000000000054"
+     "eq.00000000-0000-4000-8000-000000000092"
     ]
    ],
    "set": {
@@ -3236,6 +3608,27 @@
    ]
   },
   {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "[tapped: cancel order 00000000-0000-4000-8000-000000000092]",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "Your order has been cancelled. If you change your mind, feel free to order again!",
+     "created_at": "<ts>"
+    }
+   ]
+  },
+  {
    "kind": "meta",
    "method": "POST",
    "path": "/v18.0/1000/messages",
@@ -3257,7 +3650,7 @@
      "source": "meta",
      "customer_phone": "whatsapp:+233200000001",
      "message_id": "wamid.in.N",
-     "body": "ai_btn_0_cancel_order_00000000-0000-4000-8000-000000000054",
+     "body": "ai_btn_0_cancel_order_00000000-0000-4000-8000-000000000092",
      "business_name": "Mama Kitchen",
      "outcome": "replied",
      "skip_reason": null,
@@ -3327,6 +3720,27 @@
    ]
   },
   {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "[tapped: cancel order 00000000-0000-4000-8000-000000000092]",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000001",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "Sorry, your order can no longer be cancelled as the vendor has already confirmed it. Please contact the vendor directly.",
+     "created_at": "<ts>"
+    }
+   ]
+  },
+  {
    "kind": "meta",
    "method": "POST",
    "path": "/v18.0/1000/messages",
@@ -3348,7 +3762,7 @@
      "source": "meta",
      "customer_phone": "whatsapp:+233200000001",
      "message_id": "wamid.in.N",
-     "body": "ai_btn_0_cancel_order_00000000-0000-4000-8000-000000000054",
+     "body": "ai_btn_0_cancel_order_00000000-0000-4000-8000-000000000092",
      "business_name": "Mama Kitchen",
      "outcome": "replied",
      "skip_reason": null,
@@ -3658,6 +4072,27 @@
   {
    "kind": "db",
    "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233240000002",
+     "business_name": "Kofi Grill",
+     "role": "user",
+     "content": "menu",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233240000002",
+     "business_name": "Kofi Grill",
+     "role": "assistant",
+     "content": "(sent the menu)",
+     "created_at": "<ts>"
+    }
+   ]
+  },
+  {
+   "kind": "db",
+   "op": "insert",
    "table": "webhook_inbound_logs",
    "rows": [
     {
@@ -3738,31 +4173,22 @@
   },
   {
    "kind": "db",
-   "op": "upsert",
-   "table": "customer_sessions",
+   "op": "insert",
+   "table": "conversation_history",
    "rows": [
     {
      "customer_phone": "whatsapp:+233240000002",
      "business_name": "Kofi Grill",
-     "business_id": null,
-     "customer_name": "Kwame Boateng",
-     "customer_first_name": "Kwame",
-     "phase": "item_qty",
-     "cart": [],
-     "pending_item": {
-      "item_name": "Kebab",
-      "item_price": 15
-     },
-     "delivery_type": null,
-     "delivery_address": null,
-     "momo_number": null,
-     "contact_phone": null,
-     "last_order_items": null,
-     "last_order_total": null,
-     "pending_order_id": null,
-     "replacing_momo_for_order": null,
-     "greeting_sent": false,
-     "special_instructions": null
+     "role": "user",
+     "content": "Kebab",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233240000002",
+     "business_name": "Kofi Grill",
+     "role": "assistant",
+     "content": "How many Kebab would you like?",
+     "created_at": "<ts>"
     }
    ]
   },
@@ -3831,6 +4257,41 @@
    }
   },
   {
+   "kind": "db",
+   "op": "upsert",
+   "table": "customer_sessions",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233240000002",
+     "business_name": "Kofi Grill",
+     "business_id": null,
+     "customer_name": "Kwame Boateng",
+     "customer_first_name": "Kwame",
+     "phase": "browsing",
+     "cart": [
+      {
+       "item_name": "Kebab",
+       "item_price": 15,
+       "quantity": 3
+      }
+     ],
+     "pending_item": {
+      "note_for": "Kebab"
+     },
+     "delivery_type": null,
+     "delivery_address": null,
+     "momo_number": null,
+     "contact_phone": null,
+     "last_order_items": null,
+     "last_order_total": null,
+     "pending_order_id": null,
+     "replacing_momo_for_order": null,
+     "greeting_sent": false,
+     "special_instructions": null
+    }
+   ]
+  },
+  {
    "kind": "meta",
    "method": "POST",
    "path": "/v19.0/1000/messages",
@@ -3841,7 +4302,7 @@
     "interactive": {
      "type": "button",
      "body": {
-      "text": "Got it! 3x Kebab added.\n\nAny special instructions?"
+      "text": "Got it! 3x Kebab added.\n\n🛒 Cart total: GHS 45.00\n\nAny special instructions?"
      },
      "action": {
       "buttons": [
@@ -3866,34 +4327,22 @@
   },
   {
    "kind": "db",
-   "op": "upsert",
-   "table": "customer_sessions",
+   "op": "insert",
+   "table": "conversation_history",
    "rows": [
     {
      "customer_phone": "whatsapp:+233240000002",
      "business_name": "Kofi Grill",
-     "business_id": null,
-     "customer_name": "Kwame Boateng",
-     "customer_first_name": "Kwame",
-     "phase": "browsing",
-     "cart": [
-      {
-       "item_name": "Kebab",
-       "item_price": 15,
-       "quantity": 3
-      }
-     ],
-     "pending_item": null,
-     "delivery_type": null,
-     "delivery_address": null,
-     "momo_number": null,
-     "contact_phone": null,
-     "last_order_items": null,
-     "last_order_total": null,
-     "pending_order_id": null,
-     "replacing_momo_for_order": null,
-     "greeting_sent": false,
-     "special_instructions": null
+     "role": "user",
+     "content": "3",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233240000002",
+     "business_name": "Kofi Grill",
+     "role": "assistant",
+     "content": "Got it! 3x Kebab added.\n\n🛒 Cart total: GHS 45.00\n\nAny special instructions?\n[buttons: No thanks / Add note]",
+     "created_at": "<ts>"
     }
    ]
   },
@@ -3978,6 +4427,27 @@
      "replacing_momo_for_order": null,
      "greeting_sent": false,
      "special_instructions": null
+    }
+   ]
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233240000002",
+     "business_name": "Kofi Grill",
+     "role": "user",
+     "content": "[tapped: no special instructions]",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233240000002",
+     "business_name": "Kofi Grill",
+     "role": "assistant",
+     "content": "No problem! Type *menu* to keep browsing or *checkout* when ready.",
+     "created_at": "<ts>"
     }
    ]
   },
@@ -4122,6 +4592,27 @@
   {
    "kind": "db",
    "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233240000002",
+     "business_name": "Kofi Grill",
+     "role": "user",
+     "content": "checkout",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233240000002",
+     "business_name": "Kofi Grill",
+     "role": "assistant",
+     "content": "Order summary:\n3x Kebab - GHS 45.00\n──────────\nTotal: GHS 45.00\n\nLooks good?\n[buttons: Confirm Order / Change Items / Cancel]",
+     "created_at": "<ts>"
+    }
+   ]
+  },
+  {
+   "kind": "db",
+   "op": "insert",
    "table": "webhook_inbound_logs",
    "rows": [
     {
@@ -4236,6 +4727,27 @@
      }
     }
    }
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233240000002",
+     "business_name": "Kofi Grill",
+     "role": "user",
+     "content": "[tapped: confirm order]",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233240000002",
+     "business_name": "Kofi Grill",
+     "role": "assistant",
+     "content": "Great! How would you like to receive your order?\n[buttons: Pickup / Delivery]",
+     "created_at": "<ts>"
+    }
+   ]
   },
   {
    "kind": "db",
@@ -4358,6 +4870,27 @@
   {
    "kind": "db",
    "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233240000002",
+     "business_name": "Kofi Grill",
+     "role": "user",
+     "content": "[tapped: pickup]",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233240000002",
+     "business_name": "Kofi Grill",
+     "role": "assistant",
+     "content": "How would you like to pay?\n[buttons: MoMo / Pay on Pickup]",
+     "created_at": "<ts>"
+    }
+   ]
+  },
+  {
+   "kind": "db",
+   "op": "insert",
    "table": "webhook_inbound_logs",
    "rows": [
     {
@@ -4472,6 +5005,27 @@
      }
     }
    }
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233240000002",
+     "business_name": "Kofi Grill",
+     "role": "user",
+     "content": "[tapped: pay momo]",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233240000002",
+     "business_name": "Kofi Grill",
+     "role": "assistant",
+     "content": "What's your MoMo number?\n[buttons: Same as WhatsApp / Different number]",
+     "created_at": "<ts>"
+    }
+   ]
   },
   {
    "kind": "db",
@@ -4601,6 +5155,27 @@
   {
    "kind": "db",
    "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233240000002",
+     "business_name": "Kofi Grill",
+     "role": "user",
+     "content": "[tapped: momo same]",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233240000002",
+     "business_name": "Kofi Grill",
+     "role": "assistant",
+     "content": "What number should we call you on?\n[buttons: Same as WhatsApp / Same as MoMo / Different number]",
+     "created_at": "<ts>"
+    }
+   ]
+  },
+  {
+   "kind": "db",
+   "op": "insert",
    "table": "webhook_inbound_logs",
    "rows": [
     {
@@ -4711,14 +5286,14 @@
     "interactive": {
      "type": "button",
      "body": {
-      "text": "✅ Order placed! Here's your summary:\n\n3x Kebab - GHS 45.00\n�💰 Total: GHS 45.00\n🏪 Pickup\n💳 MoMo: 233240000002\n\nWe'll notify you when Kofi Grill confirms your order. Reply 'status' to check anytime."
+      "text": "✅ Order placed! Here's your summary:\n\n3x Kebab - GHS 45.00\n💰 Total: GHS 45.00\n🏪 Pickup\n💳 MoMo: 233240000002\n\nWe'll notify you when Kofi Grill confirms your order. Reply 'status' to check anytime."
      },
      "action": {
       "buttons": [
        {
         "type": "reply",
         "reply": {
-         "id": "ai_btn_0_cancel_order_00000000-0000-4000-8000-000000000084",
+         "id": "ai_btn_0_cancel_order_00000000-0000-4000-8000-000000000146",
          "title": "Cancel Order"
         }
        }
@@ -4726,6 +5301,27 @@
      }
     }
    }
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233240000002",
+     "business_name": "Kofi Grill",
+     "role": "user",
+     "content": "[tapped: contact same wa]",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233240000002",
+     "business_name": "Kofi Grill",
+     "role": "assistant",
+     "content": "✅ Order placed! Here's your summary:\n\n3x Kebab - GHS 45.00\n💰 Total: GHS 45.00\n🏪 Pickup\n💳 MoMo: 233240000002\n\nWe'll notify you when Kofi Grill confirms your order. Reply 'status' to check anytime.\n[buttons: Cancel Order]",
+     "created_at": "<ts>"
+    }
+   ]
   },
   {
    "kind": "db",
@@ -4766,7 +5362,7 @@
    ],
    "set": {
     "phase": "awaiting_momo_confirm",
-    "pending_order_id": "00000000-0000-4000-8000-000000000084"
+    "pending_order_id": "00000000-0000-4000-8000-000000000146"
    },
    "matched": 1
   },
@@ -4872,11 +5468,74 @@
    "where": [
     [
      "id",
-     "eq.00000000-0000-4000-8000-000000000084"
+     "eq.00000000-0000-4000-8000-000000000146"
     ]
    ],
    "set": {
     "momo_network": "mtn"
+   },
+   "matched": 1
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233240000002",
+     "business_name": "Kofi Grill",
+     "role": "user",
+     "content": "[tapped: momo pay confirm yes]",
+     "created_at": "<ts>"
+    }
+   ]
+  },
+  {
+   "kind": "db",
+   "op": "update",
+   "table": "orders",
+   "where": [
+    [
+     "id",
+     "eq.00000000-0000-4000-8000-000000000146"
+    ]
+   ],
+   "set": {
+    "payment_status": "processing"
+   },
+   "matched": 1
+  },
+  {
+   "kind": "kora",
+   "method": "POST",
+   "path": "/merchant/api/v1/charges/mobile-money",
+   "body": {
+    "reference": "DELIVAGH-00000000-0000-4000-8000-000000000146",
+    "amount": 45,
+    "currency": "GHS",
+    "customer": {
+     "name": "Kwame Boateng",
+     "email": "00000000-0000-4000-8000-000000000146@delivagh.app"
+    },
+    "mobile_money": {
+     "number": "233240000002"
+    },
+    "merchant_bears_cost": true,
+    "notification_url": "https://x.test/kora/webhook"
+   }
+  },
+  {
+   "kind": "db",
+   "op": "update",
+   "table": "orders",
+   "where": [
+    [
+     "id",
+     "eq.00000000-0000-4000-8000-000000000146"
+    ]
+   ],
+   "set": {
+    "kora_transaction_ref": "DELIVAGH-00000000-0000-4000-8000-000000000146"
    },
    "matched": 1
   },
@@ -4898,55 +5557,6 @@
      "meta_timestamp": "<ts>"
     }
    ]
-  },
-  {
-   "kind": "db",
-   "op": "update",
-   "table": "orders",
-   "where": [
-    [
-     "id",
-     "eq.00000000-0000-4000-8000-000000000084"
-    ]
-   ],
-   "set": {
-    "payment_status": "processing"
-   },
-   "matched": 1
-  },
-  {
-   "kind": "kora",
-   "method": "POST",
-   "path": "/merchant/api/v1/charges/mobile-money",
-   "body": {
-    "reference": "DELIVAGH-00000000-0000-4000-8000-000000000084",
-    "amount": 45,
-    "currency": "GHS",
-    "customer": {
-     "name": "Kwame Boateng",
-     "email": "00000000-0000-4000-8000-000000000084@delivagh.app"
-    },
-    "mobile_money": {
-     "number": "233240000002"
-    },
-    "merchant_bears_cost": true,
-    "notification_url": "https://x.test/kora/webhook"
-   }
-  },
-  {
-   "kind": "db",
-   "op": "update",
-   "table": "orders",
-   "where": [
-    [
-     "id",
-     "eq.00000000-0000-4000-8000-000000000084"
-    ]
-   ],
-   "set": {
-    "kora_transaction_ref": "DELIVAGH-00000000-0000-4000-8000-000000000084"
-   },
-   "matched": 1
   },
   {
    "kind": "meta",
@@ -4996,9 +5606,9 @@
   {
    "kind": "ai",
    "host": "api.groq.com",
-   "model": "llama-3.3-70b-versatile",
-   "promptChars": 14656,
-   "promptHash": "53cfedd24fbf"
+   "model": "openai/gpt-oss-120b",
+   "promptChars": 2701,
+   "promptHash": "fae50901b54a"
   },
   {
    "kind": "db",
@@ -5011,7 +5621,7 @@
      "business_id": null,
      "customer_name": "Kwame Boateng",
      "customer_first_name": "Kwame",
-     "phase": "idle",
+     "phase": "browsing",
      "cart": [],
      "pending_item": null,
      "delivery_type": null,
@@ -5024,6 +5634,27 @@
      "replacing_momo_for_order": null,
      "greeting_sent": false,
      "special_instructions": null
+    }
+   ]
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233240000002",
+     "business_name": "Kofi Grill",
+     "role": "user",
+     "content": "1234",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233240000002",
+     "business_name": "Kofi Grill",
+     "role": "assistant",
+     "content": "Sure, how can I help?",
+     "created_at": "<ts>"
     }
    ]
   },
@@ -5080,7 +5711,7 @@
    "where": [
     [
      "id",
-     "eq.00000000-0000-4000-8000-000000000084"
+     "eq.00000000-0000-4000-8000-000000000146"
     ]
    ],
    "set": {
@@ -5093,13 +5724,13 @@
    "method": "POST",
    "path": "/merchant/api/v1/charges/initialize",
    "body": {
-    "reference": "DELIVAGH-LINK-00000000-0000-4000-8000-000000000084",
+    "reference": "DELIVAGH-LINK-00000000-0000-4000-8000-000000000146",
     "amount": 45,
     "currency": "GHS",
     "narration": "Payment for order at Kofi Grill",
     "customer": {
      "name": "Kwame Boateng",
-     "email": "00000000-0000-4000-8000-000000000084@delivagh.app"
+     "email": "00000000-0000-4000-8000-000000000146@delivagh.app"
     },
     "merchant_bears_cost": true,
     "notification_url": "https://x.test/kora/webhook"
@@ -5112,7 +5743,7 @@
    "where": [
     [
      "id",
-     "eq.00000000-0000-4000-8000-000000000084"
+     "eq.00000000-0000-4000-8000-000000000146"
     ]
    ],
    "set": {
@@ -5145,7 +5776,7 @@
        {
         "type": "reply",
         "reply": {
-         "id": "ai_btn_1_pay_on_delivery_00000000-0000-4000-8000-000000000084",
+         "id": "ai_btn_1_pay_on_delivery_00000000-0000-4000-8000-000000000146",
          "title": "Pay on Pickup"
         }
        }
@@ -5167,7 +5798,7 @@
    "where": [
     [
      "id",
-     "eq.00000000-0000-4000-8000-000000000084"
+     "eq.00000000-0000-4000-8000-000000000146"
     ]
    ],
    "set": {
@@ -5499,31 +6130,22 @@
   },
   {
    "kind": "db",
-   "op": "upsert",
-   "table": "customer_sessions",
+   "op": "insert",
+   "table": "conversation_history",
    "rows": [
     {
      "customer_phone": "whatsapp:+233200000003",
      "business_name": "Mama Kitchen",
-     "business_id": null,
-     "customer_name": null,
-     "customer_first_name": null,
-     "phase": "item_qty",
-     "cart": [],
-     "pending_item": {
-      "item_name": "Jollof Rice",
-      "item_price": 30
-     },
-     "delivery_type": null,
-     "delivery_address": null,
-     "momo_number": null,
-     "contact_phone": null,
-     "last_order_items": null,
-     "last_order_total": null,
-     "pending_order_id": null,
-     "replacing_momo_for_order": null,
-     "greeting_sent": false,
-     "special_instructions": null
+     "role": "user",
+     "content": "Jollof Rice",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000003",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "How many Jollof Rice would you like?",
+     "created_at": "<ts>"
     }
    ]
   },
@@ -5622,6 +6244,27 @@
    ]
   },
   {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000003",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "abc",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000003",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "How many Jollof Rice would you like? Reply with a number, e.g. *2* — or type *menu* to pick something else.",
+     "created_at": "<ts>"
+    }
+   ]
+  },
+  {
    "kind": "meta",
    "method": "POST",
    "path": "/v18.0/1000/messages",
@@ -5630,7 +6273,7 @@
     "to": "233200000003",
     "type": "text",
     "text": {
-     "body": "Please reply with a number (e.g. 1, 2, 3)"
+     "body": "How many Jollof Rice would you like? Reply with a number, e.g. *2* — or type *menu* to pick something else."
     }
    }
   },
@@ -5647,7 +6290,7 @@
      "business_name": "Mama Kitchen",
      "outcome": "replied",
      "skip_reason": null,
-     "reply_preview": "Please reply with a number (e.g. 1, 2, 3)",
+     "reply_preview": "How many Jollof Rice would you like? Reply with a number, e.g. *2* — or type *menu* to pick something else.",
      "error_message": null,
      "meta_timestamp": "<ts>"
     }
@@ -5716,6 +6359,27 @@
    ]
   },
   {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000003",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "0",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000003",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "Please send a number from 1 to 50.",
+     "created_at": "<ts>"
+    }
+   ]
+  },
+  {
    "kind": "meta",
    "method": "POST",
    "path": "/v18.0/1000/messages",
@@ -5724,7 +6388,7 @@
     "to": "233200000003",
     "type": "text",
     "text": {
-     "body": "Please reply with a number (e.g. 1, 2, 3)"
+     "body": "Please send a number from 1 to 50."
     }
    }
   },
@@ -5741,7 +6405,7 @@
      "business_name": "Mama Kitchen",
      "outcome": "replied",
      "skip_reason": null,
-     "reply_preview": "Please reply with a number (e.g. 1, 2, 3)",
+     "reply_preview": "Please send a number from 1 to 50.",
      "error_message": null,
      "meta_timestamp": "<ts>"
     }
@@ -5780,6 +6444,41 @@
    }
   },
   {
+   "kind": "db",
+   "op": "upsert",
+   "table": "customer_sessions",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000003",
+     "business_name": "Mama Kitchen",
+     "business_id": null,
+     "customer_name": null,
+     "customer_first_name": null,
+     "phase": "browsing",
+     "cart": [
+      {
+       "item_name": "Jollof Rice",
+       "item_price": 30,
+       "quantity": 1
+      }
+     ],
+     "pending_item": {
+      "note_for": "Jollof Rice"
+     },
+     "delivery_type": null,
+     "delivery_address": null,
+     "momo_number": null,
+     "contact_phone": null,
+     "last_order_items": null,
+     "last_order_total": null,
+     "pending_order_id": null,
+     "replacing_momo_for_order": null,
+     "greeting_sent": false,
+     "special_instructions": null
+    }
+   ]
+  },
+  {
    "kind": "meta",
    "method": "POST",
    "path": "/v19.0/1000/messages",
@@ -5790,7 +6489,7 @@
     "interactive": {
      "type": "button",
      "body": {
-      "text": "Got it! 1x Jollof Rice added.\n\nAny special instructions?"
+      "text": "Got it! 1x Jollof Rice added.\n\n🛒 Cart total: GHS 30.00\n\nAny special instructions?"
      },
      "action": {
       "buttons": [
@@ -5815,34 +6514,22 @@
   },
   {
    "kind": "db",
-   "op": "upsert",
-   "table": "customer_sessions",
+   "op": "insert",
+   "table": "conversation_history",
    "rows": [
     {
      "customer_phone": "whatsapp:+233200000003",
      "business_name": "Mama Kitchen",
-     "business_id": null,
-     "customer_name": null,
-     "customer_first_name": null,
-     "phase": "browsing",
-     "cart": [
-      {
-       "item_name": "Jollof Rice",
-       "item_price": 30,
-       "quantity": 1
-      }
-     ],
-     "pending_item": null,
-     "delivery_type": null,
-     "delivery_address": null,
-     "momo_number": null,
-     "contact_phone": null,
-     "last_order_items": null,
-     "last_order_total": null,
-     "pending_order_id": null,
-     "replacing_momo_for_order": null,
-     "greeting_sent": false,
-     "special_instructions": null
+     "role": "user",
+     "content": "1",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000003",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "Got it! 1x Jollof Rice added.\n\n🛒 Cart total: GHS 30.00\n\nAny special instructions?\n[buttons: No thanks / Add note]",
+     "created_at": "<ts>"
     }
    ]
   },
@@ -5931,6 +6618,27 @@
    ]
   },
   {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000003",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "[tapped: no special instructions]",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000003",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "No problem! Type *menu* to keep browsing or *checkout* when ready.",
+     "created_at": "<ts>"
+    }
+   ]
+  },
+  {
    "kind": "meta",
    "method": "POST",
    "path": "/v18.0/1000/messages",
@@ -5995,13 +6703,6 @@
    }
   },
   {
-   "kind": "ai",
-   "host": "api.groq.com",
-   "model": "llama-3.3-70b-versatile",
-   "promptChars": 14810,
-   "promptHash": "0c5424bf6b6b"
-  },
-  {
    "kind": "db",
    "op": "upsert",
    "table": "customer_sessions",
@@ -6037,15 +6738,57 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v19.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000003",
-    "type": "text",
-    "text": {
-     "body": "Sure, how can I help?"
+    "type": "interactive",
+    "interactive": {
+     "type": "button",
+     "body": {
+      "text": "Do you want to cancel and clear your cart?\n\n1x Jollof Rice - GHS 30.00\n──────────\nTotal: GHS 30.00"
+     },
+     "action": {
+      "buttons": [
+       {
+        "type": "reply",
+        "reply": {
+         "id": "ai_btn_0_cancel_order",
+         "title": "Yes, cancel"
+        }
+       },
+       {
+        "type": "reply",
+        "reply": {
+         "id": "ai_btn_1_keep_cart",
+         "title": "No, keep it"
+        }
+       }
+      ]
+     }
     }
    }
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000003",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "cancel",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000003",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "Do you want to cancel and clear your cart?\n\n1x Jollof Rice - GHS 30.00\n──────────\nTotal: GHS 30.00\n[buttons: Yes, cancel / No, keep it]",
+     "created_at": "<ts>"
+    }
+   ]
   },
   {
    "kind": "db",
@@ -6058,9 +6801,9 @@
      "message_id": "wamid.in.N",
      "body": "cancel",
      "business_name": "Mama Kitchen",
-     "outcome": "replied",
+     "outcome": "no_reply",
      "skip_reason": null,
-     "reply_preview": "Sure, how can I help?",
+     "reply_preview": null,
      "error_message": null,
      "meta_timestamp": "<ts>"
     }
@@ -6100,43 +6843,36 @@
   },
   {
    "kind": "db",
-   "op": "delete",
+   "op": "upsert",
    "table": "customer_sessions",
-   "where": [
-    [
-     "customer_phone",
-     "eq.whatsapp:+233200000003"
-    ]
-   ],
-   "matched": 1
-  },
-  {
-   "kind": "db",
-   "op": "delete",
-   "table": "conversation_history",
-   "where": [
-    [
-     "customer_phone",
-     "eq.whatsapp:+233200000003"
-    ]
-   ],
-   "matched": 0
-  },
-  {
-   "kind": "db",
-   "op": "delete",
-   "table": "carts",
-   "where": [
-    [
-     "customer_phone",
-     "eq.whatsapp:+233200000003"
-    ]
-   ],
-   "matched": 0
-  },
-  {
-   "kind": "webhook_status",
-   "status": 200
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000003",
+     "business_name": "Mama Kitchen",
+     "business_id": null,
+     "customer_name": null,
+     "customer_first_name": null,
+     "phase": "browsing",
+     "cart": [
+      {
+       "item_name": "Jollof Rice",
+       "item_price": 30,
+       "quantity": 1
+      }
+     ],
+     "pending_item": null,
+     "delivery_type": null,
+     "delivery_address": null,
+     "momo_number": null,
+     "contact_phone": null,
+     "last_order_items": null,
+     "last_order_total": null,
+     "pending_order_id": null,
+     "replacing_momo_for_order": null,
+     "greeting_sent": false,
+     "special_instructions": null
+    }
+   ]
   },
   {
    "kind": "meta",
@@ -6149,28 +6885,56 @@
     "interactive": {
      "type": "button",
      "body": {
-      "text": "Welcome to DelivaGH! 🚀\n\nPlease select a business:"
+      "text": "Hey! 👋 You still have this in your cart:\n\n1x Jollof Rice - GHS 30.00\n──────────\nTotal: GHS 30.00\n\nWhat would you like to do?"
      },
      "action": {
       "buttons": [
        {
         "type": "reply",
         "reply": {
-         "id": "ai_btn_0_biz_0_kofi_grill",
-         "title": "Kofi Grill"
+         "id": "ai_btn_0_go_checkout",
+         "title": "Checkout"
         }
        },
        {
         "type": "reply",
         "reply": {
-         "id": "ai_btn_1_biz_1_mama_kitchen",
-         "title": "Mama Kitchen"
+         "id": "ai_btn_1_no_see_menu",
+         "title": "Add more"
+        }
+       },
+       {
+        "type": "reply",
+        "reply": {
+         "id": "ai_btn_2_start_over",
+         "title": "Start over"
         }
        }
       ]
      }
     }
    }
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000003",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "hi",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000003",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "Hey! 👋 You still have this in your cart:\n\n1x Jollof Rice - GHS 30.00\n──────────\nTotal: GHS 30.00\n\nWhat would you like to do?\n[buttons: Checkout / Add more / Start over]",
+     "created_at": "<ts>"
+    }
+   ]
   },
   {
    "kind": "db",
@@ -6182,7 +6946,7 @@
      "customer_phone": "whatsapp:+233200000003",
      "message_id": "wamid.in.N",
      "body": "hi",
-     "business_name": null,
+     "business_name": "Mama Kitchen",
      "outcome": "no_reply",
      "skip_reason": null,
      "reply_preview": null,
@@ -6190,6 +6954,10 @@
      "meta_timestamp": "<ts>"
     }
    ]
+  },
+  {
+   "kind": "webhook_status",
+   "status": 200
   },
   {
    "kind": "step",
@@ -6752,9 +7520,9 @@
   {
    "kind": "ai",
    "host": "api.groq.com",
-   "model": "llama-3.3-70b-versatile",
-   "promptChars": 14669,
-   "promptHash": "2a97d7299e32"
+   "model": "openai/gpt-oss-120b",
+   "promptChars": 1979,
+   "promptHash": "11fdcf0da641"
   },
   {
    "kind": "db",
@@ -6780,6 +7548,27 @@
      "replacing_momo_for_order": null,
      "greeting_sent": false,
      "special_instructions": null
+    }
+   ]
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000006",
+     "business_name": "Kofi Grill",
+     "role": "user",
+     "content": "do you deliver to Tema?",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000006",
+     "business_name": "Kofi Grill",
+     "role": "assistant",
+     "content": "Sure, how can I help?",
+     "created_at": "<ts>"
     }
    ]
   },
@@ -6850,9 +7639,9 @@
   {
    "kind": "ai",
    "host": "api.groq.com",
-   "model": "llama-3.3-70b-versatile",
-   "promptChars": 14663,
-   "promptHash": "49429d1313e8"
+   "model": "openai/gpt-oss-120b",
+   "promptChars": 2027,
+   "promptHash": "d616e75d4653"
   },
   {
    "kind": "db",
@@ -6878,6 +7667,27 @@
      "replacing_momo_for_order": null,
      "greeting_sent": false,
      "special_instructions": null
+    }
+   ]
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000006",
+     "business_name": "Kofi Grill",
+     "role": "user",
+     "content": "what is cheapest?",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000006",
+     "business_name": "Kofi Grill",
+     "role": "assistant",
+     "content": "Sure, how can I help?",
+     "created_at": "<ts>"
     }
    ]
   },
@@ -7241,6 +8051,27 @@
   {
    "kind": "db",
    "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000007",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "menu",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000007",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "(sent the menu)",
+     "created_at": "<ts>"
+    }
+   ]
+  },
+  {
+   "kind": "db",
+   "op": "insert",
    "table": "webhook_inbound_logs",
    "rows": [
     {
@@ -7304,6 +8135,27 @@
      "replacing_momo_for_order": null,
      "greeting_sent": false,
      "special_instructions": null
+    }
+   ]
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000007",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "checkout",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000007",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "Your cart is empty! Type 'menu' to browse.",
+     "created_at": "<ts>"
     }
    ]
   },
@@ -7424,6 +8276,27 @@
      }
     }
    }
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000007",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "menu",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000007",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "(sent the menu)",
+     "created_at": "<ts>"
+    }
+   ]
   },
   {
    "kind": "db",
@@ -7637,7 +8510,7 @@
   ],
   "business_settings": [
    {
-    "id": "00000000-0000-4000-8000-000000000136",
+    "id": "00000000-0000-4000-8000-000000000227",
     "created_at": "<ts>",
     "business_name": "Kofi Grill",
     "auto_accept": false,
@@ -7664,7 +8537,7 @@
     "updated_at": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000025",
+    "id": "00000000-0000-4000-8000-000000000043",
     "created_at": "<ts>",
     "phone": "whatsapp:+233200000001",
     "full_name": "Ama Mensah",
@@ -7705,7 +8578,7 @@
     "special_instructions": null
    },
    {
-    "id": "00000000-0000-4000-8000-000000000043",
+    "id": "00000000-0000-4000-8000-000000000073",
     "created_at": "<ts>",
     "customer_phone": "whatsapp:+233200000001",
     "business_name": "Mama Kitchen",
@@ -7728,13 +8601,13 @@
     "updated_at": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000063",
+    "id": "00000000-0000-4000-8000-000000000107",
     "created_at": "<ts>",
     "customer_phone": "whatsapp:+233240000002",
     "business_name": "Kofi Grill",
     "customer_name": "Kwame Boateng",
     "customer_first_name": "Kwame",
-    "phase": "idle",
+    "phase": "browsing",
     "cart": [],
     "last_order_items": "3x Kebab - GHS 45.00",
     "last_order_total": 45,
@@ -7751,7 +8624,36 @@
     "updated_at": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000119",
+    "id": "00000000-0000-4000-8000-000000000161",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000003",
+    "business_name": "Mama Kitchen",
+    "customer_name": null,
+    "customer_first_name": null,
+    "phase": "browsing",
+    "cart": [
+     {
+      "item_name": "Jollof Rice",
+      "item_price": 30,
+      "quantity": 1
+     }
+    ],
+    "last_order_items": null,
+    "last_order_total": null,
+    "greeting_sent": false,
+    "business_id": null,
+    "pending_item": null,
+    "delivery_type": null,
+    "delivery_address": null,
+    "momo_number": null,
+    "contact_phone": null,
+    "pending_order_id": null,
+    "replacing_momo_for_order": null,
+    "special_instructions": null,
+    "updated_at": "<ts>"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000200",
     "created_at": "<ts>",
     "customer_phone": "whatsapp:+233200000006",
     "business_name": "Kofi Grill",
@@ -7774,7 +8676,7 @@
     "updated_at": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000128",
+    "id": "00000000-0000-4000-8000-000000000213",
     "created_at": "<ts>",
     "customer_phone": "whatsapp:+233200000007",
     "business_name": "Mama Kitchen",
@@ -7799,7 +8701,7 @@
   ],
   "orders": [
    {
-    "id": "00000000-0000-4000-8000-000000000036",
+    "id": "00000000-0000-4000-8000-000000000062",
     "created_at": "<ts>",
     "business_id": "b1",
     "business_name": "Mama Kitchen",
@@ -7814,12 +8716,12 @@
     "payment_method": "cash",
     "payment_status": "unpaid",
     "status": "delivered",
-    "special_instructions": "less pepper please",
+    "special_instructions": "Waakye: less pepper please",
     "delivery_fee": 0,
     "delivered_at": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000054",
+    "id": "00000000-0000-4000-8000-000000000092",
     "created_at": "<ts>",
     "business_id": "b1",
     "business_name": "Mama Kitchen",
@@ -7839,7 +8741,7 @@
     "cancelled_by": "customer"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000084",
+    "id": "00000000-0000-4000-8000-000000000146",
     "created_at": "<ts>",
     "business_id": "b2",
     "business_name": "Kofi Grill",
@@ -7857,12 +8759,501 @@
     "special_instructions": null,
     "delivery_fee": 0,
     "momo_network": "mtn",
-    "kora_transaction_ref": "DELIVAGH-00000000-0000-4000-8000-000000000084",
+    "kora_transaction_ref": "DELIVAGH-00000000-0000-4000-8000-000000000146",
     "payment_link": "https://checkout.test/x"
    }
   ],
   "carts": [],
-  "conversation_history": [],
+  "conversation_history": [
+   {
+    "id": "00000000-0000-4000-8000-000000000076",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000001",
+    "business_name": "Mama Kitchen",
+    "role": "user",
+    "content": "[tapped: order again yes]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000077",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000001",
+    "business_name": "Mama Kitchen",
+    "role": "assistant",
+    "content": "Perfect! 🛒\n\nOrder summary:\n2x Jollof Rice - GHS 60.00\n1x Waakye - GHS 25.00\n──────────\nTotal: GHS 85.00\n\nLooks good?\n[buttons: Confirm Order / Change Items / Cancel]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000080",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000001",
+    "business_name": "Mama Kitchen",
+    "role": "user",
+    "content": "[tapped: confirm order]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000081",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000001",
+    "business_name": "Mama Kitchen",
+    "role": "assistant",
+    "content": "Great! How would you like to receive your order?\n[buttons: Pickup / Delivery]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000084",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000001",
+    "business_name": "Mama Kitchen",
+    "role": "user",
+    "content": "[tapped: pickup]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000085",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000001",
+    "business_name": "Mama Kitchen",
+    "role": "assistant",
+    "content": "How would you like to pay?\n[buttons: MoMo / Pay on Pickup]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000088",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000001",
+    "business_name": "Mama Kitchen",
+    "role": "user",
+    "content": "[tapped: pay cash]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000089",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000001",
+    "business_name": "Mama Kitchen",
+    "role": "assistant",
+    "content": "What number should we call you on?\n[buttons: Same as WhatsApp / Different number]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000093",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000001",
+    "business_name": "Mama Kitchen",
+    "role": "user",
+    "content": "[tapped: contact same wa]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000094",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000001",
+    "business_name": "Mama Kitchen",
+    "role": "assistant",
+    "content": "✅ Order placed! Here's your summary:\n\n2x Jollof Rice - GHS 60.00, 1x Waakye - GHS 25.00\n💰 Total: GHS 85.00\n🏪 Pickup\n💵 Pay on Pickup\n\nWe'll notify you when Mama Kitchen confirms your order. Reply 'status' to check anytime.\n[buttons: Cancel Order]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000097",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000001",
+    "business_name": "Mama Kitchen",
+    "role": "user",
+    "content": "[tapped: cancel order 00000000-0000-4000-8000-000000000092]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000098",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000001",
+    "business_name": "Mama Kitchen",
+    "role": "assistant",
+    "content": "Your order has been cancelled. If you change your mind, feel free to order again!"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000101",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000001",
+    "business_name": "Mama Kitchen",
+    "role": "user",
+    "content": "[tapped: cancel order 00000000-0000-4000-8000-000000000092]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000102",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000001",
+    "business_name": "Mama Kitchen",
+    "role": "assistant",
+    "content": "Sorry, your order can no longer be cancelled as the vendor has already confirmed it. Please contact the vendor directly."
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000110",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233240000002",
+    "business_name": "Kofi Grill",
+    "role": "user",
+    "content": "menu"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000111",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233240000002",
+    "business_name": "Kofi Grill",
+    "role": "assistant",
+    "content": "(sent the menu)"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000114",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233240000002",
+    "business_name": "Kofi Grill",
+    "role": "user",
+    "content": "Kebab"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000115",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233240000002",
+    "business_name": "Kofi Grill",
+    "role": "assistant",
+    "content": "How many Kebab would you like?"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000118",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233240000002",
+    "business_name": "Kofi Grill",
+    "role": "user",
+    "content": "3"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000119",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233240000002",
+    "business_name": "Kofi Grill",
+    "role": "assistant",
+    "content": "Got it! 3x Kebab added.\n\n🛒 Cart total: GHS 45.00\n\nAny special instructions?\n[buttons: No thanks / Add note]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000122",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233240000002",
+    "business_name": "Kofi Grill",
+    "role": "user",
+    "content": "[tapped: no special instructions]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000123",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233240000002",
+    "business_name": "Kofi Grill",
+    "role": "assistant",
+    "content": "No problem! Type *menu* to keep browsing or *checkout* when ready."
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000126",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233240000002",
+    "business_name": "Kofi Grill",
+    "role": "user",
+    "content": "checkout"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000127",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233240000002",
+    "business_name": "Kofi Grill",
+    "role": "assistant",
+    "content": "Order summary:\n3x Kebab - GHS 45.00\n──────────\nTotal: GHS 45.00\n\nLooks good?\n[buttons: Confirm Order / Change Items / Cancel]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000130",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233240000002",
+    "business_name": "Kofi Grill",
+    "role": "user",
+    "content": "[tapped: confirm order]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000131",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233240000002",
+    "business_name": "Kofi Grill",
+    "role": "assistant",
+    "content": "Great! How would you like to receive your order?\n[buttons: Pickup / Delivery]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000134",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233240000002",
+    "business_name": "Kofi Grill",
+    "role": "user",
+    "content": "[tapped: pickup]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000135",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233240000002",
+    "business_name": "Kofi Grill",
+    "role": "assistant",
+    "content": "How would you like to pay?\n[buttons: MoMo / Pay on Pickup]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000138",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233240000002",
+    "business_name": "Kofi Grill",
+    "role": "user",
+    "content": "[tapped: pay momo]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000139",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233240000002",
+    "business_name": "Kofi Grill",
+    "role": "assistant",
+    "content": "What's your MoMo number?\n[buttons: Same as WhatsApp / Different number]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000142",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233240000002",
+    "business_name": "Kofi Grill",
+    "role": "user",
+    "content": "[tapped: momo same]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000143",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233240000002",
+    "business_name": "Kofi Grill",
+    "role": "assistant",
+    "content": "What number should we call you on?\n[buttons: Same as WhatsApp / Same as MoMo / Different number]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000147",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233240000002",
+    "business_name": "Kofi Grill",
+    "role": "user",
+    "content": "[tapped: contact same wa]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000148",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233240000002",
+    "business_name": "Kofi Grill",
+    "role": "assistant",
+    "content": "✅ Order placed! Here's your summary:\n\n3x Kebab - GHS 45.00\n💰 Total: GHS 45.00\n🏪 Pickup\n💳 MoMo: 233240000002\n\nWe'll notify you when Kofi Grill confirms your order. Reply 'status' to check anytime.\n[buttons: Cancel Order]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000151",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233240000002",
+    "business_name": "Kofi Grill",
+    "role": "user",
+    "content": "[tapped: momo pay confirm yes]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000154",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233240000002",
+    "business_name": "Kofi Grill",
+    "role": "user",
+    "content": "1234"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000155",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233240000002",
+    "business_name": "Kofi Grill",
+    "role": "assistant",
+    "content": "Sure, how can I help?"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000164",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000003",
+    "business_name": "Mama Kitchen",
+    "role": "user",
+    "content": "Jollof Rice"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000165",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000003",
+    "business_name": "Mama Kitchen",
+    "role": "assistant",
+    "content": "How many Jollof Rice would you like?"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000168",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000003",
+    "business_name": "Mama Kitchen",
+    "role": "user",
+    "content": "abc"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000169",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000003",
+    "business_name": "Mama Kitchen",
+    "role": "assistant",
+    "content": "How many Jollof Rice would you like? Reply with a number, e.g. *2* — or type *menu* to pick something else."
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000172",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000003",
+    "business_name": "Mama Kitchen",
+    "role": "user",
+    "content": "0"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000173",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000003",
+    "business_name": "Mama Kitchen",
+    "role": "assistant",
+    "content": "Please send a number from 1 to 50."
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000176",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000003",
+    "business_name": "Mama Kitchen",
+    "role": "user",
+    "content": "1"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000177",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000003",
+    "business_name": "Mama Kitchen",
+    "role": "assistant",
+    "content": "Got it! 1x Jollof Rice added.\n\n🛒 Cart total: GHS 30.00\n\nAny special instructions?\n[buttons: No thanks / Add note]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000180",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000003",
+    "business_name": "Mama Kitchen",
+    "role": "user",
+    "content": "[tapped: no special instructions]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000181",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000003",
+    "business_name": "Mama Kitchen",
+    "role": "assistant",
+    "content": "No problem! Type *menu* to keep browsing or *checkout* when ready."
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000184",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000003",
+    "business_name": "Mama Kitchen",
+    "role": "user",
+    "content": "cancel"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000185",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000003",
+    "business_name": "Mama Kitchen",
+    "role": "assistant",
+    "content": "Do you want to cancel and clear your cart?\n\n1x Jollof Rice - GHS 30.00\n──────────\nTotal: GHS 30.00\n[buttons: Yes, cancel / No, keep it]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000188",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000003",
+    "business_name": "Mama Kitchen",
+    "role": "user",
+    "content": "hi"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000189",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000003",
+    "business_name": "Mama Kitchen",
+    "role": "assistant",
+    "content": "Hey! 👋 You still have this in your cart:\n\n1x Jollof Rice - GHS 30.00\n──────────\nTotal: GHS 30.00\n\nWhat would you like to do?\n[buttons: Checkout / Add more / Start over]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000203",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000006",
+    "business_name": "Kofi Grill",
+    "role": "user",
+    "content": "do you deliver to Tema?"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000204",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000006",
+    "business_name": "Kofi Grill",
+    "role": "assistant",
+    "content": "Sure, how can I help?"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000207",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000006",
+    "business_name": "Kofi Grill",
+    "role": "user",
+    "content": "what is cheapest?"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000208",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000006",
+    "business_name": "Kofi Grill",
+    "role": "assistant",
+    "content": "Sure, how can I help?"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000216",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000007",
+    "business_name": "Mama Kitchen",
+    "role": "user",
+    "content": "menu"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000217",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000007",
+    "business_name": "Mama Kitchen",
+    "role": "assistant",
+    "content": "(sent the menu)"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000220",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000007",
+    "business_name": "Mama Kitchen",
+    "role": "user",
+    "content": "checkout"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000221",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000007",
+    "business_name": "Mama Kitchen",
+    "role": "assistant",
+    "content": "Your cart is empty! Type 'menu' to browse."
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000224",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000007",
+    "business_name": "Mama Kitchen",
+    "role": "user",
+    "content": "menu"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000225",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000007",
+    "business_name": "Mama Kitchen",
+    "role": "assistant",
+    "content": "(sent the menu)"
+   }
+  ],
   "processed_messages": [
    {
     "id": "00000000-0000-4000-8000-000000000001",
@@ -7880,17 +9271,7 @@
     "message_id": "wamid.in.N"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000008",
-    "created_at": "<ts>",
-    "message_id": "wamid.in.N"
-   },
-   {
     "id": "00000000-0000-4000-8000-000000000010",
-    "created_at": "<ts>",
-    "message_id": "wamid.in.N"
-   },
-   {
-    "id": "00000000-0000-4000-8000-000000000012",
     "created_at": "<ts>",
     "message_id": "wamid.in.N"
    },
@@ -7900,17 +9281,7 @@
     "message_id": "wamid.in.N"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000016",
-    "created_at": "<ts>",
-    "message_id": "wamid.in.N"
-   },
-   {
     "id": "00000000-0000-4000-8000-000000000018",
-    "created_at": "<ts>",
-    "message_id": "wamid.in.N"
-   },
-   {
-    "id": "00000000-0000-4000-8000-000000000020",
     "created_at": "<ts>",
     "message_id": "wamid.in.N"
    },
@@ -7920,42 +9291,22 @@
     "message_id": "wamid.in.N"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000024",
+    "id": "00000000-0000-4000-8000-000000000026",
     "created_at": "<ts>",
     "message_id": "wamid.in.N"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000027",
+    "id": "00000000-0000-4000-8000-000000000030",
     "created_at": "<ts>",
     "message_id": "wamid.in.N"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000029",
-    "created_at": "<ts>",
-    "message_id": "wamid.in.N"
-   },
-   {
-    "id": "00000000-0000-4000-8000-000000000031",
-    "created_at": "<ts>",
-    "message_id": "wamid.in.N"
-   },
-   {
-    "id": "00000000-0000-4000-8000-000000000033",
-    "created_at": "<ts>",
-    "message_id": "wamid.in.N"
-   },
-   {
-    "id": "00000000-0000-4000-8000-000000000035",
+    "id": "00000000-0000-4000-8000-000000000034",
     "created_at": "<ts>",
     "message_id": "wamid.in.N"
    },
    {
     "id": "00000000-0000-4000-8000-000000000038",
-    "created_at": "<ts>",
-    "message_id": "wamid.in.N"
-   },
-   {
-    "id": "00000000-0000-4000-8000-000000000040",
     "created_at": "<ts>",
     "message_id": "wamid.in.N"
    },
@@ -7970,17 +9321,7 @@
     "message_id": "wamid.in.N"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000047",
-    "created_at": "<ts>",
-    "message_id": "wamid.in.N"
-   },
-   {
     "id": "00000000-0000-4000-8000-000000000049",
-    "created_at": "<ts>",
-    "message_id": "wamid.in.N"
-   },
-   {
-    "id": "00000000-0000-4000-8000-000000000051",
     "created_at": "<ts>",
     "message_id": "wamid.in.N"
    },
@@ -7990,47 +9331,27 @@
     "message_id": "wamid.in.N"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000056",
+    "id": "00000000-0000-4000-8000-000000000057",
     "created_at": "<ts>",
     "message_id": "wamid.in.N"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000058",
+    "id": "00000000-0000-4000-8000-000000000061",
     "created_at": "<ts>",
     "message_id": "wamid.in.N"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000060",
+    "id": "00000000-0000-4000-8000-000000000066",
     "created_at": "<ts>",
     "message_id": "wamid.in.N"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000062",
+    "id": "00000000-0000-4000-8000-000000000070",
     "created_at": "<ts>",
     "message_id": "wamid.in.N"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000065",
-    "created_at": "<ts>",
-    "message_id": "wamid.in.N"
-   },
-   {
-    "id": "00000000-0000-4000-8000-000000000067",
-    "created_at": "<ts>",
-    "message_id": "wamid.in.N"
-   },
-   {
-    "id": "00000000-0000-4000-8000-000000000069",
-    "created_at": "<ts>",
-    "message_id": "wamid.in.N"
-   },
-   {
-    "id": "00000000-0000-4000-8000-000000000071",
-    "created_at": "<ts>",
-    "message_id": "wamid.in.N"
-   },
-   {
-    "id": "00000000-0000-4000-8000-000000000073",
+    "id": "00000000-0000-4000-8000-000000000072",
     "created_at": "<ts>",
     "message_id": "wamid.in.N"
    },
@@ -8040,17 +9361,7 @@
     "message_id": "wamid.in.N"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000077",
-    "created_at": "<ts>",
-    "message_id": "wamid.in.N"
-   },
-   {
     "id": "00000000-0000-4000-8000-000000000079",
-    "created_at": "<ts>",
-    "message_id": "wamid.in.N"
-   },
-   {
-    "id": "00000000-0000-4000-8000-000000000081",
     "created_at": "<ts>",
     "message_id": "wamid.in.N"
    },
@@ -8060,22 +9371,12 @@
     "message_id": "wamid.in.N"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000086",
+    "id": "00000000-0000-4000-8000-000000000087",
     "created_at": "<ts>",
     "message_id": "wamid.in.N"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000088",
-    "created_at": "<ts>",
-    "message_id": "wamid.in.N"
-   },
-   {
-    "id": "00000000-0000-4000-8000-000000000090",
-    "created_at": "<ts>",
-    "message_id": "wamid.in.N"
-   },
-   {
-    "id": "00000000-0000-4000-8000-000000000093",
+    "id": "00000000-0000-4000-8000-000000000091",
     "created_at": "<ts>",
     "message_id": "wamid.in.N"
    },
@@ -8085,17 +9386,7 @@
     "message_id": "wamid.in.N"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000098",
-    "created_at": "<ts>",
-    "message_id": "wamid.in.N"
-   },
-   {
     "id": "00000000-0000-4000-8000-000000000100",
-    "created_at": "<ts>",
-    "message_id": "wamid.in.N"
-   },
-   {
-    "id": "00000000-0000-4000-8000-000000000102",
     "created_at": "<ts>",
     "message_id": "wamid.in.N"
    },
@@ -8110,32 +9401,17 @@
     "message_id": "wamid.in.N"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000108",
+    "id": "00000000-0000-4000-8000-000000000109",
     "created_at": "<ts>",
     "message_id": "wamid.in.N"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000110",
+    "id": "00000000-0000-4000-8000-000000000113",
     "created_at": "<ts>",
     "message_id": "wamid.in.N"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000112",
-    "created_at": "<ts>",
-    "message_id": "wamid.in.N"
-   },
-   {
-    "id": "00000000-0000-4000-8000-000000000114",
-    "created_at": "<ts>",
-    "message_id": "wamid.in.N"
-   },
-   {
-    "id": "00000000-0000-4000-8000-000000000116",
-    "created_at": "<ts>",
-    "message_id": "wamid.in.N"
-   },
-   {
-    "id": "00000000-0000-4000-8000-000000000118",
+    "id": "00000000-0000-4000-8000-000000000117",
     "created_at": "<ts>",
     "message_id": "wamid.in.N"
    },
@@ -8145,32 +9421,147 @@
     "message_id": "wamid.in.N"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000123",
-    "created_at": "<ts>",
-    "message_id": "wamid.in.N"
-   },
-   {
     "id": "00000000-0000-4000-8000-000000000125",
     "created_at": "<ts>",
     "message_id": "wamid.in.N"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000127",
+    "id": "00000000-0000-4000-8000-000000000129",
     "created_at": "<ts>",
     "message_id": "wamid.in.N"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000130",
+    "id": "00000000-0000-4000-8000-000000000133",
     "created_at": "<ts>",
     "message_id": "wamid.in.N"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000132",
+    "id": "00000000-0000-4000-8000-000000000137",
     "created_at": "<ts>",
     "message_id": "wamid.in.N"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000134",
+    "id": "00000000-0000-4000-8000-000000000141",
+    "created_at": "<ts>",
+    "message_id": "wamid.in.N"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000145",
+    "created_at": "<ts>",
+    "message_id": "wamid.in.N"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000150",
+    "created_at": "<ts>",
+    "message_id": "wamid.in.N"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000153",
+    "created_at": "<ts>",
+    "message_id": "wamid.in.N"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000157",
+    "created_at": "<ts>",
+    "message_id": "wamid.in.N"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000160",
+    "created_at": "<ts>",
+    "message_id": "wamid.in.N"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000163",
+    "created_at": "<ts>",
+    "message_id": "wamid.in.N"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000167",
+    "created_at": "<ts>",
+    "message_id": "wamid.in.N"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000171",
+    "created_at": "<ts>",
+    "message_id": "wamid.in.N"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000175",
+    "created_at": "<ts>",
+    "message_id": "wamid.in.N"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000179",
+    "created_at": "<ts>",
+    "message_id": "wamid.in.N"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000183",
+    "created_at": "<ts>",
+    "message_id": "wamid.in.N"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000187",
+    "created_at": "<ts>",
+    "message_id": "wamid.in.N"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000191",
+    "created_at": "<ts>",
+    "message_id": "wamid.in.N"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000193",
+    "created_at": "<ts>",
+    "message_id": "wamid.in.N"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000195",
+    "created_at": "<ts>",
+    "message_id": "wamid.in.N"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000197",
+    "created_at": "<ts>",
+    "message_id": "wamid.in.N"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000199",
+    "created_at": "<ts>",
+    "message_id": "wamid.in.N"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000202",
+    "created_at": "<ts>",
+    "message_id": "wamid.in.N"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000206",
+    "created_at": "<ts>",
+    "message_id": "wamid.in.N"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000210",
+    "created_at": "<ts>",
+    "message_id": "wamid.in.N"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000212",
+    "created_at": "<ts>",
+    "message_id": "wamid.in.N"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000215",
+    "created_at": "<ts>",
+    "message_id": "wamid.in.N"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000219",
+    "created_at": "<ts>",
+    "message_id": "wamid.in.N"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000223",
     "created_at": "<ts>",
     "message_id": "wamid.in.N"
    }
@@ -8205,7 +9596,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000007",
+    "id": "00000000-0000-4000-8000-000000000009",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000001",
@@ -8219,7 +9610,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000009",
+    "id": "00000000-0000-4000-8000-000000000013",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000001",
@@ -8233,7 +9624,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000011",
+    "id": "00000000-0000-4000-8000-000000000017",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000001",
@@ -8247,7 +9638,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000013",
+    "id": "00000000-0000-4000-8000-000000000021",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000001",
@@ -8261,7 +9652,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000015",
+    "id": "00000000-0000-4000-8000-000000000025",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000001",
@@ -8275,7 +9666,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000017",
+    "id": "00000000-0000-4000-8000-000000000029",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000001",
@@ -8289,7 +9680,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000019",
+    "id": "00000000-0000-4000-8000-000000000033",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000001",
@@ -8303,7 +9694,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000021",
+    "id": "00000000-0000-4000-8000-000000000037",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000001",
@@ -8317,7 +9708,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000023",
+    "id": "00000000-0000-4000-8000-000000000041",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000001",
@@ -8331,7 +9722,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000026",
+    "id": "00000000-0000-4000-8000-000000000044",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000001",
@@ -8345,7 +9736,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000028",
+    "id": "00000000-0000-4000-8000-000000000048",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000001",
@@ -8359,7 +9750,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000030",
+    "id": "00000000-0000-4000-8000-000000000052",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000001",
@@ -8373,7 +9764,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000032",
+    "id": "00000000-0000-4000-8000-000000000056",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000001",
@@ -8387,7 +9778,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000034",
+    "id": "00000000-0000-4000-8000-000000000060",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000001",
@@ -8401,7 +9792,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000037",
+    "id": "00000000-0000-4000-8000-000000000065",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000001",
@@ -8415,7 +9806,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000039",
+    "id": "00000000-0000-4000-8000-000000000069",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000001",
@@ -8424,12 +9815,12 @@
     "business_name": "Mama Kitchen",
     "outcome": "replied",
     "skip_reason": null,
-    "reply_preview": "Hey! 👋 Your order is on the way. Anything else I can help with?",
+    "reply_preview": "Hey! 👋 We've got your order. Reply *status* to check on it, or tell me if you need anything else.",
     "error_message": null,
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000041",
+    "id": "00000000-0000-4000-8000-000000000071",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000001",
@@ -8443,7 +9834,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000044",
+    "id": "00000000-0000-4000-8000-000000000074",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000001",
@@ -8457,7 +9848,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000046",
+    "id": "00000000-0000-4000-8000-000000000078",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000001",
@@ -8471,7 +9862,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000048",
+    "id": "00000000-0000-4000-8000-000000000082",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000001",
@@ -8485,7 +9876,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000050",
+    "id": "00000000-0000-4000-8000-000000000086",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000001",
@@ -8499,7 +9890,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000052",
+    "id": "00000000-0000-4000-8000-000000000090",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000001",
@@ -8513,7 +9904,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000055",
+    "id": "00000000-0000-4000-8000-000000000095",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000001",
@@ -8527,12 +9918,12 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000057",
+    "id": "00000000-0000-4000-8000-000000000099",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000001",
     "message_id": "wamid.in.N",
-    "body": "ai_btn_0_cancel_order_00000000-0000-4000-8000-000000000054",
+    "body": "ai_btn_0_cancel_order_00000000-0000-4000-8000-000000000092",
     "business_name": "Mama Kitchen",
     "outcome": "replied",
     "skip_reason": null,
@@ -8541,12 +9932,12 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000059",
+    "id": "00000000-0000-4000-8000-000000000103",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000001",
     "message_id": "wamid.in.N",
-    "body": "ai_btn_0_cancel_order_00000000-0000-4000-8000-000000000054",
+    "body": "ai_btn_0_cancel_order_00000000-0000-4000-8000-000000000092",
     "business_name": "Mama Kitchen",
     "outcome": "replied",
     "skip_reason": null,
@@ -8555,7 +9946,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000061",
+    "id": "00000000-0000-4000-8000-000000000105",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233240000002",
@@ -8569,7 +9960,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000064",
+    "id": "00000000-0000-4000-8000-000000000108",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233240000002",
@@ -8583,7 +9974,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000066",
+    "id": "00000000-0000-4000-8000-000000000112",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233240000002",
@@ -8597,7 +9988,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000068",
+    "id": "00000000-0000-4000-8000-000000000116",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233240000002",
@@ -8611,7 +10002,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000070",
+    "id": "00000000-0000-4000-8000-000000000120",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233240000002",
@@ -8625,7 +10016,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000072",
+    "id": "00000000-0000-4000-8000-000000000124",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233240000002",
@@ -8639,7 +10030,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000074",
+    "id": "00000000-0000-4000-8000-000000000128",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233240000002",
@@ -8653,7 +10044,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000076",
+    "id": "00000000-0000-4000-8000-000000000132",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233240000002",
@@ -8667,7 +10058,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000078",
+    "id": "00000000-0000-4000-8000-000000000136",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233240000002",
@@ -8681,7 +10072,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000080",
+    "id": "00000000-0000-4000-8000-000000000140",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233240000002",
@@ -8695,7 +10086,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000082",
+    "id": "00000000-0000-4000-8000-000000000144",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233240000002",
@@ -8709,7 +10100,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000085",
+    "id": "00000000-0000-4000-8000-000000000149",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233240000002",
@@ -8723,7 +10114,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000087",
+    "id": "00000000-0000-4000-8000-000000000152",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233240000002",
@@ -8737,7 +10128,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000089",
+    "id": "00000000-0000-4000-8000-000000000156",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233240000002",
@@ -8751,7 +10142,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000091",
+    "id": "00000000-0000-4000-8000-000000000158",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000003",
@@ -8765,7 +10156,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000092",
+    "id": "00000000-0000-4000-8000-000000000159",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000003",
@@ -8779,7 +10170,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000095",
+    "id": "00000000-0000-4000-8000-000000000162",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000003",
@@ -8793,7 +10184,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000097",
+    "id": "00000000-0000-4000-8000-000000000166",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000003",
@@ -8807,7 +10198,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000099",
+    "id": "00000000-0000-4000-8000-000000000170",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000003",
@@ -8816,12 +10207,12 @@
     "business_name": "Mama Kitchen",
     "outcome": "replied",
     "skip_reason": null,
-    "reply_preview": "Please reply with a number (e.g. 1, 2, 3)",
+    "reply_preview": "How many Jollof Rice would you like? Reply with a number, e.g. *2* — or type *menu* to pick something else.",
     "error_message": null,
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000101",
+    "id": "00000000-0000-4000-8000-000000000174",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000003",
@@ -8830,12 +10221,12 @@
     "business_name": "Mama Kitchen",
     "outcome": "replied",
     "skip_reason": null,
-    "reply_preview": "Please reply with a number (e.g. 1, 2, 3)",
+    "reply_preview": "Please send a number from 1 to 50.",
     "error_message": null,
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000103",
+    "id": "00000000-0000-4000-8000-000000000178",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000003",
@@ -8849,7 +10240,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000105",
+    "id": "00000000-0000-4000-8000-000000000182",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000003",
@@ -8863,27 +10254,13 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000107",
+    "id": "00000000-0000-4000-8000-000000000186",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000003",
     "message_id": "wamid.in.N",
     "body": "cancel",
     "business_name": "Mama Kitchen",
-    "outcome": "replied",
-    "skip_reason": null,
-    "reply_preview": "Sure, how can I help?",
-    "error_message": null,
-    "meta_timestamp": "<ts>"
-   },
-   {
-    "id": "00000000-0000-4000-8000-000000000109",
-    "created_at": "<ts>",
-    "source": "meta",
-    "customer_phone": "whatsapp:+233200000003",
-    "message_id": "wamid.in.N",
-    "body": "hi",
-    "business_name": null,
     "outcome": "no_reply",
     "skip_reason": null,
     "reply_preview": null,
@@ -8891,7 +10268,21 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000111",
+    "id": "00000000-0000-4000-8000-000000000190",
+    "created_at": "<ts>",
+    "source": "meta",
+    "customer_phone": "whatsapp:+233200000003",
+    "message_id": "wamid.in.N",
+    "body": "hi",
+    "business_name": "Mama Kitchen",
+    "outcome": "no_reply",
+    "skip_reason": null,
+    "reply_preview": null,
+    "error_message": null,
+    "meta_timestamp": "<ts>"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000192",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000004",
@@ -8905,7 +10296,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000113",
+    "id": "00000000-0000-4000-8000-000000000194",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000005",
@@ -8919,7 +10310,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000115",
+    "id": "00000000-0000-4000-8000-000000000196",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000005",
@@ -8933,7 +10324,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000117",
+    "id": "00000000-0000-4000-8000-000000000198",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000006",
@@ -8947,7 +10338,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000120",
+    "id": "00000000-0000-4000-8000-000000000201",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000006",
@@ -8961,7 +10352,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000122",
+    "id": "00000000-0000-4000-8000-000000000205",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000006",
@@ -8975,7 +10366,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000124",
+    "id": "00000000-0000-4000-8000-000000000209",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000006",
@@ -8989,7 +10380,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000126",
+    "id": "00000000-0000-4000-8000-000000000211",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000007",
@@ -9003,7 +10394,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000129",
+    "id": "00000000-0000-4000-8000-000000000214",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000007",
@@ -9017,7 +10408,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000131",
+    "id": "00000000-0000-4000-8000-000000000218",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000007",
@@ -9031,7 +10422,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000133",
+    "id": "00000000-0000-4000-8000-000000000222",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000007",
@@ -9045,7 +10436,7 @@
     "meta_timestamp": "<ts>"
    },
    {
-    "id": "00000000-0000-4000-8000-000000000135",
+    "id": "00000000-0000-4000-8000-000000000226",
     "created_at": "<ts>",
     "source": "meta",
     "customer_phone": "whatsapp:+233200000007",

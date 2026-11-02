@@ -30,12 +30,27 @@ async function runFeedbackPrompts() {
             `DelivaGH: How was the *${label}*? Give us a rating from *1* to *5*! (Order #${shortId})\n\n` +
             'Reply with a single number only.';
 
-        await sendWhatsApp(order.customer_phone, text);
-
+        // Marked as sent even if sending fails (e.g. outside WhatsApp's 24-hour window),
+        // so one bad order is not retried forever.
         await supabase
             .from('orders')
             .update({ feedback_prompt_sent_at: new Date().toISOString() })
             .eq('id', order.id);
+
+        try {
+            await sendWhatsApp(order.customer_phone, text);
+        } catch (e) {
+            console.log('[feedback] Could not send rating prompt for order', shortId, e.message);
+            continue;
+        }
+
+        // The rating reply is only accepted when this question was the bot's last message.
+        await supabase.from('conversation_history').insert({
+            customer_phone: order.customer_phone,
+            business_name: order.business_name,
+            role: 'assistant',
+            content: text
+        });
 
         await supabase
             .from('customer_sessions')
@@ -111,6 +126,15 @@ async function runAutomationTick() {
     }
 }
 
+// Only the rating prompts are switched on; the cart and payment nudges stay off.
+function startFeedbackScheduler(intervalMs = 120000) {
+    const timer = setInterval(() => {
+        runFeedbackPrompts().catch(e => console.log('[feedback] tick error:', e.message));
+    }, intervalMs);
+    timer.unref();
+    return timer;
+}
+
 function startAutomationScheduler(intervalMs = 120000) {
     runAutomationTick();
     return setInterval(runAutomationTick, intervalMs);
@@ -119,6 +143,7 @@ function startAutomationScheduler(intervalMs = 120000) {
 module.exports = {
     runAutomationTick,
     startAutomationScheduler,
+    startFeedbackScheduler,
     runFeedbackPrompts,
     runCartAbandonNudges,
     runUnpaidPaymentNudges

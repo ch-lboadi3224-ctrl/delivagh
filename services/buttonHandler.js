@@ -253,16 +253,31 @@ async function handleButtonPayload(session, payload) {
             reply = "No problem! Type *menu* to keep browsing or add more items.";
             break;
         }
+
+        case 'keep_cart': {
+            setPhase(session, PHASES.BROWSING);
+            reply = "No problem — your cart is still here. Add more items, or type *checkout* when you're ready.";
+            break;
+        }
+
+        // Handled by the conversation engine (it owns checkout and session reset).
+        case 'go_checkout':
+            return { reply: '[CHECKOUT]', buttons: null, session };
+
+        case 'start_over':
+            return { reply: '[START_OVER]', buttons: null, session };
         
         case 'change_items': {
             session.cart = [];
+            session.special_instructions = null;
+            session.pending_item = null;
             setPhase(session, PHASES.BROWSING);
             return { reply: '[SEND_MENU]', cartCleared: true, buttons: null, session };
         }
         
         case 'no_special_instructions': {
-            // Clear any previous instructions, continue browsing
-            session.special_instructions = null;
+            // Keep notes already given for earlier items
+            session.pending_item = null;
             setPhase(session, PHASES.BROWSING);
             return { 
                 reply: `No problem! Type *menu* to keep browsing or *checkout* when ready.`,
@@ -280,6 +295,8 @@ async function handleButtonPayload(session, payload) {
         
         case 'cancel_order': {
             session.cart = [];
+            session.special_instructions = null;
+            session.pending_item = null;
             session.delivery_type = null;
             session.delivery_address = null;
             session.momo_number = null;

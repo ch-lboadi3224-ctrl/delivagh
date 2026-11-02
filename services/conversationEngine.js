@@ -12,7 +12,15 @@ const { handleActivePhase } = require('./activePhaseHandler');
 const { checkActiveOrder } = require('./orderHandler');
 const { sendInteractiveButtons, sendInteractiveList, buildNumberedTextList, parseTextChoice, sendRegistrationFlow } = require('./whatsappHelpers');
 const { sendWhatsApp } = require('./whatsappSend');
-const { processMessage } = require('./ai');
+const {
+    MAX_QTY, findMenuMentions, isModification, isQuestion, isRequest, isPriceQuestion, isAvailabilityQuestion,
+    isDeliveryFeeQuestion, isGreeting, isCancel
+} = require('./menuMatcher');
+const {
+    getMenu, recordTurn, askAI, deliveryFeeText, addItemsToCart, appendNote, cartUpdatedReply,
+    cancelPrompt, statusReply
+} = require('./chatHelpers');
+const { tryProcessFeedbackMessage } = require('./feedbackHandler');
 
 /**
  * First name for greetings (session record or full name fallback).
@@ -170,7 +178,13 @@ async function processConversation(fromNumber, message, metadata = {}) {
     let session = await loadSession(fromNumber);
     
     console.log(`[conversation] Session loaded:`, session ? `phase=${session.phase}, business=${session.business_name}` : 'null');
-    
+
+    // Reply to a post-delivery rating question ("5") or its follow-up comment.
+    if (typeof message === 'string' && !message.startsWith('ai_btn_') && !message.startsWith('{')) {
+        const feedbackReply = await tryProcessFeedbackMessage(message, fromNumber, session?.business_name || null);
+        if (feedbackReply) return feedbackReply;
+    }
+
     if (!session) {
         // New customer - check if they're selecting a business
         const { data: businesses } = await supabase
@@ -469,6 +483,7 @@ async function processConversation(fromNumber, message, metadata = {}) {
     }
 
     // Route message through phase machine
+    const startedAt = new Date().toISOString();
     const route = await routeMessage(session, message);
     
     console.log(`[conversation] Routed to handler: ${route.handler}`);
@@ -603,76 +618,84 @@ async function processConversation(fromNumber, message, metadata = {}) {
             }
             break;
             
-        case 'idle_browsing': {
-            // Intercept delivery type text input when in DELIVERY_TYPE phase
-            if (session.phase === PHASES.DELIVERY_TYPE) {
-                const msgL = message.toLowerCase().trim();
-                const isPickup = msgL.includes('pickup') || msgL.includes('pick up') || msgL === 'pickup' || msgL === '1';
-                const isDelivery = msgL.includes('delivery') || msgL.includes('deliver') || msgL === '2';
-                
-                if (isPickup) {
-                    result = await handleButtonPayload(session, 'ai_btn_0_pickup');
-                    break;
-                }
-                if (isDelivery) {
-                    result = await handleButtonPayload(session, 'ai_btn_0_delivery');
-                    break;
-                }
-            }
+        case 'idle_browsing':
             result = await handleIdleBrowsing(session, message, fromNumber);
             break;
-        }
-            
+
         default:
             result = { reply: "Sorry, something went wrong. Please try again.", buttons: null, session };
     }
-    
+
+    if (result.reply === '[CHECKOUT]') {
+        result = await startCheckout(result.session || session, fromNumber);
+    }
+
     const sess = result.session || session;
-    
+
+    if (result.reply === '[START_OVER]') {
+        await resetSession(fromNumber);
+        return await handleBusinessSelection(fromNumber);
+    }
+
     if (result.reply === '[RESET_TO_BUSINESS_SELECTION]') {
         return await handleBusinessSelection(fromNumber);
     }
-    
+
+    const { text, botText } = await deliverResult(result, sess, fromNumber);
+    await recordTurn(fromNumber, sess.business_name, describeIncoming(message), botText, startedAt);
+    return text;
+}
+
+/**
+ * How a customer message is remembered in the chat history.
+ */
+function describeIncoming(message) {
+    const tapped = message.match(/^ai_btn_\d+_(.+)$/);
+    return tapped ? `[tapped: ${tapped[1].replace(/_/g, ' ')}]` : message;
+}
+
+/**
+ * Save the session and send the handler's result. Returns the plain-text reply
+ * (if any) for the caller to send, and a description of what the bot said.
+ */
+async function deliverResult(result, sess, fromNumber) {
     if (result.reply === '[SEND_MENU]') {
         await saveSession(sess);
         if (result.cartCleared) {
             await sendWhatsApp(fromNumber, "🗑️ Cart cleared! Select new items from the menu below.");
         }
         await sendMenuList(fromNumber, sess.business_name);
-        return '';
+        return { text: '', botText: '(sent the menu)' };
     }
-    
+
     if (result.reply === '[INTERACTIVE_SENT]') {
         await saveSession(sess);
-        return '';
+        return { text: '', botText: result.historyText || null };
     }
-    
+
     await saveSession(sess);
-    
+
     if (result.buttons && result.buttons.length > 0) {
         const buttonHeader = result.buttonText != null && result.buttonText !== '' ? result.buttonText : result.reply;
         if (buttonHeader == null || buttonHeader === '') {
             console.error('[conversation] Interactive buttons missing header text');
-            return '';
+            return { text: '', botText: null };
         }
+        const botText = `${buttonHeader}\n[buttons: ${result.buttons.map(b => b.title).join(' / ')}]`;
         const sent = await sendInteractiveButtons(fromNumber, buttonHeader, result.buttons);
-        
+
         if (!sent) {
             sess.awaiting_text_choice = true;
             sess.text_choice_options = result.buttons;
             await saveSession(sess);
-            
-            return buildNumberedTextList(buttonHeader, result.buttons);
+
+            return { text: buildNumberedTextList(buttonHeader, result.buttons), botText };
         }
-        
-        return '';
+
+        return { text: '', botText };
     }
-    
-    if (result.reply) {
-        return result.reply;
-    }
-    
-    return '';
+
+    return { text: result.reply || '', botText: result.reply || null };
 }
 
 /**
@@ -702,29 +725,36 @@ async function handleTextChoice(session, message) {
     return await handleButtonPayload(session, buttonPayload);
 }
 
+const MENU_REQUEST = /^(menu|show menu|see menu|view menu|food|what do you have|what do you sell|wetin you get|wetin dey)[\s?!.]*$/;
+const STATUS_REQUEST = /^status$|\border status\b|\bwhere('?s| is)? my (order|food)\b|\bwheres my (order|food)\b|\btrack (my )?order\b|\bhow long (will|for) (my )?(order|food)\b/;
+const CHECKOUT_REQUEST = /^(checkout|done|order|place order|thats all|that'?s all|that is all|i'?m done|finish)[\s!.]*$|\bcheck ?out\b|\bplace (the |my )?order\b|\bthat'?s all\b|\bthats all\b/;
+
 /**
  * Handle idle/browsing phase
  */
 async function handleIdleBrowsing(session, message, fromNumber) {
     const msgLower = message.toLowerCase().trim();
-    
+    session.cart = session.cart || [];
+
     // ═══════════════════════════════════════════════════════════
-    // NAME COLLECTION (new customer at vendor — no prior order name)
+    // GREETING — keep the cart if there is one, otherwise start fresh
     // ═══════════════════════════════════════════════════════════
-    
-    if (!session.customer_name || !String(session.customer_name).trim()) {
-        // No name yet — let them browse freely, name captured at checkout via Flow
-        // Fall through to normal routing
-    }
-    
-    // ═══════════════════════════════════════════════════════════
-    // SMART RESET
-    // ═══════════════════════════════════════════════════════════
-    
-    if (msgLower === 'hi' || msgLower === 'hello' || msgLower === 'start') {
-        // Check for recent activity
+
+    if (isGreeting(msgLower)) {
+        if (session.cart.length > 0) {
+            const name = greetingDisplayName(session);
+            return {
+                reply: `Hey${name ? ' ' + name : ''}! 👋 You still have this in your cart:\n\n${buildCartSummary(session.cart)}\n\nWhat would you like to do?`,
+                buttons: [
+                    { id: 'go_checkout', title: 'Checkout' },
+                    { id: 'no_see_menu', title: 'Add more' },
+                    { id: 'start_over', title: 'Start over' }
+                ],
+                session
+            };
+        }
+
         const recentActivityCutoff = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-        
         const { data: recentOrders } = await supabase
             .from('orders')
             .select('id, created_at, status')
@@ -732,272 +762,334 @@ async function handleIdleBrowsing(session, message, fromNumber) {
             .in('status', ['pending', 'confirmed', 'preparing', 'ready'])
             .gte('created_at', recentActivityCutoff)
             .limit(1);
-        
+
         if (recentOrders && recentOrders.length > 0) {
-            // Recent activity - treat as greeting
             return {
-                reply: `Hey! 👋 Your order is on the way. Anything else I can help with?`,
+                reply: `Hey! 👋 We've got your order. Reply *status* to check on it, or tell me if you need anything else.`,
                 buttons: null,
                 session
             };
         }
-        
-        // No recent activity - reset
+
         await resetSession(fromNumber);
         return { reply: '[RESET_TO_BUSINESS_SELECTION]', buttons: null, session };
     }
-    
+
     // ═══════════════════════════════════════════════════════════
-    // MENU COMMAND
+    // MENU / STATUS / CANCEL / CHECKOUT COMMANDS
     // ═══════════════════════════════════════════════════════════
-    
-    if (msgLower === 'menu' || msgLower === 'show menu' || msgLower === 'see menu' ||
-    msgLower.includes('see the menu') || msgLower.includes('show the menu') ||
-    msgLower.includes('let me see') || msgLower.includes('check menu') ||
-    msgLower.includes('check our menu') || msgLower.includes('view menu') ||
-    msgLower === 'food' || msgLower === 'what do you have') {
+
+    if (MENU_REQUEST.test(msgLower) ||
+        msgLower.includes('see the menu') || msgLower.includes('show the menu') ||
+        msgLower.includes('check menu') || msgLower.includes('check our menu') ||
+        msgLower.includes('view menu') || msgLower.includes('your menu') || msgLower.includes('send menu') ||
+        (/\bmenu\b/.test(msgLower) && msgLower.split(/\s+/).length <= 6)) {
         setPhase(session, PHASES.BROWSING);
         return { reply: '[SEND_MENU]', buttons: null, session };
     }
-    
+
+    if (STATUS_REQUEST.test(msgLower)) {
+        return statusReply(session, fromNumber);
+    }
+
+    const menuItems = await getMenu(session.business_name);
+    const found = findMenuMentions(message, menuItems);
+    const mentionsItems = found.matches.length > 0 || found.ambiguous.length > 0;
+
+    // "cancel the kelewele" removes one item (handled by the AI below); "cancel" alone cancels the order.
+    if (isCancel(message) && !mentionsItems) {
+        return cancelPrompt(session, fromNumber);
+    }
+
+    if (CHECKOUT_REQUEST.test(msgLower)) {
+        return startCheckout(session, fromNumber);
+    }
+
     // ═══════════════════════════════════════════════════════════
-    // STATUS COMMAND
+    // ITEM PICKED FROM THE MENU LIST
     // ═══════════════════════════════════════════════════════════
-    
-    if (/^status$/i.test(msgLower)) {
-        const { data: orders } = await supabase
-            .from('orders')
-            .select('id, status, items, total_amount, created_at')
-            .eq('customer_phone', fromNumber)
-            .eq('business_name', session.business_name)
-            .in('status', ['pending', 'confirmed', 'preparing', 'ready'])
-            .order('created_at', { ascending: false })
-            .limit(1);
-        
-        if (orders && orders.length > 0) {
-            const o = orders[0];
-            return {
-                reply: `📦 Order Status: *${o.status.toUpperCase()}*\n\n${o.items}\nTotal: GHS ${o.total_amount}\n\nWe'll notify you when it's ready!`,
-                buttons: null,
-                session
-            };
-        }
-        
+
+    // List replies arrive as the row title (cut to 24 characters) or as item_<n>_<name>.
+    const picked = message.startsWith('item_')
+        ? message.split('_').slice(2).join(' ').toLowerCase()
+        : msgLower;
+    const listItem = menuItems.find(m => {
+        const name = m.item_name.toLowerCase();
+        return name === picked || (picked.length >= 20 && name.startsWith(picked));
+    });
+    if (listItem) {
+        const presetQty = session.pending_item?.choose_qty;
+        if (presetQty) return addItemsToCart(session, [{ item: listItem, qty: presetQty }]);
+        return askQuantity(session, listItem);
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // QUESTIONS WE CAN ANSWER WITHOUT AI
+    // ═══════════════════════════════════════════════════════════
+
+    if (mentionsItems && isPriceQuestion(message)) {
+        return priceReply(session, found, false);
+    }
+    if (mentionsItems && isAvailabilityQuestion(message) && !isRequest(message)) {
+        return priceReply(session, found, true);
+    }
+    if (isDeliveryFeeQuestion(message)) {
+        return { reply: await deliveryFeeText(session.business_name, message), buttons: null, session };
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // PLAIN ORDERS: "2 jollof and 1 kelewele", "abeg waakye two"
+    // ═══════════════════════════════════════════════════════════
+
+    const plainOrder = mentionsItems && found.unusedNumbers === 0 && !isModification(message) &&
+        (isRequest(message) || (found.leftover <= 2 && !isQuestion(message)));
+    if (plainOrder) {
+        return orderFromMentions(session, found, fromNumber);
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // AI — works out what the customer wants; the code applies it
+    // ═══════════════════════════════════════════════════════════
+
+    const intent = await askAI(session, message, fromNumber);
+    if (intent) {
+        return applyIntent(session, intent, menuItems, fromNumber);
+    }
+
+    // AI unavailable: fall back to what the text clearly says.
+    if (mentionsItems && !isQuestion(message) && !isModification(message)) {
+        return orderFromMentions(session, found, fromNumber);
+    }
+
+    return {
+        reply: "Sorry, I didn't catch that 🙏 Tell me what you'd like (e.g. *2 jollof rice*), or type *menu* to see everything.",
+        buttons: null,
+        session
+    };
+}
+
+function askQuantity(session, item) {
+    session.pending_item = {
+        item_name: item.item_name,
+        item_price: parseFloat(item.item_price)
+    };
+    setPhase(session, PHASES.ITEM_QTY);
+    return {
+        reply: `How many ${item.item_name} would you like?`,
+        buttons: null,
+        session
+    };
+}
+
+/**
+ * Turn menu mentions into cart changes, asking only what is still unclear.
+ */
+async function orderFromMentions(session, found, fromNumber) {
+    if (found.ambiguous.length > 0) {
+        return askWhichItem(session, found.ambiguous[0], fromNumber);
+    }
+    if (found.matches.length === 1 && found.matches[0].qty == null) {
+        return askQuantity(session, found.matches[0].item);
+    }
+    const tooMany = found.matches.find(m => m.qty != null && m.qty > MAX_QTY);
+    if (tooMany) {
         return {
-            reply: "You have no active orders right now. Type *menu* to order!",
+            reply: `We can take up to ${MAX_QTY} per item on WhatsApp. For a bigger order, please call the vendor.`,
             buttons: null,
             session
         };
     }
-    
-    // ═══════════════════════════════════════════════════════════
-    // CHECKOUT COMMAND
-    // ═══════════════════════════════════════════════════════════
-    
-    const checkoutIntent = msgLower === 'checkout' || msgLower === 'done' || msgLower === 'order' || msgLower === 'place order' ||
-        msgLower.includes('checkout') || msgLower.includes('check out') || msgLower.includes('place order') || msgLower.includes("that's all") || msgLower.includes('thats all');
+    const additions = found.matches.filter(m => m.qty !== 0).map(m => ({ item: m.item, qty: m.qty ?? 1 }));
+    if (additions.length === 0) {
+        return { reply: "How many would you like? Reply with a number, e.g. *2 jollof rice*.", buttons: null, session };
+    }
+    return addItemsToCart(session, additions);
+}
 
-    if (checkoutIntent) {
-        // Check if cart is empty
-        if (!session.cart || session.cart.length === 0) {
-            return {
-                reply: "Your cart is empty! Type 'menu' to browse.",
-                buttons: null,
-                session
-            };
+/**
+ * "rice" could be Jollof Rice or Fried Rice: send the options as a list.
+ */
+async function askWhichItem(session, ambiguous, fromNumber) {
+    const options = ambiguous.candidates.slice(0, 10);
+    session.pending_item = ambiguous.qty ? { choose_qty: Math.min(ambiguous.qty, MAX_QTY) } : null;
+    setPhase(session, PHASES.BROWSING);
+    const body = 'Which one would you like?';
+    const sent = await sendInteractiveList(fromNumber, body, 'Choose item', [{
+        title: 'Matching items',
+        rows: options.map((item, i) => ({
+            id: 'item_' + i + '_' + item.item_name.replace(/\s+/g, '_').toLowerCase(),
+            title: item.item_name.slice(0, 24),
+            description: ('GHS ' + parseFloat(item.item_price).toFixed(2)).slice(0, 72)
+        }))
+    }]);
+    const listText = options.map(item => `• ${item.item_name} — GHS ${parseFloat(item.item_price).toFixed(2)}`).join('\n');
+    if (sent) return { reply: '[INTERACTIVE_SENT]', historyText: `${body}\n${listText}`, session };
+    return { reply: `${body}\n\n${listText}\n\nReply with the full name.`, buttons: null, session };
+}
+
+function priceReply(session, found, availability) {
+    const items = [...found.matches.map(m => m.item), ...found.ambiguous.flatMap(a => a.candidates)];
+    const lines = items.map(item => `${item.item_name} — GHS ${parseFloat(item.item_price).toFixed(2)}`);
+    const example = items[0].item_name.toLowerCase();
+    return {
+        reply: `${availability ? 'Yes, we have it! ' : ''}${lines.join('\n')}\n\nWant some? Just tell me how many, e.g. *2 ${example}*.`,
+        buttons: null,
+        session
+    };
+}
+
+/**
+ * Apply what the AI understood. Item names are checked against the real menu,
+ * so the AI cannot add things that don't exist or change prices.
+ */
+async function applyIntent(session, intent, menuItems, fromNumber) {
+    const resolve = name => {
+        const exact = menuItems.find(m => m.item_name.toLowerCase() === String(name).trim().toLowerCase());
+        if (exact) return exact;
+        const guess = findMenuMentions(name, menuItems);
+        return guess.matches.length === 1 && guess.ambiguous.length === 0 ? guess.matches[0].item : null;
+    };
+    const resolved = intent.items.map(i => ({ item: resolve(i.name), qty: i.qty, name: i.name }));
+    const known = resolved.filter(r => r.item);
+    const unknown = resolved.filter(r => !r.item).map(r => r.name);
+    const unknownNote = unknown.length ? `Sorry, we don't have ${unknown.join(', ')}. ` : '';
+    const fallbackReply = intent.reply || "Sorry, I didn't catch that 🙏 Type *menu* to see what we have.";
+
+    switch (intent.action) {
+        case 'add': {
+            if (known.length === 0) return { reply: unknownNote ? `${unknownNote}Type *menu* to see what we have.` : fallbackReply, buttons: null, session };
+            if (known.some(k => k.qty != null && k.qty > MAX_QTY)) {
+                return { reply: `We can take up to ${MAX_QTY} per item on WhatsApp. For a bigger order, please call the vendor.`, buttons: null, session };
+            }
+            const result = addItemsToCart(session, known.map(k => ({ item: k.item, qty: k.qty ?? 1 })), unknownNote ? unknownNote.trim() + '\n\n' : '');
+            if (intent.note) {
+                appendNote(session, intent.note);
+                result.reply = result.reply.replace('\n\nAny special instructions?', `\n📝 Noted: ${intent.note}\n\nAnything else? Type *checkout* when you're ready.`);
+                result.buttons = null;
+            }
+            return result;
         }
-        
-        // Check for active order
-        const activeOrder = await checkActiveOrder(fromNumber, session.business_name);
-        
-        if (activeOrder) {
-            const buttons = [
-                { id: 'check_status', title: 'Check Status' },
-                { id: 'cancel_and_reorder', title: 'Cancel & Reorder' },
-                { id: 'keep_order', title: 'Keep My Order' }
-            ];
-            
-            return {
-                reply: "You already have an active order with us!",
-                buttons,
-                session
-            };
-        }
-        
-        // Check if customer is registered — trigger Flow if not
-        const { data: customer } = await supabase
-            .from('customers')
-            .select('id')
-            .eq('phone', fromNumber)
-            .maybeSingle();
 
-        if (!customer) {
-            // Store pre-registration phase so we can resume after Flow completes
-            session.pre_registration_phase = PHASES.CHECKOUT_CONFIRM;
-            await saveSession(session);
-
-            const flowId = process.env.WHATSAPP_FLOW_ID;
-            if (flowId) {
-                const { sendRegistrationFlow } = require('./whatsappHelpers');
-                const sent = await sendRegistrationFlow(fromNumber, flowId, session.business_name);
-                if (sent) {
-                    return { reply: '[INTERACTIVE_SENT]', buttons: null, session };
+        case 'remove':
+        case 'set_quantity': {
+            if (known.length === 0) return { reply: unknownNote || "Which item should I change? Here's your cart:\n\n" + buildCartSummary(session.cart), buttons: null, session };
+            for (const { item, qty } of known) {
+                const idx = session.cart.findIndex(c => c.item_name === item.item_name);
+                if (intent.action === 'set_quantity') {
+                    const q = Math.min(Math.max(qty ?? 1, 0), MAX_QTY);
+                    if (idx >= 0 && q === 0) session.cart.splice(idx, 1);
+                    else if (idx >= 0) session.cart[idx].quantity = q;
+                    else if (q > 0) session.cart.push({ item_name: item.item_name, item_price: parseFloat(item.item_price), quantity: q });
+                } else if (idx >= 0) {
+                    const left = qty ? session.cart[idx].quantity - qty : 0;
+                    if (left > 0) session.cart[idx].quantity = left;
+                    else session.cart.splice(idx, 1);
                 }
             }
-
-            // Fallback: use old registration flow if Flow fails
-            setPhase(session, PHASES.REGISTRATION_NAME);
-            return {
-                reply: "What's your full name? 😊",
-                buttons: null,
-                session
-            };
+            setPhase(session, PHASES.BROWSING);
+            return cartUpdatedReply(session, `${unknownNote}Updated 🛒`);
         }
 
-        // Go to checkout confirm
-        setPhase(session, PHASES.CHECKOUT_CONFIRM);
-        
-        const summary = buildCartSummary(session.cart);
-        const buttons = [
-            { id: 'confirm_order', title: 'Confirm Order' },
-            { id: 'change_items', title: 'Change Items' },
-            { id: 'cancel_order', title: 'Cancel' }
-        ];
-        
+        case 'note': {
+            if (!intent.note) return { reply: fallbackReply, buttons: null, session };
+            appendNote(session, intent.note);
+            return { reply: `Noted 📝 We'll pass that on to ${session.business_name}.\n\nType *checkout* when you're ready.`, buttons: null, session };
+        }
+
+        case 'checkout':
+            return startCheckout(session, fromNumber);
+
+        case 'show_menu':
+            setPhase(session, PHASES.BROWSING);
+            return { reply: '[SEND_MENU]', buttons: null, session };
+
+        case 'reorder':
+            if (session.last_order_items) return handleButtonPayload(session, 'ai_btn_0_order_again_yes');
+            return { reply: "I couldn't find a previous order here. Type *menu* to see what we have.", buttons: null, session };
+
+        case 'cancel':
+            return cancelPrompt(session, fromNumber);
+
+        case 'status':
+            return statusReply(session, fromNumber);
+
+        default:
+            return { reply: fallbackReply, buttons: null, session };
+    }
+}
+
+/**
+ * Checkout: summary and confirmation, or registration first for new customers.
+ */
+async function startCheckout(session, fromNumber) {
+    if (!session.cart || session.cart.length === 0) {
         return {
-            reply: `Order summary:\n${summary}\n\nLooks good?`,
+            reply: "Your cart is empty! Type 'menu' to browse.",
+            buttons: null,
+            session
+        };
+    }
+
+    // Check for active order
+    const activeOrder = await checkActiveOrder(fromNumber, session.business_name);
+
+    if (activeOrder) {
+        const buttons = [
+            { id: 'check_status', title: 'Check Status' },
+            { id: 'cancel_and_reorder', title: 'Cancel & Reorder' },
+            { id: 'keep_order', title: 'Keep My Order' }
+        ];
+
+        return {
+            reply: "You already have an active order with us!",
             buttons,
             session
         };
     }
-    
-    // ═══════════════════════════════════════════════════════════
-    // ITEM SELECTION FROM MENU LIST
-    // ═══════════════════════════════════════════════════════════
-    
-    // Check if message looks like an item selection (from interactive list)
-    // Format: "item_0_water" or just the item name
-    if (message.startsWith('item_') || session.phase === PHASES.BROWSING) {
-        // Try to match item from menu
-        const { data: menuItems } = await supabase
-            .from('menus')
-            .select('*')
-            .eq('business_name', session.business_name)
-            .eq('available', true);
-        
-        if (menuItems && menuItems.length > 0) {
-            // Extract item name from payload or message
-            let itemName = message;
-            if (message.startsWith('item_')) {
-                // Parse: item_0_water → water
-                const parts = message.split('_');
-                itemName = parts.slice(2).join('_').replace(/_/g, ' ');
-            }
-            
-            // Find matching item (case-insensitive)
-            let matchedItem = menuItems.find(m => 
-                m.item_name.toLowerCase() === itemName.toLowerCase()
-            );
-            
-                        // Fallback: match by item name (from list reply plain text)
-            if (!matchedItem && session.business_name) {
-                const msgLower = message.trim().toLowerCase();
-                const found = menuItems.find(item =>
-                    item.item_name.toLowerCase() === msgLower ||
-                    item.item_name.toLowerCase().includes(msgLower) ||
-                    msgLower.includes(item.item_name.toLowerCase())
-                );
-                if (found) {
-                    matchedItem = found;
-                }
-            }
 
-            if (matchedItem) {
-                // Store pending item
-                session.pending_item = {
-                    item_name: matchedItem.item_name,
-                    item_price: parseFloat(matchedItem.item_price)
-                };
+    // Check if customer is registered — trigger Flow if not
+    const { data: customer } = await supabase
+        .from('customers')
+        .select('id')
+        .eq('phone', fromNumber)
+        .maybeSingle();
 
-                setPhase(session, PHASES.ITEM_QTY);
-                await saveSession(session);
+    if (!customer) {
+        // Store pre-registration phase so we can resume after Flow completes
+        session.pre_registration_phase = PHASES.CHECKOUT_CONFIRM;
+        await saveSession(session);
 
-                return {
-                    reply: `How many ${matchedItem.item_name} would you like?`,
-                    buttons: null,
-                    session
-                };
+        const flowId = process.env.WHATSAPP_FLOW_ID;
+        if (flowId) {
+            const sent = await sendRegistrationFlow(fromNumber, flowId, session.business_name);
+            if (sent) {
+                return { reply: '[INTERACTIVE_SENT]', historyText: '(sent the account sign-up form)', buttons: null, session };
             }
         }
+
+        // Fallback: use old registration flow if Flow fails
+        setPhase(session, PHASES.REGISTRATION_NAME);
+        return {
+            reply: "What's your full name? 😊",
+            buttons: null,
+            session
+        };
     }
-    
-    // ═══════════════════════════════════════════════════════════
-    // AI FALLBACK — natural language understanding (via processMessage)
-    // ═══════════════════════════════════════════════════════════
-    try {
-        const businessName = session.business_name;
-        let { data: business } = await supabase
-            .from('businesses')
-            .select('*')
-            .eq('name', businessName)
-            .maybeSingle();
-        if (!business) {
-            const { data: byBizName } = await supabase
-                .from('businesses')
-                .select('*')
-                .eq('business_name', businessName)
-                .maybeSingle();
-            business = byBizName;
-        }
 
-        const { data: menuItems } = await supabase
-            .from('menus')
-            .select('*')
-            .eq('business_name', businessName)
-            .eq('available', true);
+    // Go to checkout confirm
+    setPhase(session, PHASES.CHECKOUT_CONFIRM);
 
-        const { data: historyRows } = await supabase
-            .from('conversation_history')
-            .select('role, content')
-            .eq('customer_phone', fromNumber)
-            .eq('business_name', businessName)
-            .order('created_at', { ascending: true })
-            .limit(20);
-        const conversationHistory = (historyRows || []).map(h => ({
-            role: h.role === 'assistant' ? 'assistant' : 'user',
-            content: h.content
-        }));
-
-        const currentCart = session.cart || [];
-        const customerName = session.customer_name || session.customer_first_name || null;
-
-        const aiResponse = await processMessage(
-            message,
-            businessName,
-            menuItems || [],
-            conversationHistory,
-            currentCart,
-            customerName,
-            {
-                businessContext: business?.business_context || '',
-                botName: business?.bot_name || null,
-                botGreeting: business?.bot_greeting || null,
-                botPersona: business?.bot_persona || null,
-                botSpecialInstructions: business?.bot_special_instructions || null,
-            }
-        );
-
-        if (aiResponse) {
-            console.log('[ai-fallback] AI reply:', aiResponse.substring(0, 80));
-            return { reply: aiResponse, buttons: null, session };
-        }
-    } catch (e) {
-        console.error('[ai-fallback] AI error:', e.message);
-    }
+    const summary = buildCartSummary(session.cart);
+    const notes = session.special_instructions ? `\n📝 ${session.special_instructions}` : '';
+    const buttons = [
+        { id: 'confirm_order', title: 'Confirm Order' },
+        { id: 'change_items', title: 'Change Items' },
+        { id: 'cancel_order', title: 'Cancel' }
+    ];
 
     return {
-        reply: "I didn't quite understand that. Type 'menu' to browse or 'checkout' to complete your order.",
-        buttons: null,
+        reply: `Order summary:\n${summary}${notes}\n\nLooks good?`,
+        buttons,
         session
     };
 }

@@ -1,4 +1,5 @@
 const supabase = require('./supabase');
+const { isGreeting } = require('./menuMatcher');
 
 const SKIP_COMMENT = /^(skip|no|none|n\/a|na|nothing)$/i;
 
@@ -8,6 +9,16 @@ async function appendHistory(fromNumber, businessName, userMsg, assistantMsg) {
         { customer_phone: fromNumber, business_name: businessName, role: 'user', content: userMsg },
         { customer_phone: fromNumber, business_name: businessName, role: 'assistant', content: assistantMsg }
     ]);
+}
+
+async function lastBotMessage(fromNumber) {
+    const { data: recentHistory } = await supabase
+        .from('conversation_history')
+        .select('content, role')
+        .eq('customer_phone', fromNumber)
+        .order('created_at', { ascending: false })
+        .limit(3);
+    return (recentHistory || []).find(h => h.role === 'assistant')?.content || '';
 }
 
 /**
@@ -29,6 +40,14 @@ async function tryProcessFeedbackMessage(incomingMsg, fromNumber, selectedBusine
 
     const commentOrder = (commentRows || []).find(o => !selectedBusiness || o.business_name === selectedBusiness) || commentRows?.[0];
     if (commentOrder) {
+        // Only treat this as a comment if we just asked for one; otherwise stop waiting.
+        if (!/Any notes for us next time/i.test(await lastBotMessage(fromNumber)) || isGreeting(msg) || /^menu$/i.test(msg)) {
+            await supabase
+                .from('orders')
+                .update({ awaiting_feedback_comment: false })
+                .eq('id', commentOrder.id);
+            return null;
+        }
         let reply;
         if (SKIP_COMMENT.test(msg)) {
             await supabase
@@ -56,15 +75,7 @@ async function tryProcessFeedbackMessage(incomingMsg, fromNumber, selectedBusine
     if (!/^[1-5]$/.test(msg)) return null;
 
     // SMART CHECK: Only process as rating if last bot message was asking for rating
-    const { data: recentHistory } = await supabase
-        .from('conversation_history')
-        .select('content, role')
-        .eq('customer_phone', fromNumber)
-        .order('created_at', { ascending: false })
-        .limit(3);
-    
-    const lastBotMessage = (recentHistory || []).find(h => h.role === 'assistant')?.content || '';
-    const isAskingForRating = /rating from 1 to 5|rate your (order|experience)|give us a rating/i.test(lastBotMessage);
+    const isAskingForRating = /rating from \*?1\*? to \*?5\*?|rate your (order|experience)|give us a rating/i.test(await lastBotMessage(fromNumber));
     
     // If last bot message wasn't asking for rating, this is NOT a rating - it's probably quantity or something else
     if (!isAskingForRating) return null;

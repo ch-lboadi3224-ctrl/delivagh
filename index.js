@@ -10,6 +10,7 @@ const whatsappRoutes = require('./routes/whatsapp');
 const koraWebhookRoutes = require('./routes/koraWebhook');
 const requireAdmin = require('./middleware/requireAdmin');
 const requireVendor = require('./middleware/requireVendor');
+const { startFeedbackScheduler } = require('./services/automationJobs');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -502,4 +503,5 @@ app.use((err, req, res, next) => {
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
     console.log('Server running on port ' + PORT);
+    startFeedbackScheduler();
 });

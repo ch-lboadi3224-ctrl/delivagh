@@ -118,8 +118,8 @@ async function placeOrder(session) {
         `✅ Order placed! Here's your summary:\n\n` +
         `${itemsString}\n` +
         `${noteLine}` +
-        (deliveryFee > 0 ? `� Delivery fee: GHS ${deliveryFee.toFixed(2)}\n` : '') +
-        `�💰 Total: GHS ${(total + deliveryFee).toFixed(2)}\n` +
+        (deliveryFee > 0 ? `🚚 Delivery fee: GHS ${deliveryFee.toFixed(2)}\n` : '') +
+        `💰 Total: GHS ${(total + deliveryFee).toFixed(2)}\n` +
         `${addressLine}\n` +
         `${paymentLine}` +
         `${contactLine}\n\n` +
