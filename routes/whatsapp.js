@@ -1,7 +1,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const router = express.Router();
-const { handleMetaMessage, dispatchMetaIncomingMessage, collectWhatsAppTextMessagesFromPayload, notifyCustomer, broadcastMessage, updateSettings, resyncBusinesses } = require('../controllers/whatsappController');
+const { dispatchMetaIncomingMessage, collectWhatsAppTextMessagesFromPayload, notifyCustomer, broadcastMessage, updateSettings, resyncBusinesses } = require('../controllers/whatsappController');
 const requireAdmin = require('../middleware/requireAdmin');
 const requireVendor = require('../middleware/requireVendor');
 
@@ -49,7 +49,7 @@ router.post('/webhook', express.json(), async (req, res) => {
     }
 });
 
-// Simple health check for deployments (useful after moving Railway accounts).
+// Simple health check for deployments.
 router.get('/health', async (_req, res) => {
     res.json({
         ok: true,
@@ -101,10 +101,6 @@ router.post('/webhook/flow', express.json(), async (req, res) => {
         if (payload.action === 'ping') {
             responseData = { data: { status: 'active' } };
         } else if (payload.action === 'INIT' || payload.action === 'data_exchange') {
-            const screenData = payload.data || {};
-            const name = screenData.full_name || screenData.name || '';
-            const email = screenData.email || '';
-
             responseData = {
                 screen: 'SUCCESS',
                 data: { extension_message_response: { params: { flow_token: payload.flow_token } } }
@@ -136,18 +132,5 @@ router.post('/broadcast', requireVendor, broadcastMessage);
 router.post('/settings', requireAdmin, updateSettings);
 router.post('/resync-businesses', requireAdmin, resyncBusinesses);
 
-// Keep /baileys route for backward compat just in case
-router.post('/baileys', async (req, res) => {
-    const { handleMetaMessage } = require('../controllers/whatsappController');
-    const fromNumber = req.body.From;
-    const incomingMsg = req.body.Body;
-    try {
-        const reply = await handleMetaMessage(fromNumber, incomingMsg, true);
-        res.json({ reply });
-    } catch (e) {
-        console.error('Baileys route error:', e.message, e.stack);
-        res.json({ reply: 'Sorry, something went wrong.' });
-    }
-});
 
 module.exports = router;

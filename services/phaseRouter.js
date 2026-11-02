@@ -5,7 +5,6 @@
  * AI is only used for generating reply text, never for routing.
  */
 
-const supabase = require('./supabase');
 
 // Phase enum
 const PHASES = {
@@ -50,8 +49,6 @@ async function routeMessage(session, message) {
         return { handler: 'text_choice', session };
     }
 
-    const msgLower = message.toLowerCase().trim();
-    
     // RULE 1: Button payload (starts with ai_btn_)
     if (message.startsWith('ai_btn_')) {
         return { handler: 'button', session };

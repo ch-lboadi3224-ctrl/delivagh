@@ -1,8 +1,7 @@
 const supabase = require('../services/supabase');
-const { initiateKoraMoMoCharge, generateKoraPaymentLink } = require('../services/koraPayment');
+const { initiateKoraMoMoCharge } = require('../services/koraPayment');
 const { detectNetwork } = require('./detectNetwork');
 const { sendWhatsApp } = require('../services/whatsappSend');
-const { sendInteractiveButtons } = require('../services/whatsappHelpers');
 
 /**
  * Trigger Kora MoMo charge if order is MoMo payment

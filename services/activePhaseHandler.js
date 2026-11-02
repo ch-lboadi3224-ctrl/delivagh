@@ -7,7 +7,7 @@
 
 const axios = require('axios');
 const supabase = require('./supabase');
-const { setPhase, PHASES, validateGhanaianPhone, parseQuantity, buildCartSummary } = require('./phaseRouter');
+const { setPhase, PHASES, validateGhanaianPhone, parseQuantity } = require('./phaseRouter');
 const { sendInteractiveButtons } = require('./whatsappHelpers');
 const { placeOrder } = require('./orderHandler');
 const { detectNetwork } = require('../utils/detectNetwork');
@@ -233,7 +233,7 @@ async function handleActivePhase(session, message, fromNumber) {
             session.contact_phone = msgTrimmed;
             
             // Place order
-            const orderResult = await placeOrder(session, fromNumber);
+            const orderResult = await placeOrder(session);
             setPhase(session, PHASES.ORDER_PLACED);
             return orderResult; // Return directly
         }
@@ -373,7 +373,7 @@ async function handleActivePhase(session, message, fromNumber) {
             // "2" or "cash" → cash option
             if (msgL === '2' || msgL.includes('cash') || msgL.includes('delivery') || msgL.includes('pickup')) {
                 session.payment_method = 'cash';
-                const orderResult = await placeOrder(session, fromNumber);
+                const orderResult = await placeOrder(session);
                 reply = orderResult.message || "Order placed! Pay on delivery/pickup.";
                 break;
             }

@@ -7,7 +7,6 @@
  */
 
 require('dotenv').config();
-const { processConversation } = require('./services/conversationEngine');
 const supabase = require('./services/supabase');
 
 // Test phone number
@@ -46,67 +45,6 @@ function logInfo(message) {
     log(`  ${message}`, 'blue');
 }
 
-async function cleanup() {
-    log('\nCleaning up test data...', 'yellow');
-    
-    await supabase
-        .from('customer_sessions')
-        .delete()
-        .eq('phone_number', TEST_PHONE);
-    
-    await supabase
-        .from('conversation_history')
-        .delete()
-        .eq('customer_phone', TEST_PHONE);
-    
-    await supabase
-        .from('carts')
-        .delete()
-        .eq('customer_phone', TEST_PHONE);
-    
-    await supabase
-        .from('orders')
-        .delete()
-        .eq('customer_phone', TEST_PHONE);
-    
-    logPass('Cleanup complete');
-}
-
-async function getSession() {
-    const { data } = await supabase
-        .from('customer_sessions')
-        .select('*')
-        .eq('phone_number', TEST_PHONE)
-        .single();
-    
-    return data;
-}
-
-async function testPhaseTransition(expectedPhase) {
-    const session = await getSession();
-    
-    if (session && session.phase === expectedPhase) {
-        logPass(`Phase is ${expectedPhase}`);
-        return true;
-    } else {
-        logFail(`Expected phase ${expectedPhase}, got ${session?.phase || 'null'}`);
-        return false;
-    }
-}
-
-async function testCartItems(expectedCount) {
-    const session = await getSession();
-    const cart = session?.cart || [];
-    const count = Array.isArray(cart) ? cart.length : 0;
-    
-    if (count === expectedCount) {
-        logPass(`Cart has ${count} items`);
-        return true;
-    } else {
-        logFail(`Expected ${expectedCount} items, got ${count}`);
-        return false;
-    }
-}
 
 async function runTests() {
     let passed = 0;

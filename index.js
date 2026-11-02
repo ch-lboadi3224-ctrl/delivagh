@@ -1,4 +1,4 @@
-﻿require('./instrument');
+require('./instrument');
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
@@ -79,7 +79,7 @@ const adminSupabase = createClient(
 
 // Test Supabase connection
 async function testDB() {
-    const { data, error } = await supabase.from('businesses').select('id').limit(1);
+    const { error } = await supabase.from('businesses').select('id').limit(1);
     if (error) {
         console.log('Supabase connection failed:', error.message);
     } else {
@@ -121,18 +121,6 @@ const menuExtractUpload = multer({
     }
 });
 
-function stripAndParseJsonArray(text) {
-    let s = String(text || '').trim();
-    if (s.startsWith('```')) {
-        s = s.replace(/^```(?:json)?\s*/i, '');
-        const endFence = s.lastIndexOf('```');
-        if (endFence !== -1) s = s.slice(0, endFence).trim();
-    }
-    const parsed = JSON.parse(s);
-    if (Array.isArray(parsed)) return parsed;
-    if (parsed && typeof parsed === 'object' && Array.isArray(parsed.items)) return parsed.items;
-    throw new Error('Response must be a JSON array of menu items');
-}
 
 function normalizeExtractedMenuItems(rows) {
     return rows.map((item) => {

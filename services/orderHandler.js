@@ -5,13 +5,12 @@
  */
 
 const supabase = require('./supabase');
-const { sendWhatsApp } = require('./whatsappSend');
 const { calculateCartTotal } = require('./phaseRouter');
 
 /**
  * Place order and send confirmation
  */
-async function placeOrder(session, fromNumber) {
+async function placeOrder(session) {
     console.log('[order] Placing order for', session.customer_phone);
     
     const total = calculateCartTotal(session.cart);

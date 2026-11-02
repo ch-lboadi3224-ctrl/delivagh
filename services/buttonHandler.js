@@ -6,8 +6,7 @@
  */
 
 const supabase = require('./supabase');
-const { setPhase, PHASES, buildCartSummary, calculateCartTotal } = require('./phaseRouter');
-const { sendInteractiveButtons } = require('./whatsappHelpers');
+const { setPhase, PHASES, buildCartSummary } = require('./phaseRouter');
 const { placeOrder } = require('./orderHandler');
 
 async function buildPaymentButtons(businessName) {
@@ -43,7 +42,7 @@ function parseButtonPayload(payload) {
  * Parse last_order_items string into cart array
  * Format: "1x Water - GHS 1.00, 2x Kelewele - GHS 15.00"
  */
-function parseLastOrderItems(lastOrderItems, businessName) {
+function parseLastOrderItems(lastOrderItems) {
     const items = [];
     
     // Split by newline or comma
@@ -72,7 +71,7 @@ function parseLastOrderItems(lastOrderItems, businessName) {
 /**
  * Main button handler
  */
-async function handleButtonPayload(session, payload, fromNumber) {
+async function handleButtonPayload(session, payload) {
     const slug = parseButtonPayload(payload);
     console.log(`[button] Handling slug: ${slug}`);
     
@@ -130,7 +129,7 @@ async function handleButtonPayload(session, payload, fromNumber) {
                 break;
             }
             
-            const cartItems = parseLastOrderItems(session.last_order_items, session.business_name);
+            const cartItems = parseLastOrderItems(session.last_order_items);
             
             if (cartItems.length === 0) {
                 reply = "Sorry, I couldn't parse your previous order. Type 'menu' to browse.";
@@ -145,7 +144,6 @@ async function handleButtonPayload(session, payload, fromNumber) {
             setPhase(session, PHASES.CHECKOUT_CONFIRM);
             
             const summary = buildCartSummary(cartItems);
-            const total = calculateCartTotal(cartItems);
             
             reply = `Perfect! 🛒\n\nOrder summary:\n${summary}\n\nLooks good?`;
             buttons = [
@@ -402,7 +400,7 @@ async function handleButtonPayload(session, payload, fromNumber) {
             session.contact_phone = digits;
             
             // Place order
-            const orderResult = await placeOrder(session, fromNumber);
+            const orderResult = await placeOrder(session);
             setPhase(session, PHASES.ORDER_PLACED);
             return orderResult; // Return directly (includes reply)
         }
@@ -411,7 +409,7 @@ async function handleButtonPayload(session, payload, fromNumber) {
             session.contact_phone = session.momo_number;
             
             // Place order
-            const orderResult = await placeOrder(session, fromNumber);
+            const orderResult = await placeOrder(session);
             setPhase(session, PHASES.ORDER_PLACED);
             return orderResult;
         }

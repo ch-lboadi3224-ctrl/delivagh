@@ -263,6 +263,10 @@ async function processConversation(fromNumber, message, metadata = {}) {
                 null,
                 null
             );
+            if (insertError) {
+                console.error('[business-selection] Session insert error:', insertError.message);
+                return 'Sorry, something went wrong. Please try again.';
+            }
             await sendMenuList(fromNumber, onlyBiz.business_name);
             return '';
         }
@@ -381,12 +385,16 @@ async function processConversation(fromNumber, message, metadata = {}) {
                 null,
                 null
             );
+            if (insertError) {
+                console.error('[business-selection] Session insert error:', insertError.message);
+                return 'Sorry, something went wrong. Please try again.';
+            }
             await sendMenuList(fromNumber, matchedBiz.business_name);
             return '';
         }
         
         // No match found - show business selection
-        return await handleBusinessSelection(fromNumber, message);
+        return await handleBusinessSelection(fromNumber);
     }
     
     // Handle WhatsApp Flow registration completion
@@ -431,7 +439,6 @@ async function processConversation(fromNumber, message, metadata = {}) {
                 // If they were at checkout, continue the checkout flow
                 if (session.phase === PHASES.CHECKOUT_CONFIRM) {
                     const summary = buildCartSummary(session.cart);
-                    const total = calculateCartTotal(session.cart);
                     return `Welcome, ${firstName}! 🎉\n\nOrder summary:\n${summary}\n\nLooks good?`;
                 }
 
@@ -470,7 +477,7 @@ async function processConversation(fromNumber, message, metadata = {}) {
     
     switch (route.handler) {
         case 'button':
-            result = await handleButtonPayload(session, message, fromNumber);
+            result = await handleButtonPayload(session, message);
             
             // Check if it's a business selection
             if (result.reply === '[BUSINESS_SELECTION]' && result.businessSlug) {
@@ -573,6 +580,10 @@ async function processConversation(fromNumber, message, metadata = {}) {
                         null,
                         null
                     );
+                    if (insertError) {
+                        console.error('[business-selection] Session insert error:', insertError.message);
+                        return 'Sorry, something went wrong. Please try again.';
+                    }
                     await sendMenuList(fromNumber, matchedBiz.business_name);
                     return '';
                 }
@@ -600,11 +611,11 @@ async function processConversation(fromNumber, message, metadata = {}) {
                 const isDelivery = msgL.includes('delivery') || msgL.includes('deliver') || msgL === '2';
                 
                 if (isPickup) {
-                    result = await handleButtonPayload(session, 'ai_btn_0_pickup', fromNumber);
+                    result = await handleButtonPayload(session, 'ai_btn_0_pickup');
                     break;
                 }
                 if (isDelivery) {
-                    result = await handleButtonPayload(session, 'ai_btn_0_delivery', fromNumber);
+                    result = await handleButtonPayload(session, 'ai_btn_0_delivery');
                     break;
                 }
             }
@@ -619,7 +630,7 @@ async function processConversation(fromNumber, message, metadata = {}) {
     const sess = result.session || session;
     
     if (result.reply === '[RESET_TO_BUSINESS_SELECTION]') {
-        return await handleBusinessSelection(fromNumber, 'hi');
+        return await handleBusinessSelection(fromNumber);
     }
     
     if (result.reply === '[SEND_MENU]') {
@@ -688,7 +699,7 @@ async function handleTextChoice(session, message) {
     
     // Process as button payload
     const buttonPayload = `ai_btn_0_${selected.id}`;
-    return await handleButtonPayload(session, buttonPayload, session.phone_number);
+    return await handleButtonPayload(session, buttonPayload);
 }
 
 /**
@@ -1140,7 +1151,7 @@ async function resetSession(fromNumber) {
 /**
  * Handle business selection (no session yet)
  */
-async function handleBusinessSelection(fromNumber, message) {
+async function handleBusinessSelection(fromNumber) {
     // Get all registered businesses
     const { data: businesses } = await supabase
         .from('registered_businesses')
