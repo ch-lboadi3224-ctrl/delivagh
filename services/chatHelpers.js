@@ -9,7 +9,12 @@ const supabase = require('./supabase');
 const { interpretMessage } = require('./ai');
 const { setPhase, PHASES, buildCartSummary } = require('./phaseRouter');
 const { checkActiveOrder } = require('./orderHandler');
-const { MAX_QTY } = require('./menuMatcher');
+const { MAX_QTY, rankItems } = require('./menuMatcher');
+const { getProfile } = require('./businessProfile');
+
+// Above this many products the AI gets a shortlist instead of the whole catalogue.
+const AI_MENU_LIMIT = 60;
+const AI_SHORTLIST = 40;
 
 async function getMenu(businessName) {
     const { data } = await supabase
@@ -92,16 +97,35 @@ async function recordTurn(fromNumber, businessName, userText, botText, startedAt
 
 async function askAI(session, message, fromNumber) {
     const businessName = session.business_name;
-    const [menu, business, deliveryFee, history] = await Promise.all([
+    const [menu, business, deliveryFee, history, profile] = await Promise.all([
         getMenu(businessName),
         getBusiness(businessName),
         getDeliveryFee(businessName),
         loadHistory(fromNumber, businessName),
+        getProfile(businessName),
     ]);
+
+    // Big catalogues: send the AI the closest products, the cart items and the sections.
+    let menuItems = menu;
+    let catalogNote = '';
+    if (menu.length > AI_MENU_LIMIT) {
+        const inCart = new Set((session.cart || []).map(c => c.item_name));
+        // The customer's last few messages help with "add one more of that"
+        const recent = history.filter(h => h.role === 'user').slice(-2).map(h => h.content).join(' ');
+        const close = rankItems(`${message} ${recent}`, menu, AI_SHORTLIST);
+        menuItems = [...new Map([...menu.filter(m => inCart.has(m.item_name)), ...close].map(m => [m.item_name, m])).values()];
+        const sections = [...new Set(menu.map(m => String(m.category || '').trim()).filter(Boolean))];
+        catalogNote = `(The shop has ${menu.length} products; only the closest matches are listed above. ` +
+            `Sections: ${sections.join(', ') || 'none'}. If what they want is not listed, use "answer": ` +
+            'say you could not find it and ask them to type the product name or type *menu*.)';
+    }
+
     return interpretMessage({
         message,
         businessName,
-        menuItems: menu,
+        businessKind: profile.aiDescription,
+        catalogNote,
+        menuItems,
         cart: session.cart || [],
         phase: session.phase,
         history,

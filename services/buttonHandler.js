@@ -8,6 +8,7 @@
 const supabase = require('./supabase');
 const { setPhase, PHASES, buildCartSummary } = require('./phaseRouter');
 const { placeOrder } = require('./orderHandler');
+const { getProfile } = require('./businessProfile');
 
 async function buildPaymentButtons(businessName) {
     const { data: bizSettings } = await supabase
@@ -28,6 +29,67 @@ async function buildPaymentButtons(businessName) {
 
     return buttons;
 }
+
+function substitutionButtons() {
+    return [
+        { id: 'sub_similar', title: 'Similar item' },
+        { id: 'sub_skip', title: 'Skip it' },
+        { id: 'sub_call', title: 'Call me' }
+    ];
+}
+
+/**
+ * Ask pickup or delivery, skipping the choice when the vendor offers only one.
+ */
+async function askDeliveryType(session) {
+    setPhase(session, PHASES.DELIVERY_TYPE);
+
+    const { data: bizSettings } = await supabase
+        .from('business_settings')
+        .select('delivery_enabled, pickup_enabled')
+        .eq('business_name', session.business_name)
+        .maybeSingle();
+
+    const deliveryOn = bizSettings?.delivery_enabled !== false;
+    const pickupOn = bizSettings?.pickup_enabled !== false;
+
+    if (!deliveryOn && !pickupOn) {
+        setPhase(session, PHASES.BROWSING);
+        return { reply: "Sorry, we're not accepting orders right now. Please check back later.", buttons: null, session };
+    }
+
+    if (deliveryOn && !pickupOn) {
+        // Only delivery available — skip the choice, go straight to address
+        session.delivery_type = 'delivery';
+        setPhase(session, PHASES.ADDRESS);
+        return { reply: "We only offer delivery right now. What's your delivery address?", buttons: null, session };
+    }
+
+    if (pickupOn && !deliveryOn) {
+        // Only pickup available — skip the choice, go straight to payment
+        session.delivery_type = 'pickup';
+        setPhase(session, PHASES.PAYMENT_METHOD);
+        const payButtons = (await buildPaymentButtons(session.business_name))
+            .map(b => b.id === 'pay_cash' ? { ...b, title: 'Pay on Pickup' } : b);
+        return { reply: "We're only doing pickups right now. How would you like to pay?", buttons: payButtons, session };
+    }
+
+    // Both enabled — show choice
+    return {
+        reply: 'Great! How would you like to receive your order?',
+        buttons: [
+            { id: 'pickup', title: 'Pickup' },
+            { id: 'delivery', title: 'Delivery' }
+        ],
+        session
+    };
+}
+
+const SUBSTITUTION_NOTES = {
+    sub_similar: 'If out of stock: replace with a similar item',
+    sub_skip: 'If out of stock: skip the item',
+    sub_call: 'If out of stock: call me first'
+};
 
 /**
  * Parse button payload to extract slug
@@ -204,48 +266,21 @@ async function handleButtonPayload(session, payload) {
         case 'confirm_checkout':
         case 'confirm_order':
         case 'checkout_confirm_yes': {
-            setPhase(session, PHASES.DELIVERY_TYPE);
-
-            const { data: bizSettings } = await supabase
-                .from('business_settings')
-                .select('delivery_enabled, pickup_enabled')
-                .eq('business_name', session.business_name)
-                .maybeSingle();
-
-            const deliveryOn = bizSettings?.delivery_enabled !== false;
-            const pickupOn = bizSettings?.pickup_enabled !== false;
-
-            if (!deliveryOn && !pickupOn) {
-                setPhase(session, PHASES.BROWSING);
-                reply = "Sorry, we're not accepting orders right now. Please check back later.";
-                break;
+            // Grocery-type shops ask what to do about out-of-stock items first
+            if ((await getProfile(session.business_name)).askSubstitution) {
+                setPhase(session, PHASES.SUBSTITUTION);
+                return { reply: 'If an item is out of stock, what should we do?', buttons: substitutionButtons(), session };
             }
+            return askDeliveryType(session);
+        }
 
-            if (deliveryOn && !pickupOn) {
-                // Only delivery available — skip the choice, go straight to address
-                session.delivery_type = 'delivery';
-                setPhase(session, PHASES.ADDRESS);
-                reply = "We only offer delivery right now. What's your delivery address?";
-                break;
-            }
-
-            if (pickupOn && !deliveryOn) {
-                // Only pickup available — skip the choice, go straight to payment
-                session.delivery_type = 'pickup';
-                setPhase(session, PHASES.PAYMENT_METHOD);
-                reply = "We're only doing pickups right now. How would you like to pay?";
-                buttons = await buildPaymentButtons(session.business_name);
-                buttons = buttons.map(b => b.id === 'pay_cash' ? { ...b, title: 'Pay on Pickup' } : b);
-                break;
-            }
-
-            // Both enabled — show choice
-            reply = 'Great! How would you like to receive your order?';
-            buttons = [
-                { id: 'pickup', title: 'Pickup' },
-                { id: 'delivery', title: 'Delivery' }
-            ];
-            break;
+        case 'sub_similar':
+        case 'sub_skip':
+        case 'sub_call': {
+            const note = SUBSTITUTION_NOTES[slug];
+            const others = String(session.special_instructions || '').split('; ').filter(n => n && !n.startsWith('If out of stock:'));
+            session.special_instructions = [...others, note].join('; ');
+            return askDeliveryType(session);
         }
         
         case 'checkout_confirm_no': {
@@ -288,7 +323,7 @@ async function handleButtonPayload(session, payload) {
         case 'add_special_instructions': {
             setPhase(session, PHASES.SPECIAL_INSTRUCTIONS);
             return {
-                reply: `What would you like us to know? (e.g. no pepper, extra groundnuts, less spice)`,
+                reply: (await getProfile(session.business_name)).notePrompt,
                 session
             };
         }
@@ -470,17 +505,21 @@ async function handleButtonPayload(session, payload) {
         }
         
         case 'cancel_and_reorder': {
-            // Cancel active order
+            // Cancel active order — only while the vendor hasn't accepted it
             const { data: orders } = await supabase
                 .from('orders')
-                .select('id')
+                .select('id, status')
                 .eq('customer_phone', session.customer_phone)
                 .eq('business_name', session.business_name)
                 .in('status', ['pending', 'confirmed', 'preparing', 'ready'])
                 .order('created_at', { ascending: false })
                 .limit(1);
-            
+
             if (orders && orders.length > 0) {
+                if (orders[0].status !== 'pending') {
+                    reply = "Your order is already being prepared, so it can't be cancelled now. Please contact the vendor if you need to change it.";
+                    break;
+                }
                 await supabase
                     .from('orders')
                     .update({ status: 'cancelled', cancelled_by: 'customer' })
@@ -559,5 +598,6 @@ async function handleButtonPayload(session, payload) {
 module.exports = {
     handleButtonPayload,
     parseLastOrderItems,
-    buildPaymentButtons
+    buildPaymentButtons,
+    substitutionButtons
 };

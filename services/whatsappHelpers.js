@@ -120,7 +120,7 @@ async function sendInteractiveList(to, bodyText, buttonLabel, sections) {
 
 /**
  * Send numbered text list as fallback
- * Sets awaiting_text_choice flag
+ * (the options are remembered in pending_item.text_choice)
  */
 function buildNumberedTextList(bodyText, options) {
     let text = bodyText + '\n\n';

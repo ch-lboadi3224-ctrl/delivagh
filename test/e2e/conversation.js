@@ -247,6 +247,65 @@ const self = module.exports = {
     const rb = t.db.orders.find(o => o.id === 'rate-b');
     check('"hi" after rating is not saved as a comment', rb.rating === 2 && !rb.feedback_comment && rb.awaiting_feedback_comment === false && !/saved your note/.test(lastBot(rateB)), JSON.stringify([rb.feedback_comment, lastBot(rateB)]));
 
+    t.note('voice notes, locations and other media');
+    p = P();
+    await start(p);
+    self.transcript = '2 jollof and 1 kelewele';
+    await t.voice(p, 'voice-1');
+    const heard = t.log.filter(e => e.kind === 'meta' && e.body && e.body.to === p && /I heard/.test(e.body.text?.body || '')).length;
+    check('voice note transcribed and ordered', heard === 1 && cart(p) === '2x Jollof Rice, 1x Kelewele', cart(p));
+    self.transcript = '';
+    await t.voice(p, 'voice-2');
+    check('silent voice note gets a reply', /couldn't hear anything/.test(lastBot(p)), lastBot(p));
+    await t.choose(p, /no thanks/i);
+    await t.raw(p, { type: 'document', document: { id: 'doc-1' } });
+    check('document gets a polite reply', /only read text, voice notes, photos and locations/.test(lastBot(p)), lastBot(p));
+    const before = t.log.length;
+    await t.raw(p, { type: 'sticker', sticker: { id: 'st-1' } });
+    check('sticker gets no reply', !t.log.slice(before).some(e => e.kind === 'meta' && e.body && e.body.to === p && e.body.type), 'replied');
+    await t.text(p, 'checkout'); await t.choose(p, /confirm/i); await t.choose(p, /delivery/i);
+    await t.location(p, 5.6037, -0.187, 'Osu Oxford Street');
+    check('location pin accepted as address', /Osu Oxford Street/.test(sess(p).delivery_address || '') && /maps\.google\.com/.test(sess(p).delivery_address) && sess(p).phase === 'payment_method', sess(p).delivery_address);
+    p = P(); await toCheckout(p); await t.choose(p, /confirm/i);
+    await t.location(p, 5.6, -0.18, 'UMaT gate');
+    check('location at pickup/delivery choice means delivery there', sess(p).delivery_type === 'delivery' && /UMaT gate/.test(sess(p).delivery_address || ''), JSON.stringify([sess(p).delivery_type, sess(p).delivery_address]));
+    p = P(); await start(p); await t.choose(p, /Sobolo/);
+    await t.location(p, 5.6, -0.18, 'Home');
+    check('location at quantity is not read as a number', cart(p) === '' && sess(p).phase === 'item_qty' && /Thanks for the location/.test(lastBot(p)), cart(p) + ' / ' + lastBot(p));
+
+    t.note('cancel & reorder only while pending');
+    p = P();
+    t.db.orders.push({ id: 'prep-1', customer_phone: wa(p), customer_name: 'Kofi Test', business_name: 'Mama Kitchen', items: '1x Waakye - GHS 25.00', total_amount: 25, status: 'preparing', created_at: new Date().toISOString() });
+    await t.text(p, 'hi'); await t.choose(p, /no, see menu/i); await t.text(p, '1 waakye'); await t.choose(p, /no thanks/i); await t.text(p, 'checkout');
+    check('no Cancel & Reorder for an order being prepared', /being prepared/.test(lastBot(p)) && !/Cancel & Reorder/.test(lastBot(p)), lastBot(p));
+    t.db.orders.find(o => o.id === 'prep-1').status = 'delivered';
+
+    t.note('closed shop and single-shop greeting');
+    const stranger = '233249999901';
+    t.db.business_settings[0].is_open = false;
+    await t.text(stranger, 'hi');
+    check('new customer told the shop is closed', /currently closed/.test(lastBot(stranger)), lastBot(stranger));
+    t.db.business_settings[0].is_open = true;
+    p = P(); await start(p); await t.text(p, 'hello');
+    check('greeting goes straight to the shop (no one-button picker)', !/select a business/.test(lastBot(p)) && /Welcome back/.test(lastBot(p)), lastBot(p));
+
+    t.note('backup sign-up and numbered lists when buttons fail');
+    const newbie = '233249999902';
+    await t.text(newbie, 'hi');
+    await t.text(newbie, '2 waakye');
+    t.failInteractive(true);
+    await t.text(newbie, 'No thanks');
+    await t.text(newbie, 'checkout');
+    check('name asked when the sign-up form fails', /full name/.test(lastBot(newbie)), lastBot(newbie));
+    await t.text(newbie, 'my name is Ama Mensah');
+    const ama = t.db.customers.find(c => c.phone === wa(newbie)) || {};
+    check('typed name saved as an account', ama.full_name === 'Ama Mensah' && /Welcome, Ama/.test(lastBot(newbie)) && /1\. Confirm Order/.test(lastBot(newbie)), JSON.stringify(ama) + ' / ' + lastBot(newbie));
+    await t.text(newbie, '1');
+    check('"1" picks the first numbered option', /1\. Pickup/.test(lastBot(newbie)), lastBot(newbie));
+    await t.text(newbie, '1'); await t.text(newbie, '2'); await t.text(newbie, '1');
+    t.failInteractive(false);
+    check('order placed using numbered replies only', orders(newbie).length === 1 && orders(newbie)[0].delivery_type === 'pickup', JSON.stringify(orders(newbie).map(o => [o.delivery_type, o.payment_method])));
+
     t.note(`SUMMARY ${results.filter(Boolean).length}/${results.length} checks passed`);
   },
 };

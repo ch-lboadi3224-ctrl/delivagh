@@ -157,14 +157,29 @@ function supabaseHandler(url, init) {
 
 // ── Fake Meta / AI / payments ──
 const lastInteractive = {};
+let interactiveFails = false;
 let wamid = 0;
 // scenario.aiReply may be a fixed string or a function of the prompt messages.
 const aiText = msgs => (typeof scenario.aiReply === 'function' ? scenario.aiReply(msgs) : scenario.aiReply) || 'Sure, how can I help?';
 function externalHandler(url, method, body) {
   const u = new URL(url);
   if (u.hostname === 'fake.supabase.test') throw new Error('unreachable');
+  if (u.hostname === 'graph.facebook.com' && method === 'GET') {
+    // Media lookup for voice notes and photos
+    log.push({ kind: 'media', path: u.pathname });
+    return { status: 200, data: { url: 'https://lookaside.fbsbx.com/media' + u.pathname, mime_type: /img/.test(u.pathname) ? 'image/jpeg' : 'audio/ogg' } };
+  }
+  if (u.hostname === 'lookaside.fbsbx.com') return { status: 200, data: 'fake-media-bytes' };
+  if (u.hostname === 'api.groq.com' && u.pathname.endsWith('/audio/transcriptions')) {
+    log.push({ kind: 'ai', host: u.hostname, transcription: true });
+    return { status: 200, data: { text: scenario.transcript || '' } };
+  }
   if (u.hostname === 'graph.facebook.com') {
     log.push({ kind: 'meta', method, path: u.pathname, body });
+    // Scenario can make WhatsApp refuse buttons, lists and forms
+    if (interactiveFails && body && body.type === 'interactive') {
+      return { status: 400, data: { error: { message: 'interactive refused (test)' } } };
+    }
     if (body && body.to && body.type === 'interactive') lastInteractive[body.to] = body.interactive;
     return { status: 200, data: { messages: [{ id: 'wamid.' + (++wamid) }], success: true } };
   }
@@ -280,6 +295,22 @@ const api = {
     log.push({ kind: 'webhook_status', status: r.status });
     await idle();
     return true;
+  },
+  failInteractive(on) { interactiveFails = on; },
+  async voice(from, mediaId) {
+    log.push({ kind: 'in', from, raw: 'voice note' });
+    await httpCall('POST', '/whatsapp/webhook', { json: metaPayload(from, { type: 'audio', audio: { id: mediaId, mime_type: 'audio/ogg' } }) });
+    await idle();
+  },
+  async photo(from, mediaId, caption) {
+    log.push({ kind: 'in', from, raw: 'photo' + (caption ? ': ' + caption : '') });
+    await httpCall('POST', '/whatsapp/webhook', { json: metaPayload(from, { type: 'image', image: { id: mediaId, ...(caption ? { caption } : {}) } }) });
+    await idle();
+  },
+  async location(from, latitude, longitude, name) {
+    log.push({ kind: 'in', from, raw: 'location pin' });
+    await httpCall('POST', '/whatsapp/webhook', { json: metaPayload(from, { type: 'location', location: { latitude, longitude, name } }) });
+    await idle();
   },
   async raw(from, message) {
     log.push({ kind: 'in', from, raw: message.type });

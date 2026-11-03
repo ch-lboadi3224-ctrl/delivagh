@@ -9,11 +9,11 @@
 
 const axios = require('axios');
 const supabase = require('./supabase');
-const { setPhase, PHASES, validateGhanaianPhone } = require('./phaseRouter');
+const { setPhase, PHASES, validateGhanaianPhone, buildCartSummary } = require('./phaseRouter');
 const { placeOrder } = require('./orderHandler');
 const { detectNetwork } = require('../utils/detectNetwork');
 const { triggerKoraIfMomo } = require('../utils/koraHelper');
-const { buildPaymentButtons, handleButtonPayload } = require('./buttonHandler');
+const { buildPaymentButtons, handleButtonPayload, substitutionButtons } = require('./buttonHandler');
 const { MAX_QTY, parseQuantity, findMenuMentions, isQuestion, isNegative, isAffirmative, isCancel, isGreeting } = require('./menuMatcher');
 const { getMenu, addItemsToCart, appendNote, cancelPrompt, answerThenReprompt } = require('./chatHelpers');
 
@@ -87,6 +87,18 @@ async function handleActivePhase(session, message, fromNumber) {
 
     let reply = null;
     let buttons = null;
+
+    // A tap on the menu list ("More", a section) means they're browsing again.
+    if (msgTrimmed.startsWith('nav:') && phase !== PHASES.AWAITING_MOMO_OTP) {
+        session.pending_item = null;
+        setPhase(session, PHASES.BROWSING);
+        return passthrough(session);
+    }
+
+    // A shared location only answers the address question; elsewhere, keep the step.
+    if (msgTrimmed.startsWith('📍') && phase !== PHASES.ADDRESS && phase !== PHASES.DELIVERY_TYPE) {
+        return { reply: "Thanks for the location 📍 I'll ask for your delivery address at checkout — share it again then.", session };
+    }
 
     switch (phase) {
         // ═══════════════════════════════════════════════════════════
@@ -200,6 +212,12 @@ async function handleActivePhase(session, message, fromNumber) {
             ];
             const isPickup = /\bpick ?up\b|\bcollect\b|\bi('ll| will) come\b/i.test(msgL) || msgL === '1';
             const isDelivery = /\bdeliver(y|ed)?\b|\bbring it\b|\bsend it\b/i.test(msgL) || msgL === '2';
+            // A location pin means delivery to that place
+            if (msgTrimmed.startsWith('📍')) {
+                const result = await press(session, 'delivery');
+                if (session.phase === PHASES.ADDRESS) return handleActivePhase(session, message, fromNumber);
+                return result;
+            }
             if (isQuestion(msgTrimmed)) return answerThenReprompt(session, msgTrimmed, fromNumber, 'Pickup or delivery?', choices);
             if (isPickup && !isDelivery) return press(session, 'pickup');
             if (isDelivery && !isPickup) return press(session, 'delivery');
@@ -214,6 +232,14 @@ async function handleActivePhase(session, message, fromNumber) {
         // ═══════════════════════════════════════════════════════════
 
         case PHASES.ADDRESS: {
+            // Shared location pin: "📍 Name, Address https://maps.google.com/?q=lat,lng"
+            if (msgTrimmed.startsWith('📍')) {
+                session.delivery_address = msgTrimmed.replace(/^📍\s*/, '');
+                setPhase(session, PHASES.PAYMENT_METHOD);
+                reply = 'Got it — delivery to your shared location 📍 How would you like to pay?';
+                buttons = await paymentButtons(session);
+                break;
+            }
             const esc = await checkoutEscape(session, msgTrimmed, fromNumber);
             if (esc) return esc;
             if (/^(actually\s+)?(i('ll| will)\s+)?(pick ?up|collect it)\b/i.test(msgTrimmed)) return press(session, 'pickup');
@@ -503,10 +529,58 @@ async function handleActivePhase(session, message, fromNumber) {
             break;
         }
 
+        // ═══════════════════════════════════════════════════════════
+        // NAME — used when the WhatsApp sign-up form could not be sent
+        // ═══════════════════════════════════════════════════════════
+
+        case PHASES.REGISTRATION_NAME: {
+            const esc = await checkoutEscape(session, msgTrimmed, fromNumber);
+            if (esc) return esc;
+            const name = msgTrimmed.replace(/^(my name is|my name's|i am|i'm|im|name:?|it's|its)\s+/i, '').replace(/[.!]+$/, '').trim();
+            if (!/^[\p{L}][\p{L} .'-]{1,59}$/u.test(name) || name.split(/\s+/).length > 5) {
+                reply = "Please type your name (e.g. Ama Mensah).";
+                break;
+            }
+            const firstName = name.split(/\s+/)[0];
+            await supabase.from('customers').upsert({
+                phone: fromNumber,
+                full_name: name,
+                first_name: firstName,
+                registered_at: new Date().toISOString()
+            }, { onConflict: 'phone' });
+            session.customer_name = name;
+            session.customer_first_name = firstName;
+            session.pre_registration_phase = null;
+            setPhase(session, PHASES.CHECKOUT_CONFIRM);
+            reply = `Welcome, ${firstName}! 🎉\n\nOrder summary:\n${buildCartSummary(session.cart)}\n\nLooks good?`;
+            buttons = [
+                { id: 'confirm_order', title: 'Confirm Order' },
+                { id: 'change_items', title: 'Change Items' },
+                { id: 'cancel_order', title: 'Cancel' }
+            ];
+            break;
+        }
+
         // Deprecated — replaced by WhatsApp Flow. Passthrough if somehow reached.
-        case PHASES.REGISTRATION_NAME:
         case PHASES.REGISTRATION_EMAIL:
             return passthrough(session);
+
+        // ═══════════════════════════════════════════════════════════
+        // OUT OF STOCK PREFERENCE (shops with a substitution step)
+        // ═══════════════════════════════════════════════════════════
+
+        case PHASES.SUBSTITUTION: {
+            const esc = await checkoutEscape(session, msgTrimmed, fromNumber);
+            if (esc) return esc;
+            if (/\b(similar|replace|substitute|swap|any|another brand|alternative)\b/i.test(msgL) || isAffirmative(msgTrimmed)) return press(session, 'sub_similar');
+            if (/\b(skip|leave|remove|dont|don't|no need)\b/i.test(msgL) || isNegative(msgTrimmed)) return press(session, 'sub_skip');
+            if (/\b(call|phone|ring|ask me)\b/i.test(msgL)) return press(session, 'sub_call');
+            const subButtons = substitutionButtons();
+            if (isQuestion(msgTrimmed)) return answerThenReprompt(session, msgTrimmed, fromNumber, 'If an item is out of stock, what should we do?', subButtons);
+            reply = 'If an item is out of stock, what should we do?';
+            buttons = subButtons;
+            break;
+        }
 
         // ORDER_PLACED and anything unexpected: handle as normal browsing.
         default: {

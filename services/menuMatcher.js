@@ -12,7 +12,18 @@ const STOP = new Set(['and', 'with', 'the', 'of', 'a', 'an', 'n']);
 
 // Words that may sit between a quantity and the item ("2 plates of jollof").
 const FILLER = new Set(['of', 'x', 'plate', 'plates', 'pack', 'packs', 'portion', 'portions', 'bottle', 'bottles',
-    'piece', 'pieces', 'pcs', 'more', 'extra', 'order', 'orders', 'box', 'boxes', 'bowl', 'bowls', 'cup', 'cups', 'the']);
+    'piece', 'pieces', 'pcs', 'more', 'extra', 'order', 'orders', 'box', 'boxes', 'bowl', 'bowls', 'cup', 'cups', 'the',
+    'packet', 'packets', 'sachet', 'sachets', 'tin', 'tins', 'can', 'cans', 'bag', 'bags', 'crate', 'crates',
+    'carton', 'cartons', 'roll', 'rolls', 'loaf', 'loaves', 'tuber', 'tubers', 'bunch', 'bunches', 'set', 'sets', 'pair', 'pairs', 'dozen']);
+
+// Sizes are part of a product's name ("Rice 5kg", "Milk 1L"), never a quantity.
+const UNIT_ALIASES = {
+    kg: 'kg', kgs: 'kg', kilo: 'kg', kilos: 'kg', kilogram: 'kg', kilograms: 'kg',
+    g: 'g', gm: 'g', gram: 'g', grams: 'g',
+    l: 'l', ltr: 'l', ltrs: 'l', litre: 'l', litres: 'l', liter: 'l', liters: 'l',
+    ml: 'ml', cl: 'cl', oz: 'oz', lb: 'lb', lbs: 'lb',
+};
+const SIZE = new RegExp(`\\b(\\d+)(?: point (\\d+))? (${Object.keys(UNIT_ALIASES).join('|')})\\b`, 'g');
 
 const NUMBER_WORDS = {
     one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
@@ -32,10 +43,13 @@ function normalize(text) {
         .toLowerCase()
         .replace(/&/g, ' and ')
         .replace(/['’`]/g, '')
+        .replace(/(\d)\.(\d)/g, '$1 point $2')
         .replace(/(\d)([a-z])/g, '$1 $2')
         .replace(/([a-z])(\d)/g, '$1 $2')
         .replace(/[^a-z0-9]+/g, ' ')
-        .trim();
+        .trim()
+        // "5 kg" → "5kg", "1.5 litres" → "1p5l": one token, so it is not read as a quantity
+        .replace(SIZE, (m, whole, fraction, unit) => `${whole}${fraction ? 'p' + fraction : ''}${UNIT_ALIASES[unit]}`);
 }
 
 function tokens(text) {
@@ -82,7 +96,10 @@ function numberValue(token) {
  * Whole words only, so "none" or "done" never read as 1.
  */
 function parseQuantity(text) {
-    const found = tokens(text).map(numberValue).filter(v => v != null);
+    const toks = tokens(text);
+    const d = toks.indexOf('dozen');
+    if (d >= 0) return (numberValue(toks[d - 1]) || 1) * 12;
+    const found = toks.map(numberValue).filter(v => v != null);
     if (found.length === 0) return null;
     return found[0];
 }
@@ -129,10 +146,26 @@ function findMenuMentions(text, menuItems) {
         i += bestLen;
     }
 
+    // "5kg rice": words out of order give two partial matches of the same item; join them.
+    for (let k = mentions.length - 1; k > 0; k--) {
+        const a = mentions[k - 1];
+        const b = mentions[k];
+        if (!raw.slice(a.lastPos + 1, b.firstPos).every(t => STOP.has(t))) continue;
+        const common = a.candidates.filter(c => b.candidates.includes(c));
+        if (common.length === 0) continue;
+        a.candidates = common;
+        a.lastPos = b.lastPos;
+        mentions.splice(k, 1);
+    }
+
     // Quantities: a number just before the item wins; otherwise one just after it.
     const used = new Set();
     const before = m => {
         for (let p = m.firstPos - 1, hops = 0; p >= 0 && hops < 3; p--, hops++) {
+            if (raw[p] === 'dozen') {
+                const n = numberValue(raw[p - 1]);
+                return { v: (n || 1) * 12, p, also: n != null ? p - 1 : null };
+            }
             const v = numberValue(raw[p]);
             if (v != null) return { v, p };
             if (raw[p] === 'a' || raw[p] === 'an') return { v: 1, p };
@@ -149,10 +182,11 @@ function findMenuMentions(text, menuItems) {
         return null;
     };
     // "jollof 2 waakye 3": numbers come after each item, so read them that way.
-    const postfix = mentions.length > 0 && !before(mentions[0]) && after(mentions[0]);
+    // (the first item has no number before it, and the last item has one after it)
+    const postfix = mentions.length > 0 && !before(mentions[0]) && after(mentions[0]) && after(mentions[mentions.length - 1]);
     for (const m of mentions) {
         const b = postfix ? after(m) : before(m);
-        if (b) { m.qty = b.v; used.add(b.p); }
+        if (b) { m.qty = b.v; used.add(b.p); if (b.also != null) used.add(b.also); }
     }
     for (const m of mentions) {
         if (m.qty != null) continue;
@@ -171,6 +205,8 @@ function findMenuMentions(text, menuItems) {
         ambiguous: mentions.filter(m => m.candidates.length > 1).map(m => ({ candidates: m.candidates, qty: m.qty ?? null })),
         leftover,
         unusedNumbers,
+        // The words that are not part of a matched item or its quantity
+        leftoverText: raw.filter((t, p) => !covered.has(p) && !used.has(p)).join(' '),
     };
 }
 
@@ -178,7 +214,21 @@ function findMenuMentions(text, menuItems) {
 function isModification(text) {
     const t = normalize(text);
     return /\b(remove|take (out|off)|minus|delete|drop|change|instead|without|reduce|less|make (it|the|them|am)|no more|dont want)\b|^no\b/.test(t) ||
-        /\b(pepper|spicy|spice|shito|sauce|salt|oil|onion|onions|ice|sugar|hot|warm|cold|well done)\b/.test(t);
+        /\b(pepper|spicy|spice|shito|sauce|salt|oil|onion|onions|ice|sugar|hot|warm|cold|well done|ripe|unripe|brand)\b/.test(t);
+}
+
+/**
+ * Menu items that share words with a message, best first. Used to give the AI a
+ * short list when the catalogue is too big to send whole.
+ */
+function rankItems(text, menuItems, limit = 40) {
+    const words = tokens(text).filter(t => !STOP.has(t) && !ORDER_WORDS.has(t)).map(stem);
+    return (menuItems || [])
+        .map(item => ({ item, score: itemTokens(item).filter(t => words.some(w => tokenMatches(w, t))).length }))
+        .filter(x => x.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, limit)
+        .map(x => x.item);
 }
 
 function isQuestion(text) {
@@ -234,6 +284,7 @@ module.exports = {
     normalize,
     parseQuantity,
     findMenuMentions,
+    rankItems,
     isModification,
     isQuestion,
     isRequest,

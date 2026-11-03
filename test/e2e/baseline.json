@@ -5607,8 +5607,8 @@
    "kind": "ai",
    "host": "api.groq.com",
    "model": "openai/gpt-oss-120b",
-   "promptChars": 2701,
-   "promptHash": "fae50901b54a"
+   "promptChars": 2747,
+   "promptHash": "d391b5856d5d"
   },
   {
    "kind": "db",
@@ -7521,8 +7521,8 @@
    "kind": "ai",
    "host": "api.groq.com",
    "model": "openai/gpt-oss-120b",
-   "promptChars": 1979,
-   "promptHash": "11fdcf0da641"
+   "promptChars": 2025,
+   "promptHash": "6a42d2c280da"
   },
   {
    "kind": "db",
@@ -7640,8 +7640,8 @@
    "kind": "ai",
    "host": "api.groq.com",
    "model": "openai/gpt-oss-120b",
-   "promptChars": 2027,
-   "promptHash": "d616e75d4653"
+   "promptChars": 2073,
+   "promptHash": "477a49a05562"
   },
   {
    "kind": "db",

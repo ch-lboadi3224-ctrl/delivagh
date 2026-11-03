@@ -175,7 +175,7 @@ function parseIntent(raw) {
  * it returns an intent that the conversation engine checks against the menu
  * and applies. Returns null if the AI is unavailable or its answer is unusable.
  */
-async function interpretMessage({ message, businessName, menuItems, cart, phase, history, customerName, deliveryFee, lastOrderItems, business = {} }) {
+async function interpretMessage({ message, businessName, menuItems, cart, phase, history, customerName, deliveryFee, lastOrderItems, business = {}, businessKind = '', catalogNote = '' }) {
     const menuText = (menuItems || []).map(item =>
         `- ${item.item_name} | GHS ${parseFloat(item.item_price).toFixed(2)}${item.item_description ? ' | ' + item.item_description : ''}`
     ).join('\n') || '(no items available)';
@@ -191,13 +191,13 @@ async function interpretMessage({ message, businessName, menuItems, cart, phase,
     const learnings = await getApprovedLearnings(businessName).catch(() => '');
     const context = clampBusinessContext(business.businessContext);
 
-    const systemPrompt = `You work for "${businessName}", a business in Ghana that takes orders on WhatsApp.
+    const systemPrompt = `You work for "${businessName}", ${businessKind || 'a business'} in Ghana that takes orders on WhatsApp.
 You read the customer's latest message and decide what they want. The ordering system acts on your decision; you never place orders or change the cart yourself.
 ${business.botName ? `Your name is ${business.botName}.` : ''}${business.botPersona ? ` Tone: ${business.botPersona}.` : ''}
 ${context ? `\nBUSINESS INFO:\n${context}\n` : ''}${business.botSpecialInstructions ? `\nVENDOR INSTRUCTIONS:\n${business.botSpecialInstructions}\n` : ''}
 MENU (name | price | description):
 ${menuText}
-
+${catalogNote ? catalogNote + '\n' : ''}
 DELIVERY FEE: ${deliveryFee > 0 ? 'GHS ' + deliveryFee.toFixed(2) : 'not set'}
 CUSTOMER: ${customerName || 'unknown'}
 CART:
@@ -214,7 +214,7 @@ Actions:
 - "add": the customer wants items. Use exact MENU names; map slang, typos, Pidgin or Twi to the closest MENU item ("jolof" -> "Jollof Rice"). qty defaults to 1.
 - "remove": take items out of the CART. qty = how many to remove; leave qty out to remove that item completely.
 - "set_quantity": change a CART item to an exact qty ("make the jollof 3").
-- "note": a preference for the kitchen or rider ("no pepper", "extra shito", "call when you reach") without new items. Put it in "note". "add" may also carry a "note".
+- "note": a preference for the shop or rider ("no pepper", "extra shito", "call when you reach") without new items. Put it in "note". "add" may also carry a "note".
 - "checkout": they are done, want to pay, or want the order placed.
 - "show_menu": they want to see the menu or what is available.
 - "reorder": they want the same as their LAST ORDER.

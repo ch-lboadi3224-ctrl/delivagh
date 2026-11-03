@@ -4,6 +4,8 @@ const { logWebhookInbound, resolveSessionBusinessName } = require('../services/w
 const { checkAndMarkProcessed } = require('../services/messageDedup');
 const { sendWhatsApp } = require('../services/whatsappSend');
 const { getBotReply } = require('./getBotReply');
+const { getProfile } = require('../services/businessProfile');
+const { transcribeVoiceNote, readShoppingListPhoto } = require('../services/media');
 
 const metaMessageTail = new Map();
 const lastProcessedMetaTimestamp = new Map();
@@ -95,7 +97,10 @@ async function collectWhatsAppTextMessagesFromPayload(body) {
                     } else if (message.interactive?.type === 'list_reply') {
                         const rowId = message.interactive.list_reply?.id || '';
                         const rowTitle = message.interactive.list_reply?.title || '';
-                        interactiveMsg = rowTitle || rowId.replace(/^biz_\d+_/, '').replace(/_/g, ' ');
+                        // Menu navigation rows ("More", sections) are identified by their id
+                        interactiveMsg = rowId.startsWith('nav:')
+                            ? rowId
+                            : rowTitle || rowId.replace(/^biz_\d+_/, '').replace(/_/g, ' ');
                     } else if (message.interactive?.type === 'nfm_reply') {
                         // WhatsApp Flow completion — extract response_json
                         const responseJson = message.interactive.nfm_reply?.response_json;
@@ -148,7 +153,29 @@ async function collectWhatsAppTextMessagesFromPayload(body) {
                     continue;
                 }
                 
-                if (message.type !== 'text') continue;
+                const base = { fromNumber: 'whatsapp:+' + message.from, messageId: message.id, timestampSec: message.timestamp };
+
+                // Voice notes are transcribed before the bot reads them
+                if (message.type === 'audio' && message.audio?.id) {
+                    out.push({ ...base, incomingMsg: '[voice note]', type: 'audio', mediaId: message.audio.id });
+                    continue;
+                }
+
+                // Location pins become "📍 Name, Address https://maps.google.com/?q=lat,lng"
+                if (message.type === 'location' && message.location) {
+                    const loc = message.location;
+                    const label = [loc.name, loc.address].filter(Boolean).join(', ') || 'Shared location';
+                    out.push({ ...base, incomingMsg: `📍 ${label} https://maps.google.com/?q=${loc.latitude},${loc.longitude}`, type: 'location' });
+                    continue;
+                }
+
+                // Stickers and reactions need no reply
+                if (message.type === 'sticker' || message.type === 'reaction') continue;
+
+                if (message.type !== 'text') {
+                    out.push({ ...base, incomingMsg: `[${message.type}]`, type: 'unsupported' });
+                    continue;
+                }
                 const incomingMsg = message.text?.body;
                 if (!incomingMsg) continue;
                 out.push({ 
@@ -188,6 +215,7 @@ async function notifyCustomer(req, res) {
     // Ownership is derived from the verified token (req.vendorUser), NOT from
     // any business identifier in the request body.
     if (!orderId) return res.status(400).json({ error: 'orderId required' });
+    let orderBusiness = '';
     try {
         const ownedNames = await getVendorBusinessNames(req.vendorUser?.id);
         const { data: ownOrder } = await supabase
@@ -198,10 +226,13 @@ async function notifyCustomer(req, res) {
         if (!ownOrder || !ownedNames.includes((ownOrder.business_name || '').trim())) {
             return res.status(403).json({ error: 'Forbidden' });
         }
+        orderBusiness = ownOrder.business_name;
     } catch (e) {
         console.log('notifyCustomer authorization error:', e.message);
         return res.status(403).json({ error: 'Forbidden' });
     }
+    // Wording depends on the kind of shop ("being prepared" vs "being packed")
+    const profile = await getProfile(orderBusiness);
     let message = '';
     console.log('notifyCustomer called:', { customerPhone, orderId, status, deliveryType });
 
@@ -293,7 +324,7 @@ async function notifyCustomer(req, res) {
             message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! We are now preparing your order.';
         }
     } else if (status === 'preparing') {
-        message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' is now being prepared! 👨‍🍳 Sit tight, it will be ready soon.';
+        message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' ' + profile.preparingText;
     } else if (status === 'ready') {
         message = deliveryType === 'pickup'
             ? 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' is READY for pickup! 🎉 Please come collect your order.'
@@ -302,7 +333,7 @@ async function notifyCustomer(req, res) {
         await supabase.from('orders').update({ delivered_at: new Date().toISOString() }).eq('id', orderId);
         message = deliveryType === 'pickup'
             ? 'DelivaGH: Thank you for picking up order #' + orderId.substring(0, 8).toUpperCase() + '! 😊 We hope you enjoy it.'
-            : 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been delivered! 🎉 Enjoy your meal.';
+            : 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' ' + profile.deliveredText;
     } else if (status === 'rejected') {
         message = 'DelivaGH: Sorry, your order #' + orderId.substring(0, 8).toUpperCase() + ' could not be accepted at this time. 😔 Please try again or contact the business directly.';
     }
@@ -429,6 +460,42 @@ async function sendTypingIndicator(toNumber, messageId) {
     }
 }
 
+/**
+ * Turn a voice note or a photo without a caption into text. Returns { text } to
+ * hand to the bot, or { reply } when the bot should just answer with that.
+ */
+async function prepareIncomingMessage(fromNumber, incomingMsg, meta) {
+    if (meta.type === 'unsupported') {
+        return { reply: 'Sorry, I can only read text, voice notes, photos and locations 🙏 Please type what you need.' };
+    }
+
+    if (meta.type === 'audio') {
+        try {
+            const heard = await transcribeVoiceNote(meta.mediaId);
+            if (!heard) return { reply: "Sorry, I couldn't hear anything in that voice note 🙏 Please try again or type your message." };
+            await sendWhatsApp(fromNumber, `🎤 I heard: "${heard}"`);
+            return { text: heard };
+        } catch (e) {
+            console.error('[voice] Transcription failed:', e.message);
+            return { reply: "Sorry, I couldn't understand that voice note 🙏 Please type your message." };
+        }
+    }
+
+    if (meta.type === 'image' && incomingMsg === '[Image]') {
+        try {
+            const list = await readShoppingListPhoto(meta.mediaId);
+            if (!list) return { reply: "Thanks for the photo! 📸 I can read shopping lists from photos — or just type what you'd like." };
+            await sendWhatsApp(fromNumber, `📝 I read your list:\n${list}`);
+            return { text: list.replace(/\s*\n\s*/g, ', ') };
+        } catch (e) {
+            console.error('[photo] Reading failed:', e.message);
+            return { reply: "Sorry, I couldn't read that photo 🙏 Please type what you need." };
+        }
+    }
+
+    return { text: incomingMsg };
+}
+
 async function handleMetaMessage(fromNumber, incomingMsg, meta = {}) {
     const messageId = meta.messageId || null;
     const metaTimestampIso =
@@ -444,7 +511,8 @@ async function handleMetaMessage(fromNumber, incomingMsg, meta = {}) {
     try {
         await sendTypingIndicator(fromNumber, messageId);
         console.log('handleMetaMessage calling getBotReply for ' + fromNumber);
-        reply = await getBotReply(incomingMsg, fromNumber, { ...meta, flowRegister: meta.flowRegister || meta.type === 'flow_register' });
+        const prepared = await prepareIncomingMessage(fromNumber, incomingMsg, meta);
+        reply = prepared.reply ?? await getBotReply(prepared.text, fromNumber, { ...meta, flowRegister: meta.flowRegister || meta.type === 'flow_register' });
         console.log('handleMetaMessage getBotReply completed for ' + fromNumber + ' with reply length: ' + (reply ? reply.length : 0));
         if (!reply || !String(reply).trim()) outcome = 'no_reply';
         if (reply) {

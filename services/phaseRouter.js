@@ -25,7 +25,8 @@ const PHASES = {
     AWAITING_MOMO_OTP: 'awaiting_momo_otp',
     REGISTRATION_NAME: 'registration_name',
     REGISTRATION_EMAIL: 'registration_email',
-    SPECIAL_INSTRUCTIONS: 'special_instructions'
+    SPECIAL_INSTRUCTIONS: 'special_instructions',
+    SUBSTITUTION: 'substitution'
 };
 
 /**
@@ -44,11 +45,6 @@ function setPhase(session, newPhase) {
  * Returns: { handler: string, session: object }
  */
 async function routeMessage(session, message) {
-    // FIRST: check if we're waiting for a numbered text choice
-    if (session.awaiting_text_choice && session.text_choice_options?.length) {
-        return { handler: 'text_choice', session };
-    }
-
     // RULE 1: Button payload (starts with ai_btn_)
     if (message.startsWith('ai_btn_')) {
         return { handler: 'button', session };
@@ -70,7 +66,8 @@ async function routeMessage(session, message) {
         PHASES.AWAITING_MOMO_OTP,
         PHASES.REGISTRATION_NAME,
         PHASES.REGISTRATION_EMAIL,
-        PHASES.SPECIAL_INSTRUCTIONS
+        PHASES.SPECIAL_INSTRUCTIONS,
+        PHASES.SUBSTITUTION
     ];
     
     console.log(`[router] Checking if phase '${session.phase}' is in activePhases:`, activePhases.includes(session.phase));

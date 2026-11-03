@@ -17,10 +17,11 @@ const {
     isDeliveryFeeQuestion, isGreeting, isCancel
 } = require('./menuMatcher');
 const {
-    getMenu, recordTurn, askAI, deliveryFeeText, addItemsToCart, appendNote, cartUpdatedReply,
-    cancelPrompt, statusReply
+    getMenu, getBusiness, recordTurn, askAI, deliveryFeeText, addItemsToCart, appendNote, cartUpdatedReply,
+    cancelPrompt, statusReply, cartTotal
 } = require('./chatHelpers');
 const { tryProcessFeedbackMessage } = require('./feedbackHandler');
+const { getProfile } = require('./businessProfile');
 
 /**
  * First name for greetings (session record or full name fallback).
@@ -74,6 +75,18 @@ async function insertCustomerSessionForBusinessSelection(fromNumber, matchedBiz,
 }
 
 /**
+ * When buttons can't be sent, a numbered text list is sent instead; remember
+ * the options so a reply like "1" picks the first one.
+ */
+async function rememberTextChoice(fromNumber, buttons) {
+    const fresh = await loadSession(fromNumber);
+    if (!fresh) return false;
+    fresh.pending_item = { ...(fresh.pending_item || {}), text_choice: buttons };
+    await saveSession(fresh);
+    return true;
+}
+
+/**
  * Returning user after vendor selection: offer repeat last order, or simple welcome.
  */
 async function sendReturningUserWelcomeAfterBusinessSelect(fromNumber, prevName, matchedBiz, lastOrderItems, lastOrderTotal, session = null) {
@@ -108,39 +121,16 @@ async function sendReturningUserWelcomeAfterBusinessSelect(fromNumber, prevName,
         if (bizConfig?.bot_greeting && !session?.greeting_sent) {
             await sendWhatsApp(fromNumber, bizConfig.bot_greeting);
             if (session) session.greeting_sent = true;
-            // Still offer repeat order as a follow-up button
-            const buttonText = `Welcome back, ${displayName}! 👋\n\nWant the same as last time?\n\n${lastOrderItems}\nTotal: GHS ${lastOrderTotal}`;
-            const buttons = [
-                { id: 'order_again_yes', title: 'Yes, same order' },
-                { id: 'order_again_no', title: 'No, see menu' }
-            ];
-            const sent = await sendInteractiveButtons(fromNumber, buttonText, buttons);
-            if (!sent) {
-                const fresh = await loadSession(fromNumber);
-                if (fresh) {
-                    fresh.awaiting_text_choice = true;
-                    fresh.text_choice_options = buttons;
-                    await saveSession(fresh);
-                    return buildNumberedTextList(buttonText, buttons);
-                }
-            }
-            return '';
         }
-
+        // Offer to repeat the last order
         const buttonText = `Welcome back, ${displayName}! 👋\n\nWant the same as last time?\n\n${lastOrderItems}\nTotal: GHS ${lastOrderTotal}`;
         const buttons = [
             { id: 'order_again_yes', title: 'Yes, same order' },
             { id: 'order_again_no', title: 'No, see menu' }
         ];
         const sent = await sendInteractiveButtons(fromNumber, buttonText, buttons);
-        if (!sent) {
-            const fresh = await loadSession(fromNumber);
-            if (fresh) {
-                fresh.awaiting_text_choice = true;
-                fresh.text_choice_options = buttons;
-                await saveSession(fresh);
-                return buildNumberedTextList(buttonText, buttons);
-            }
+        if (!sent && await rememberTextChoice(fromNumber, buttons)) {
+            return buildNumberedTextList(buttonText, buttons);
         }
         return '';
     }
@@ -152,6 +142,98 @@ async function sendReturningUserWelcomeAfterBusinessSelect(fromNumber, prevName,
     }
 
     return `Welcome back, ${displayName}! 👋 You selected *${bizName}*. Type *menu* to see what we have!`;
+}
+
+/**
+ * Registered businesses, alphabetical.
+ */
+async function listBusinesses() {
+    const { data } = await supabase
+        .from('registered_businesses')
+        .select('*')
+        .order('business_name', { ascending: true });
+    return data || [];
+}
+
+/**
+ * The business picked from the picker: a button payload ("ai_btn_0_biz_1_mama_kitchen")
+ * or the business name typed out.
+ */
+function matchBusiness(message, businesses) {
+    const fromButton = String(message).match(/biz_\d+_(.+)/);
+    const wanted = (fromButton ? fromButton[1].replace(/_/g, ' ') : String(message)).trim().toLowerCase();
+    return businesses.find(b => b.business_name.toLowerCase() === wanted) || null;
+}
+
+/**
+ * Start a conversation with a business: closed check for everyone, then a
+ * returning-customer welcome or, for new customers, the menu.
+ */
+async function startWithBusiness(fromNumber, biz) {
+    const businessName = biz.business_name;
+    await resetSession(fromNumber);
+
+    // Previous order at this business gives the name and the "same again" offer
+    const { data: prevOrders } = await supabase
+        .from('orders')
+        .select('customer_name, items, total_amount')
+        .eq('customer_phone', fromNumber)
+        .eq('business_name', businessName)
+        .not('customer_name', 'is', null)
+        .order('created_at', { ascending: false })
+        .limit(1);
+
+    let resolvedName = prevOrders?.[0]?.customer_name || null;
+    if (!resolvedName) {
+        // Phone may be known from another business
+        const { data: existingCustomer } = await supabase
+            .from('customers')
+            .select('full_name, first_name')
+            .eq('phone', fromNumber)
+            .maybeSingle();
+        resolvedName = existingCustomer?.full_name || existingCustomer?.first_name || null;
+    }
+
+    const { data: bizSettings } = await supabase
+        .from('business_settings')
+        .select('is_open, open_time, close_time')
+        .eq('business_name', businessName)
+        .maybeSingle();
+
+    if (!isBusinessOpen(bizSettings)) {
+        const openTime = bizSettings?.open_time || '08:00';
+        const closeTime = bizSettings?.close_time || '22:00';
+        await sendWhatsApp(
+            fromNumber,
+            `Sorry, *${businessName}* is currently closed 🔒\n\nOpening hours: ${openTime} - ${closeTime}\n\nPlease try again during opening hours!`
+        );
+        return '';
+    }
+
+    const lastOrderItems = prevOrders?.[0]?.items ?? null;
+    const lastOrderTotal = prevOrders?.[0]?.total_amount ?? null;
+
+    const { error: insertError } = await insertCustomerSessionForBusinessSelection(
+        fromNumber,
+        biz,
+        resolvedName,
+        resolvedName ? lastOrderItems : null,
+        resolvedName ? lastOrderTotal : null
+    );
+    if (insertError) {
+        console.error('[business-selection] Session insert error:', insertError.message);
+        return 'Sorry, something went wrong. Please try again.';
+    }
+
+    if (resolvedName) {
+        console.log('[business-selection] Returning customer:', businessName);
+        return await sendReturningUserWelcomeAfterBusinessSelect(fromNumber, resolvedName, biz, lastOrderItems, lastOrderTotal);
+    }
+
+    // New customer — let them browse, registration happens at checkout
+    console.log('[business-selection] New customer — showing menu:', businessName);
+    await sendMenuList(fromNumber, businessName);
+    return '';
 }
 
 /**
@@ -167,16 +249,15 @@ async function processConversation(fromNumber, message, metadata = {}) {
     if (botSettings && botSettings.bot_active === false) {
         const offlineMsg = botSettings.offline_message || 'Sorry, we are currently unavailable. Please try again later. 🙏';
         console.log('[bot-switch] Bot is OFF — sending offline message to', fromNumber);
-        const { sendWhatsApp } = require('./whatsappSend');
         await sendWhatsApp(fromNumber, offlineMsg);
         return '';
     }
 
     console.log(`[conversation] Processing message from ${fromNumber}: ${message}`);
-    
+
     // Load or create session
     let session = await loadSession(fromNumber);
-    
+
     console.log(`[conversation] Session loaded:`, session ? `phase=${session.phase}, business=${session.business_name}` : 'null');
 
     // Reply to a post-delivery rating question ("5") or its follow-up comment.
@@ -186,231 +267,26 @@ async function processConversation(fromNumber, message, metadata = {}) {
     }
 
     if (!session) {
-        // New customer - check if they're selecting a business
-        const { data: businesses } = await supabase
-            .from('registered_businesses')
-            .select('*')
-            .order('business_name', { ascending: true });
-        
-        if (!businesses || businesses.length === 0) {
+        const businesses = await listBusinesses();
+        if (businesses.length === 0) {
             return "No businesses are currently available. Please try again later.";
         }
-        
-        // Single registered business: returning users skip the vendor picker
-        if (businesses.length === 1) {
-            const onlyBiz = businesses[0];
-            // Check orders at this specific business
-            const { data: prevOrdersSingle } = await supabase
-                .from('orders')
-                .select('customer_name, items, total_amount')
-                .eq('customer_phone', fromNumber)
-                .eq('business_name', onlyBiz.business_name)
-                .not('customer_name', 'is', null)
-                .order('created_at', { ascending: false })
-                .limit(1);
-
-            const prevNameSingle = prevOrdersSingle?.[0]?.customer_name || null;
-
-            // Also check customers table — phone may exist from another business
-            let resolvedName = prevNameSingle;
-            if (!resolvedName) {
-                const { data: existingCustomer } = await supabase
-                    .from('customers')
-                    .select('full_name, first_name')
-                    .eq('phone', fromNumber)
-                    .maybeSingle();
-                resolvedName = existingCustomer?.full_name || existingCustomer?.first_name || null;
-            }
-
-            if (resolvedName) {
-                console.log('[business-selection] Returning customer (known phone) — skipping registration:', onlyBiz.business_name);
-                await resetSession(fromNumber);
-
-                const lastOrderItems = prevOrdersSingle?.[0]?.items ?? null;
-                const lastOrderTotal = prevOrdersSingle?.[0]?.total_amount ?? null;
-
-                const { data: bizSettings } = await supabase
-                    .from('business_settings')
-                    .select('is_open, open_time, close_time')
-                    .eq('business_name', onlyBiz.business_name)
-                    .maybeSingle();
-
-                if (!isBusinessOpen(bizSettings)) {
-                    const openTime = bizSettings?.open_time || '08:00';
-                    const closeTime = bizSettings?.close_time || '22:00';
-                    await sendWhatsApp(
-                        fromNumber,
-                        `Sorry, *${onlyBiz.business_name}* is currently closed 🔒\n\nOpening hours: ${openTime} - ${closeTime}\n\nPlease try again during opening hours!`
-                    );
-                    return '';
-                }
-
-                const { error: insertError } = await insertCustomerSessionForBusinessSelection(
-                    fromNumber,
-                    onlyBiz,
-                    resolvedName,
-                    lastOrderItems,
-                    lastOrderTotal
-                );
-
-                if (insertError) {
-                    console.error('[business-selection] Session insert error:', insertError.message);
-                    return 'Sorry, something went wrong. Please try again.';
-                }
-
-                return await sendReturningUserWelcomeAfterBusinessSelect(
-                    fromNumber,
-                    resolvedName,
-                    onlyBiz,
-                    lastOrderItems,
-                    lastOrderTotal,
-                    session
-                );
-            }
-
-            // New customer — let them browse, registration happens at checkout
-            console.log('[business-selection] New customer — creating session and showing menu');
-            const { error: insertError } = await insertCustomerSessionForBusinessSelection(
-                fromNumber,
-                onlyBiz,
-                null,
-                null,
-                null
-            );
-            if (insertError) {
-                console.error('[business-selection] Session insert error:', insertError.message);
-                return 'Sorry, something went wrong. Please try again.';
-            }
-            await sendMenuList(fromNumber, onlyBiz.business_name);
-            return '';
-        }
-        
-        // Check if message is a business selection (button payload or plain text)
-        let matchedBiz = null;
-        
-        // CASE 1: Button payload format (≤3 businesses)
-        // Format: ai_btn_2_biz_2_mama's_kitchen or biz_2_mama's_kitchen
-        if (message.includes('biz_')) {
-            const bizMatch = message.match(/biz_\d+_(.+)/);
-            if (bizMatch) {
-                const businessName = bizMatch[1].replace(/_/g, ' ');
-                console.log('[business-selection] Parsed business name from button:', businessName);
-                
-                matchedBiz = businesses.find(b => 
-                    b.business_name.toLowerCase() === businessName.toLowerCase()
-                );
-            }
-        }
-        
-        // CASE 2: Plain text business name (>3 businesses from interactive list)
-        // Format: "Kelewele Hub" or "Mama's Kitchen"
-        if (!matchedBiz) {
-            const trimmedMessage = message.trim();
-            console.log('[business-selection] Checking plain text business name:', trimmedMessage);
-            
-            matchedBiz = businesses.find(b => 
-                b.business_name.toLowerCase() === trimmedMessage.toLowerCase()
-            );
-            
-            if (matchedBiz) {
-                console.log('[business-selection] Matched business from plain text:', matchedBiz.business_name);
-            }
-        }
-        
-        // If we found a matching business, create session
-        if (matchedBiz) {
-            // CRITICAL: Delete ALL existing sessions first to prevent old session loading
-            console.log('[business-selection] Deleting all existing sessions for', fromNumber);
-            await resetSession(fromNumber);
-            
-            // Check for previous orders to get name and last order
-            const { data: prevOrders } = await supabase
-                .from('orders')
-                .select('customer_name, items, total_amount')
-                .eq('customer_phone', fromNumber)
-                .eq('business_name', matchedBiz.business_name)
-                .not('customer_name', 'is', null)
-                .order('created_at', { ascending: false })
-                .limit(1);
-
-            const prevName = prevOrders?.[0]?.customer_name || null;
-
-            let resolvedName = prevName;
-            if (!resolvedName) {
-                const { data: existingCustomer } = await supabase
-                    .from('customers')
-                    .select('full_name, first_name')
-                    .eq('phone', fromNumber)
-                    .maybeSingle();
-                resolvedName = existingCustomer?.full_name || existingCustomer?.first_name || null;
-            }
-
-            if (resolvedName) {
-                const lastOrderItems = prevOrders?.[0]?.items ?? null;
-                const lastOrderTotal = prevOrders?.[0]?.total_amount ?? null;
-
-                console.log('[business-selection] Creating session for', fromNumber, 'with business', matchedBiz.business_name);
-
-                const { data: bizSettings } = await supabase
-                    .from('business_settings')
-                    .select('is_open, open_time, close_time')
-                    .eq('business_name', matchedBiz.business_name)
-                    .maybeSingle();
-
-                if (!isBusinessOpen(bizSettings)) {
-                    const openTime = bizSettings?.open_time || '08:00';
-                    const closeTime = bizSettings?.close_time || '22:00';
-                    await sendWhatsApp(
-                        fromNumber,
-                        `Sorry, *${matchedBiz.business_name}* is currently closed 🔒\n\nOpening hours: ${openTime} - ${closeTime}\n\nPlease try again during opening hours!`
-                    );
-                    return '';
-                }
-
-                const { error: insertError } = await insertCustomerSessionForBusinessSelection(
-                    fromNumber,
-                    matchedBiz,
-                    resolvedName,
-                    lastOrderItems,
-                    lastOrderTotal
-                );
-
-                if (insertError) {
-                    console.error('[business-selection] Session insert error:', insertError.message);
-                    return 'Sorry, something went wrong. Please try again.';
-                }
-                console.log('[business-selection] Session created successfully');
-
-                return await sendReturningUserWelcomeAfterBusinessSelect(
-                    fromNumber,
-                    resolvedName,
-                    matchedBiz,
-                    lastOrderItems,
-                    lastOrderTotal
-                );
-            }
-
-            // New customer — let them browse, registration happens at checkout
-            console.log('[business-selection] New customer — creating session and showing menu');
-            const { error: insertError } = await insertCustomerSessionForBusinessSelection(
-                fromNumber,
-                matchedBiz,
-                null,
-                null,
-                null
-            );
-            if (insertError) {
-                console.error('[business-selection] Session insert error:', insertError.message);
-                return 'Sorry, something went wrong. Please try again.';
-            }
-            await sendMenuList(fromNumber, matchedBiz.business_name);
-            return '';
-        }
-        
-        // No match found - show business selection
+        // One business: no picker. Several: the message may be the choice.
+        const biz = businesses.length === 1 ? businesses[0] : matchBusiness(message, businesses);
+        if (biz) return startWithBusiness(fromNumber, biz);
         return await handleBusinessSelection(fromNumber);
     }
-    
+
+    // A reply to a numbered list sent because buttons could not be shown
+    const textChoice = session.pending_item?.text_choice;
+    if (textChoice) {
+        const rest = { ...session.pending_item };
+        delete rest.text_choice;
+        session.pending_item = Object.keys(rest).length ? rest : null;
+        const idx = parseTextChoice(message, textChoice.length);
+        if (idx !== null) message = 'ai_btn_0_' + textChoice[idx].id;
+    }
+
     // Handle WhatsApp Flow registration completion
     if (metadata.type === 'flow_register' || (typeof message === 'string' && message.startsWith('{"type":"flow_register"'))) {
         try {
@@ -496,121 +372,12 @@ async function processConversation(fromNumber, message, metadata = {}) {
             
             // Check if it's a business selection
             if (result.reply === '[BUSINESS_SELECTION]' && result.businessSlug) {
-                // Delete any existing session and process as new business selection
-                await resetSession(fromNumber);
-                
-                // Process the business selection
-                const idMatch = result.businessSlug.match(/^biz_(\d+)(?:_|$)/);
-                if (idMatch) {
-                    const bizId = parseInt(idMatch[1], 10);
-                    
-                    console.log('[business-selection] Looking for business id:', bizId);
-                    
-                    const { data: biz, error: bizLookupError } = await supabase
-                        .from('businesses')
-                        .select('id, business_name')
-                        .eq('id', bizId)
-                        .single();
-                    
-                    if (bizLookupError || !biz) {
-                        return "Sorry, I couldn't find that business. Please try again.";
-                    }
-                    
-                    const matchedBiz = biz;
-                    
-                    // Check for previous orders
-                    const { data: prevOrders } = await supabase
-                        .from('orders')
-                        .select('customer_name, items, total_amount')
-                        .eq('customer_phone', fromNumber)
-                        .eq('business_name', matchedBiz.business_name)
-                        .not('customer_name', 'is', null)
-                        .order('created_at', { ascending: false })
-                        .limit(1);
-
-                    const prevName = prevOrders?.[0]?.customer_name || null;
-
-                    let resolvedName = prevName;
-                    if (!resolvedName) {
-                        const { data: existingCustomer } = await supabase
-                            .from('customers')
-                            .select('full_name, first_name')
-                            .eq('phone', fromNumber)
-                            .maybeSingle();
-                        resolvedName = existingCustomer?.full_name || existingCustomer?.first_name || null;
-                    }
-
-                    if (resolvedName) {
-                        const lastOrderItems = prevOrders?.[0]?.items ?? null;
-                        const lastOrderTotal = prevOrders?.[0]?.total_amount ?? null;
-
-                        console.log('[business-selection] Creating session for', fromNumber, 'with business', matchedBiz.business_name);
-
-                        const { data: bizSettings } = await supabase
-                            .from('business_settings')
-                            .select('is_open, open_time, close_time')
-                            .eq('business_name', matchedBiz.business_name)
-                            .maybeSingle();
-
-                        if (!isBusinessOpen(bizSettings)) {
-                            const openTime = bizSettings?.open_time || '08:00';
-                            const closeTime = bizSettings?.close_time || '22:00';
-                            await sendWhatsApp(
-                                fromNumber,
-                                `Sorry, *${matchedBiz.business_name}* is currently closed 🔒\n\nOpening hours: ${openTime} - ${closeTime}\n\nPlease try again during opening hours!`
-                            );
-                            return '';
-                        }
-
-                        const { error: insertError } = await insertCustomerSessionForBusinessSelection(
-                            fromNumber,
-                            matchedBiz,
-                            resolvedName,
-                            lastOrderItems,
-                            lastOrderTotal
-                        );
-
-                        if (insertError) {
-                            console.error('[business-selection] Session insert error:', insertError.message);
-                            return "Sorry, something went wrong. Please try again.";
-                        }
-
-                        console.log('[business-selection] Session created successfully');
-
-                        return await sendReturningUserWelcomeAfterBusinessSelect(
-                            fromNumber,
-                            resolvedName,
-                            matchedBiz,
-                            lastOrderItems,
-                            lastOrderTotal
-                        );
-                    }
-
-                    // New customer — let them browse, registration happens at checkout
-                    console.log('[business-selection] New customer — creating session and showing menu');
-                    const { error: insertError } = await insertCustomerSessionForBusinessSelection(
-                        fromNumber,
-                        matchedBiz,
-                        null,
-                        null,
-                        null
-                    );
-                    if (insertError) {
-                        console.error('[business-selection] Session insert error:', insertError.message);
-                        return 'Sorry, something went wrong. Please try again.';
-                    }
-                    await sendMenuList(fromNumber, matchedBiz.business_name);
-                    return '';
-                }
-                
-                return "Sorry, I couldn't find that business. Please try again.";
+                const biz = matchBusiness(result.businessSlug, await listBusinesses());
+                if (!biz) return "Sorry, I couldn't find that business. Please try again.";
+                return startWithBusiness(fromNumber, biz);
             }
             break;
-            
-        case 'text_choice':
-            result = await handleTextChoice(session, message);
-            break;
-            
+
         case 'active_phase':
             result = await handleActivePhase(session, message, fromNumber);
             if (result.reply === '__PASSTHROUGH__') {
@@ -651,7 +418,10 @@ async function processConversation(fromNumber, message, metadata = {}) {
  */
 function describeIncoming(message) {
     const tapped = message.match(/^ai_btn_\d+_(.+)$/);
-    return tapped ? `[tapped: ${tapped[1].replace(/_/g, ' ')}]` : message;
+    if (tapped) return `[tapped: ${tapped[1].replace(/_/g, ' ')}]`;
+    const nav = message.match(/^nav:cats?:\d+:?(.*)$/);
+    if (nav) return `[opened: ${nav[1] || 'sections'}]`;
+    return message;
 }
 
 /**
@@ -664,8 +434,8 @@ async function deliverResult(result, sess, fromNumber) {
         if (result.cartCleared) {
             await sendWhatsApp(fromNumber, "🗑️ Cart cleared! Select new items from the menu below.");
         }
-        await sendMenuList(fromNumber, sess.business_name);
-        return { text: '', botText: '(sent the menu)' };
+        const sentMenu = await sendMenuList(fromNumber, sess.business_name);
+        return { text: '', botText: sentMenu };
     }
 
     if (result.reply === '[INTERACTIVE_SENT]') {
@@ -685,8 +455,7 @@ async function deliverResult(result, sess, fromNumber) {
         const sent = await sendInteractiveButtons(fromNumber, buttonHeader, result.buttons);
 
         if (!sent) {
-            sess.awaiting_text_choice = true;
-            sess.text_choice_options = result.buttons;
+            sess.pending_item = { ...(sess.pending_item || {}), text_choice: result.buttons };
             await saveSession(sess);
 
             return { text: buildNumberedTextList(buttonHeader, result.buttons), botText };
@@ -698,34 +467,7 @@ async function deliverResult(result, sess, fromNumber) {
     return { text: result.reply || '', botText: result.reply || null };
 }
 
-/**
- * Handle text choice (fallback from failed buttons)
- */
-async function handleTextChoice(session, message) {
-    const options = session.text_choice_options || [];
-    const choiceIndex = parseTextChoice(message, options.length);
-    
-    if (choiceIndex === null) {
-        return {
-            reply: `Please reply with a number from 1 to ${options.length}.`,
-            buttons: null,
-            session
-        };
-    }
-    
-    // Get the selected option
-    const selected = options[choiceIndex];
-    
-    // Clear awaiting flag
-    session.awaiting_text_choice = false;
-    session.text_choice_options = null;
-    
-    // Process as button payload
-    const buttonPayload = `ai_btn_0_${selected.id}`;
-    return await handleButtonPayload(session, buttonPayload);
-}
-
-const MENU_REQUEST = /^(menu|show menu|see menu|view menu|food|what do you have|what do you sell|wetin you get|wetin dey)[\s?!.]*$/;
+const MENU_REQUEST = /^(menu|show menu|see menu|view menu|food|products|catalogue|catalog|price list|list|items|what do you have|what do you sell|wetin you get|wetin dey)[\s?!.]*$/;
 const STATUS_REQUEST = /^status$|\border status\b|\bwhere('?s| is)? my (order|food)\b|\bwheres my (order|food)\b|\btrack (my )?order\b|\bhow long (will|for) (my )?(order|food)\b/;
 const CHECKOUT_REQUEST = /^(checkout|done|order|place order|thats all|that'?s all|that is all|i'?m done|finish)[\s!.]*$|\bcheck ?out\b|\bplace (the |my )?order\b|\bthat'?s all\b|\bthats all\b/;
 
@@ -792,6 +534,23 @@ async function handleIdleBrowsing(session, message, fromNumber) {
         return statusReply(session, fromNumber);
     }
 
+    // Taps on "More" and on a section in the menu list
+    const nav = message.match(/^nav:(cats|cat):(\d+):?(.*)$/);
+    if (nav) {
+        const sent = await sendMenuList(fromNumber, session.business_name,
+            nav[1] === 'cat' ? { category: nav[3], page: nav[2] } : { page: nav[2] });
+        setPhase(session, PHASES.BROWSING);
+        return { reply: '[INTERACTIVE_SENT]', historyText: sent, session };
+    }
+
+    if (message.startsWith('📍')) {
+        return {
+            reply: "Thanks for the location 📍 I'll ask for your delivery address at checkout — share it again then.",
+            buttons: null,
+            session
+        };
+    }
+
     const menuItems = await getMenu(session.business_name);
     const found = findMenuMentions(message, menuItems);
     const mentionsItems = found.matches.length > 0 || found.ambiguous.length > 0;
@@ -823,6 +582,14 @@ async function handleIdleBrowsing(session, message, fromNumber) {
         return askQuantity(session, listItem);
     }
 
+    // A section name typed out ("drinks")
+    const sectionName = [...new Set(menuItems.map(m => String(m.category || '').trim()).filter(Boolean))]
+        .find(name => name.toLowerCase() === msgLower);
+    if (sectionName) {
+        const sent = await sendMenuList(fromNumber, session.business_name, { category: sectionName });
+        return { reply: '[INTERACTIVE_SENT]', historyText: sent, session };
+    }
+
     // ═══════════════════════════════════════════════════════════
     // QUESTIONS WE CAN ANSWER WITHOUT AI
     // ═══════════════════════════════════════════════════════════
@@ -841,7 +608,8 @@ async function handleIdleBrowsing(session, message, fromNumber) {
     // PLAIN ORDERS: "2 jollof and 1 kelewele", "abeg waakye two"
     // ═══════════════════════════════════════════════════════════
 
-    const plainOrder = mentionsItems && found.unusedNumbers === 0 && !isModification(message) &&
+    // ("sugar" is a product in a grocery shop, so only words outside item names count as changes)
+    const plainOrder = mentionsItems && found.unusedNumbers === 0 && !isModification(found.leftoverText) &&
         (isRequest(message) || (found.leftover <= 2 && !isQuestion(message)));
     if (plainOrder) {
         return orderFromMentions(session, found, fromNumber);
@@ -857,7 +625,7 @@ async function handleIdleBrowsing(session, message, fromNumber) {
     }
 
     // AI unavailable: fall back to what the text clearly says.
-    if (mentionsItems && !isQuestion(message) && !isModification(message)) {
+    if (mentionsItems && !isQuestion(message) && !isModification(found.leftoverText)) {
         return orderFromMentions(session, found, fromNumber);
     }
 
@@ -1030,18 +798,38 @@ async function startCheckout(session, fromNumber) {
         };
     }
 
+    // Minimum order amount set by the vendor
+    const business = await getBusiness(session.business_name);
+    const minOrder = parseFloat(business?.min_order_amount) || 0;
+    const total = cartTotal(session.cart);
+    if (minOrder > 0 && total < minOrder) {
+        return {
+            reply: `The minimum order at *${session.business_name}* is GHS ${minOrder.toFixed(2)}. Your cart is GHS ${total.toFixed(2)} — add GHS ${(minOrder - total).toFixed(2)} more to check out. Type *menu* to add items.`,
+            buttons: null,
+            session
+        };
+    }
+
     // Check for active order
     const activeOrder = await checkActiveOrder(fromNumber, session.business_name);
 
     if (activeOrder) {
-        const buttons = [
-            { id: 'check_status', title: 'Check Status' },
-            { id: 'cancel_and_reorder', title: 'Cancel & Reorder' },
-            { id: 'keep_order', title: 'Keep My Order' }
-        ];
+        // Only a pending order can still be cancelled
+        const buttons = activeOrder.status === 'pending'
+            ? [
+                { id: 'check_status', title: 'Check Status' },
+                { id: 'cancel_and_reorder', title: 'Cancel & Reorder' },
+                { id: 'keep_order', title: 'Keep My Order' }
+            ]
+            : [
+                { id: 'check_status', title: 'Check Status' },
+                { id: 'keep_order', title: 'Keep My Order' }
+            ];
 
         return {
-            reply: "You already have an active order with us!",
+            reply: activeOrder.status === 'pending'
+                ? "You already have an active order with us!"
+                : "You already have an order being prepared. You can order again once it's done.",
             buttons,
             session
         };
@@ -1244,14 +1032,15 @@ async function resetSession(fromNumber) {
  * Handle business selection (no session yet)
  */
 async function handleBusinessSelection(fromNumber) {
-    // Get all registered businesses
-    const { data: businesses } = await supabase
-        .from('registered_businesses')
-        .select('*')
-        .order('business_name', { ascending: true });
-    
-    if (!businesses || businesses.length === 0) {
+    const businesses = await listBusinesses();
+
+    if (businesses.length === 0) {
         return "No businesses are currently available. Please try again later.";
+    }
+
+    // Only one business: go straight to it
+    if (businesses.length === 1) {
+        return startWithBusiness(fromNumber, businesses[0]);
     }
     
     // If 3 or fewer businesses, use buttons
@@ -1298,62 +1087,116 @@ async function handleBusinessSelection(fromNumber) {
     return bizList + 'Reply with the number or name of the business';
 }
 
+// A WhatsApp list holds at most 10 rows in total.
+const LIST_ROWS = 10;
+
+function groupByCategory(items) {
+    const groups = new Map();
+    for (const item of items) {
+        const category = String(item.category || '').trim() || 'Other';
+        if (!groups.has(category)) groups.set(category, []);
+        groups.get(category).push(item);
+    }
+    return groups;
+}
+
+function itemRow(item, i) {
+    return {
+        id: 'item_' + i + '_' + item.item_name.replace(/\s+/g, '_').toLowerCase(),
+        title: item.item_name.slice(0, 24),
+        description: ('GHS ' + parseFloat(item.item_price).toFixed(2) +
+            (item.item_description ? ' - ' + item.item_description : '')).slice(0, 72)
+    };
+}
+
 /**
- * Send menu list
+ * Up to 10 rows fit; longer lists show 9 and a "More" row that opens the next page.
  */
-async function sendMenuList(fromNumber, businessName) {
-    const { data: menuItems } = await supabase
-        .from('menus')
-        .select('*')
-        .eq('business_name', businessName)
-        .eq('available', true);
-    
-    if (!menuItems || menuItems.length === 0) {
+function pageOf(rows, page, moreId) {
+    if (page === 0 && rows.length <= LIST_ROWS) return rows;
+    const start = page * (LIST_ROWS - 1);
+    const shown = rows.slice(start, start + LIST_ROWS - 1);
+    const left = rows.length - (start + shown.length);
+    if (left > 0) shown.push({ id: moreId, title: 'More ➡️', description: `${left} more` });
+    return shown;
+}
+
+/**
+ * Send the menu / product list. Small catalogues are one list; bigger ones are
+ * browsed by category. Navigation rows carry ids the customer's tap sends back:
+ *   nav:cats:<page>              the category list
+ *   nav:cat:<page>:<category>    one category's items
+ * Returns a short description of what was sent, for the chat history.
+ */
+async function sendMenuList(fromNumber, businessName, view = {}) {
+    const menuItems = await getMenu(businessName);
+
+    if (menuItems.length === 0) {
         await sendWhatsApp(fromNumber, 'No menu items available right now. Please try again later.');
-        return;
+        return '(no items available)';
     }
-    
-    // Build interactive list sections (max 10 items per section)
-    const sections = [];
-    const itemsPerSection = 10;
-    
-    for (let i = 0; i < menuItems.length; i += itemsPerSection) {
-        const sectionItems = menuItems.slice(i, i + itemsPerSection);
-        const rows = sectionItems.map((item, idx) => {
-            const globalIdx = i + idx;
-            return {
-                id: 'item_' + globalIdx + '_' + item.item_name.replace(/\s+/g, '_').toLowerCase(),
-                title: item.item_name.slice(0, 24),
-                description: ('GHS ' + parseFloat(item.item_price).toFixed(2) + 
-                    (item.item_description ? ' - ' + item.item_description : '')).slice(0, 72)
-            };
-        });
-        
-        sections.push({
-            title: menuItems.length > itemsPerSection ? 
-                'Menu (Part ' + (Math.floor(i / itemsPerSection) + 1) + ')' : 
-                'Menu Items',
-            rows: rows
-        });
+
+    const profile = await getProfile(businessName);
+    const groups = groupByCategory(menuItems);
+    const header = `📋 *${businessName} — ${profile.catalogTitle}*`;
+    const page = Math.max(parseInt(view.page, 10) || 0, 0);
+
+    let body;
+    let sectionTitle;
+    let rows;
+    let shownItems = [];
+    let described;
+
+    // One list of items: a chosen category, a single category, or a small catalogue
+    const category = view.category != null ? view.category
+        : groups.size === 1 ? [...groups.keys()][0]
+            : null;
+    if (category != null || menuItems.length <= LIST_ROWS) {
+        const items = category != null && menuItems.length > LIST_ROWS ? (groups.get(category) || []) : menuItems;
+        const inCategory = category != null && menuItems.length > LIST_ROWS && groups.size > 1;
+        rows = pageOf(items.map(itemRow), page, `nav:cat:${page + 1}:${category ?? ''}`);
+        const itemRows = rows.filter(r => !r.id.startsWith('nav:')).length;
+        shownItems = items.slice(page * (LIST_ROWS - 1), page * (LIST_ROWS - 1) + itemRows);
+        sectionTitle = (inCategory ? category
+            : menuItems.length > LIST_ROWS || profile.type !== 'food' ? profile.catalogTitle : 'Menu Items').slice(0, 24);
+        body = inCategory
+            ? `${header}\n\n*${category}*${page > 0 ? ` (page ${page + 1})` : ''}\n\nPick an item, or type what you need.`
+            : `${header}\n\n${profile.menuIntro}`;
+        described = inCategory ? `(sent the ${category} list)` : '(sent the menu)';
+    } else {
+        // Many items in several categories: list the categories first
+        const categoryRows = [...groups.entries()].map(([name, items]) => ({
+            id: `nav:cat:0:${name}`,
+            title: name.slice(0, 24),
+            description: `${items.length} item${items.length === 1 ? '' : 's'}`
+        }));
+        rows = pageOf(categoryRows, page, `nav:cats:${page + 1}`);
+        sectionTitle = 'Sections';
+        body = `${header}\n\nPick a section, or just type what you need (e.g. *${profile.example}*).`;
+        described = `(sent the sections: ${[...groups.keys()].join(', ')})`;
     }
-    
+
     const listSent = await sendInteractiveList(
         fromNumber,
-        `📋 *${businessName} — Menu*\n\nBrowse our items below and select what you'd like to order!`,
-        'View Menu',
-        sections
+        body,
+        `View ${profile.catalogTitle}`,
+        [{ title: sectionTitle, rows }]
     );
-    
+
     if (!listSent) {
-        // Fallback to text menu
-        let text = `📋 *${businessName} — Menu*\n\n`;
-        menuItems.forEach((item, i) => {
-            text += `${i + 1}. ${item.item_name} — GHS ${parseFloat(item.item_price).toFixed(2)}\n`;
-            if (item.item_description) text += `   ${item.item_description}\n`;
-        });
-        text += '\nReply with the item name or number to order.';
+        // Fallback to text, kept well under WhatsApp's message length limit
+        let text = `${header}\n\n`;
+        const lines = shownItems.length > 0
+            ? shownItems.map(item => `• ${item.item_name} — GHS ${parseFloat(item.item_price).toFixed(2)}`)
+            : menuItems.map(item => `• ${item.item_name} — GHS ${parseFloat(item.item_price).toFixed(2)}`);
+        for (const line of lines) {
+            if (text.length + line.length > 3500) { text += '…and more\n'; break; }
+            text += line + '\n';
+        }
+        text += `\nReply with what you'd like, e.g. *${profile.example}*.`;
         await sendWhatsApp(fromNumber, text);
     }
+    return described;
 }
 
 module.exports = {

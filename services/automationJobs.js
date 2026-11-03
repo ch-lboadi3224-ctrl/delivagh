@@ -1,6 +1,7 @@
 const supabase = require('./supabase');
 const { sendWhatsApp } = require('./whatsappSend');
 const { firstItemLabelFromOrderItems } = require('./orderHelpers');
+const { getProfile } = require('./businessProfile');
 
 const FEEDBACK_AFTER_MS = 30 * 60 * 1000;
 const CART_ABANDON_MS = 12 * 60 * 60 * 1000;
@@ -24,10 +25,14 @@ async function runFeedbackPrompts() {
     if (error || !orders?.length) return;
 
     for (const order of orders) {
-        const label = firstItemLabelFromOrderItems(order.items);
+        // Food: "How was the *Waakye*?"; other shops: "How was your order from *Shop*?"
+        const profile = await getProfile(order.business_name);
+        const subject = profile.type === 'food'
+            ? `the *${firstItemLabelFromOrderItems(order.items)}*`
+            : `your order from *${order.business_name}*`;
         const shortId = order.id.substring(0, 8).toUpperCase();
         const text =
-            `DelivaGH: How was the *${label}*? Give us a rating from *1* to *5*! (Order #${shortId})\n\n` +
+            `DelivaGH: How was ${subject}? Give us a rating from *1* to *5*! (Order #${shortId})\n\n` +
             'Reply with a single number only.';
 
         // Marked as sent even if sending fails (e.g. outside WhatsApp's 24-hour window),
