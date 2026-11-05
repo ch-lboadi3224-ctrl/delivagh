@@ -20,7 +20,7 @@ const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', {
 Object.assign(process.env, {
   PORT: String(PORT), NODE_ENV: 'test',
   SUPABASE_URL: 'https://fake.supabase.test', SUPABASE_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'service',
-  GROQ_API_KEY: 'g1', GROQ_API_KEY_2: 'g2', CEREBRAS_API_KEY: 'c', GOOGLE_AI_KEY: 'gem',
+  GROQ_API_KEY: 'g1', GROQ_API_KEY_2: 'g2', GOOGLE_AI_KEY: 'gem',
   KORA_SECRET_KEY: 'kora-secret', KORA_WEBHOOK_URL: 'https://x.test/kora/webhook',
   PAYSTACK_SECRET_KEY: 'pay-secret', META_ACCESS_TOKEN: 'meta', META_PHONE_NUMBER_ID: '1000',
   META_WEBHOOK_VERIFY_TOKEN: 'verify', ADMIN_SECRET_KEY: 'admin-key', WHATSAPP_FLOW_ID: 'flow1',
@@ -183,7 +183,7 @@ function externalHandler(url, method, body) {
     if (body && body.to && body.type === 'interactive') lastInteractive[body.to] = body.interactive;
     return { status: 200, data: { messages: [{ id: 'wamid.' + (++wamid) }], success: true } };
   }
-  if (u.hostname === 'api.groq.com' || u.hostname === 'api.cerebras.ai') {
+  if (u.hostname === 'api.groq.com') {
     const msgs = (body && body.messages) || [];
     const prompt = msgs.map(m => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('|');
     log.push({ kind: 'ai', host: u.hostname, model: body && body.model, promptChars: prompt.length, promptHash: crypto.createHash('sha1').update(prompt.replace(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/g, '')).digest('hex').slice(0, 12) });

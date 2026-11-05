@@ -14,9 +14,9 @@ const groq2 = process.env.GROQ_API_KEY_2 ? new Groq({
     maxRetries: 1
 }) : null;
 
-// Providers retire models; override with GROQ_MODEL / CEREBRAS_MODEL without a code change.
+// Providers retire models; override with GROQ_MODEL / CF_AI_MODEL without a code change.
 const GROQ_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
-const CEREBRAS_MODEL = process.env.CEREBRAS_MODEL || 'gpt-oss-120b';
+const CF_AI_MODEL = process.env.CF_AI_MODEL || '@cf/openai/gpt-oss-120b';
 
 const MAX_BUSINESS_CONTEXT_CHARS = 1500;
 
@@ -41,31 +41,40 @@ async function callGroqClient(client, messages, json) {
     return response.choices[0].message.content;
 }
 
-// ── CEREBRAS FALLBACK FUNCTION ──
-async function callCerebras(messages, json) {
+// ── CLOUDFLARE WORKERS AI FALLBACK ──
+// Same model as Groq on separate infrastructure, so a Groq outage does not take both down.
+// Uses the native Responses-style endpoint: Cloudflare's OpenAI-compatible endpoint
+// sometimes leaks gpt-oss reasoning into the reply and garbles the JSON.
+async function callWorkersAI(messages, json) {
     const response = await fetch(
-        'https://api.cerebras.ai/v1/chat/completions',
+        `https://api.cloudflare.com/client/v4/accounts/${process.env.CF_ACCOUNT_ID}/ai/run/${CF_AI_MODEL}`,
         {
             method: 'POST',
             headers: {
-                'Authorization': `Bearer ${process.env.CEREBRAS_API_KEY}`,
+                'Authorization': `Bearer ${process.env.CF_API_TOKEN}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
-                model: CEREBRAS_MODEL,
-                messages,
-                max_tokens: 1500,
+                input: messages,
+                max_output_tokens: 1500,
                 temperature: 0.2,
-                ...(/gpt-oss/.test(CEREBRAS_MODEL) ? { reasoning_effort: 'low' } : {}),
-                ...(json ? { response_format: { type: 'json_object' } } : {})
+                ...(/gpt-oss/.test(CF_AI_MODEL) ? { reasoning: { effort: 'low' } } : {}),
+                ...(json ? { text: { format: { type: 'json_object' } } } : {})
             }),
             signal: AbortSignal.timeout(20000)
         }
     );
 
     const data = await response.json();
-    if (!response.ok) throw new Error(`Cerebras API error: ${JSON.stringify(data)}`);
-    return data.choices[0].message.content;
+    if (!response.ok || data.success === false) throw new Error(`Workers AI error ${response.status}: ${JSON.stringify(data.errors || data)}`);
+    const reply = (data.result?.output || [])
+        .filter(o => o.type === 'message')
+        .flatMap(o => o.content || [])
+        .filter(c => c.type === 'output_text')
+        .map(c => c.text)
+        .join('');
+    if (!reply) throw new Error('Workers AI returned empty response');
+    return reply;
 }
 
 // ── GEMINI FALLBACK FUNCTION ──
@@ -109,7 +118,7 @@ async function callAI(messages, { json = false } = {}) {
     const providers = [
         ['Groq', () => callGroqClient(groq, messages, json)],
         ...(groq2 ? [['Groq 2', () => callGroqClient(groq2, messages, json)]] : []),
-        ['Cerebras', () => callCerebras(messages, json)],
+        ...(process.env.CF_ACCOUNT_ID && process.env.CF_API_TOKEN ? [['Workers AI', () => callWorkersAI(messages, json)]] : []),
         ['Gemini', () => callGemini(messages, json)],
     ];
     for (const [name, call] of providers) {
@@ -119,7 +128,7 @@ async function callAI(messages, { json = false } = {}) {
             console.log(`[ai] ${name} failed: ${e.status || ''} ${String(e.message).slice(0, 120)}`);
         }
     }
-    console.error('[ai] All providers failed (Groq 1, Groq 2, Cerebras, Gemini)');
+    console.error('[ai] All providers failed (Groq 1, Groq 2, Workers AI, Gemini)');
     return null;
 }
 
