@@ -443,7 +443,7 @@
     "interactive": {
      "type": "button",
      "body": {
-      "text": "Got it! 2x Jollof Rice added.\n\n🛒 Cart total: GHS 60.00\n\nAny special instructions?"
+      "text": "Got it! 2x Jollof Rice added.\n\n🛒 *Your cart*\n2x Jollof Rice - GHS 60.00\n──────────\nTotal: GHS 60.00\n\nAny special instructions?"
      },
      "action": {
       "buttons": [
@@ -482,7 +482,7 @@
      "customer_phone": "whatsapp:+233200000001",
      "business_name": "Mama Kitchen",
      "role": "assistant",
-     "content": "Got it! 2x Jollof Rice added.\n\n🛒 Cart total: GHS 60.00\n\nAny special instructions?\n[buttons: No thanks / Add note]",
+     "content": "Got it! 2x Jollof Rice added.\n\n🛒 *Your cart*\n2x Jollof Rice - GHS 60.00\n──────────\nTotal: GHS 60.00\n\nAny special instructions?\n[buttons: No thanks / Add note]",
      "created_at": "<ts>"
     }
    ]
@@ -969,7 +969,7 @@
     "interactive": {
      "type": "button",
      "body": {
-      "text": "Got it! 1x Waakye added.\n\n🛒 Cart total: GHS 85.00\n\nAny special instructions?"
+      "text": "Got it! 1x Waakye added.\n\n🛒 *Your cart*\n2x Jollof Rice - GHS 60.00\n1x Waakye - GHS 25.00\n──────────\nTotal: GHS 85.00\n\nAny special instructions?"
      },
      "action": {
       "buttons": [
@@ -1008,7 +1008,7 @@
      "customer_phone": "whatsapp:+233200000001",
      "business_name": "Mama Kitchen",
      "role": "assistant",
-     "content": "Got it! 1x Waakye added.\n\n🛒 Cart total: GHS 85.00\n\nAny special instructions?\n[buttons: No thanks / Add note]",
+     "content": "Got it! 1x Waakye added.\n\n🛒 *Your cart*\n2x Jollof Rice - GHS 60.00\n1x Waakye - GHS 25.00\n──────────\nTotal: GHS 85.00\n\nAny special instructions?\n[buttons: No thanks / Add note]",
      "created_at": "<ts>"
     }
    ]
@@ -3572,6 +3572,14 @@
     [
      "id",
      "eq.00000000-0000-4000-8000-000000000092"
+    ],
+    [
+     "status",
+     "in.(pending,confirmed)"
+    ],
+    [
+     "payment_status",
+     "neq.paid"
     ]
    ],
    "set": {
@@ -3735,7 +3743,7 @@
      "customer_phone": "whatsapp:+233200000001",
      "business_name": "Mama Kitchen",
      "role": "assistant",
-     "content": "Sorry, your order can no longer be cancelled as the vendor has already confirmed it. Please contact the vendor directly.",
+     "content": "That order is already cancelled.",
      "created_at": "<ts>"
     }
    ]
@@ -3749,7 +3757,7 @@
     "to": "233200000001",
     "type": "text",
     "text": {
-     "body": "Sorry, your order can no longer be cancelled as the vendor has already confirmed it. Please contact the vendor directly."
+     "body": "That order is already cancelled."
     }
    }
   },
@@ -3766,7 +3774,7 @@
      "business_name": "Mama Kitchen",
      "outcome": "replied",
      "skip_reason": null,
-     "reply_preview": "Sorry, your order can no longer be cancelled as the vendor has already confirmed it. Please contact the vendor directly.",
+     "reply_preview": "That order is already cancelled.",
      "error_message": null,
      "meta_timestamp": "<ts>"
     }
@@ -4302,7 +4310,7 @@
     "interactive": {
      "type": "button",
      "body": {
-      "text": "Got it! 3x Kebab added.\n\n🛒 Cart total: GHS 45.00\n\nAny special instructions?"
+      "text": "Got it! 3x Kebab added.\n\n🛒 *Your cart*\n3x Kebab - GHS 45.00\n──────────\nTotal: GHS 45.00\n\nAny special instructions?"
      },
      "action": {
       "buttons": [
@@ -4341,7 +4349,7 @@
      "customer_phone": "whatsapp:+233240000002",
      "business_name": "Kofi Grill",
      "role": "assistant",
-     "content": "Got it! 3x Kebab added.\n\n🛒 Cart total: GHS 45.00\n\nAny special instructions?\n[buttons: No thanks / Add note]",
+     "content": "Got it! 3x Kebab added.\n\n🛒 *Your cart*\n3x Kebab - GHS 45.00\n──────────\nTotal: GHS 45.00\n\nAny special instructions?\n[buttons: No thanks / Add note]",
      "created_at": "<ts>"
     }
    ]
@@ -6489,7 +6497,7 @@
     "interactive": {
      "type": "button",
      "body": {
-      "text": "Got it! 1x Jollof Rice added.\n\n🛒 Cart total: GHS 30.00\n\nAny special instructions?"
+      "text": "Got it! 1x Jollof Rice added.\n\n🛒 *Your cart*\n1x Jollof Rice - GHS 30.00\n──────────\nTotal: GHS 30.00\n\nAny special instructions?"
      },
      "action": {
       "buttons": [
@@ -6528,7 +6536,7 @@
      "customer_phone": "whatsapp:+233200000003",
      "business_name": "Mama Kitchen",
      "role": "assistant",
-     "content": "Got it! 1x Jollof Rice added.\n\n🛒 Cart total: GHS 30.00\n\nAny special instructions?\n[buttons: No thanks / Add note]",
+     "content": "Got it! 1x Jollof Rice added.\n\n🛒 *Your cart*\n1x Jollof Rice - GHS 30.00\n──────────\nTotal: GHS 30.00\n\nAny special instructions?\n[buttons: No thanks / Add note]",
      "created_at": "<ts>"
     }
    ]
@@ -8875,7 +8883,7 @@
     "customer_phone": "whatsapp:+233200000001",
     "business_name": "Mama Kitchen",
     "role": "assistant",
-    "content": "Sorry, your order can no longer be cancelled as the vendor has already confirmed it. Please contact the vendor directly."
+    "content": "That order is already cancelled."
    },
    {
     "id": "00000000-0000-4000-8000-000000000110",
@@ -8923,7 +8931,7 @@
     "customer_phone": "whatsapp:+233240000002",
     "business_name": "Kofi Grill",
     "role": "assistant",
-    "content": "Got it! 3x Kebab added.\n\n🛒 Cart total: GHS 45.00\n\nAny special instructions?\n[buttons: No thanks / Add note]"
+    "content": "Got it! 3x Kebab added.\n\n🛒 *Your cart*\n3x Kebab - GHS 45.00\n──────────\nTotal: GHS 45.00\n\nAny special instructions?\n[buttons: No thanks / Add note]"
    },
    {
     "id": "00000000-0000-4000-8000-000000000122",
@@ -9123,7 +9131,7 @@
     "customer_phone": "whatsapp:+233200000003",
     "business_name": "Mama Kitchen",
     "role": "assistant",
-    "content": "Got it! 1x Jollof Rice added.\n\n🛒 Cart total: GHS 30.00\n\nAny special instructions?\n[buttons: No thanks / Add note]"
+    "content": "Got it! 1x Jollof Rice added.\n\n🛒 *Your cart*\n1x Jollof Rice - GHS 30.00\n──────────\nTotal: GHS 30.00\n\nAny special instructions?\n[buttons: No thanks / Add note]"
    },
    {
     "id": "00000000-0000-4000-8000-000000000180",
@@ -9941,7 +9949,7 @@
     "business_name": "Mama Kitchen",
     "outcome": "replied",
     "skip_reason": null,
-    "reply_preview": "Sorry, your order can no longer be cancelled as the vendor has already confirmed it. Please contact the vendor directly.",
+    "reply_preview": "That order is already cancelled.",
     "error_message": null,
     "meta_timestamp": "<ts>"
    },

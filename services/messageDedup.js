@@ -37,7 +37,7 @@ async function checkAndMarkProcessed(messageId) {
     if (!messageId) return true; // no id → can't dedup, process it
 
     // Kick off cleanup (throttled internally)
-    cleanupOldRecords().catch(() => {});
+    require('./runtime').background(cleanupOldRecords());
 
     try {
         const { error } = await supabase

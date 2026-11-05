@@ -273,11 +273,25 @@ const self = module.exports = {
     await t.location(p, 5.6, -0.18, 'Home');
     check('location at quantity is not read as a number', cart(p) === '' && sess(p).phase === 'item_qty' && /Thanks for the location/.test(lastBot(p)), cart(p) + ' / ' + lastBot(p));
 
-    t.note('cancel & reorder only while pending');
+    t.note('second order while one is being prepared; cancelling only before preparing');
     p = P();
-    t.db.orders.push({ id: 'prep-1', customer_phone: wa(p), customer_name: 'Kofi Test', business_name: 'Mama Kitchen', items: '1x Waakye - GHS 25.00', total_amount: 25, status: 'preparing', created_at: new Date().toISOString() });
-    await t.text(p, 'hi'); await t.choose(p, /no, see menu/i); await t.text(p, '1 waakye'); await t.choose(p, /no thanks/i); await t.text(p, 'checkout');
-    check('no Cancel & Reorder for an order being prepared', /being prepared/.test(lastBot(p)) && !/Cancel & Reorder/.test(lastBot(p)), lastBot(p));
+    t.db.orders.push({ id: 'prep-1', customer_phone: wa(p), customer_name: 'Kofi Test', business_name: 'Mama Kitchen', items: '1x Waakye - GHS 25.00', total_amount: 25, status: 'preparing', payment_status: 'unpaid', created_at: new Date().toISOString() });
+    await t.text(p, 'hi'); await t.choose(p, /no, see menu/i); await t.text(p, '1 waakye');
+    check('adding shows the whole cart', /Your cart/.test(lastBot(p)) && /1x Waakye - GHS 25\.00/.test(lastBot(p)) && /Total: GHS 25\.00/.test(lastBot(p)), lastBot(p));
+    await t.choose(p, /no thanks/i); await t.text(p, 'cancel');
+    check('too late once preparing, with vendor contact', /too late to cancel/.test(lastBot(p)) && /contact \*Mama Kitchen\* on \*\d+\*/.test(lastBot(p)) && /clear your cart/.test(lastBot(p)), lastBot(p));
+    check('order untouched by "cancel"', t.db.orders.find(o => o.id === 'prep-1').status === 'preparing', t.db.orders.find(o => o.id === 'prep-1').status);
+    await t.choose(p, /keep cart/i);
+    check('cart kept', cart(p) === '1x Waakye', cart(p));
+    await t.text(p, 'status');
+    check('status shows order number and money with 2 decimals', /Order #PREP-1: \*PREPARING\*/.test(lastBot(p)) && /Total: GHS 25\.00/.test(lastBot(p)), lastBot(p));
+    await t.text(p, 'checkout');
+    check('can check out a second order', /Order summary/.test(lastBot(p)) && /new, separate order/.test(lastBot(p)), lastBot(p));
+    t.db.orders.find(o => o.id === 'prep-1').status = 'confirmed';
+    await t.text(p, 'cancel');
+    check('confirmed order can still be cancelled', /What would you like to cancel/.test(lastBot(p)), lastBot(p));
+    await t.choose(p, /cancel order/i);
+    check('order cancelled, cart kept', t.db.orders.find(o => o.id === 'prep-1').status === 'cancelled' && cart(p) === '1x Waakye', t.db.orders.find(o => o.id === 'prep-1').status + ' / ' + cart(p));
     t.db.orders.find(o => o.id === 'prep-1').status = 'delivered';
 
     t.note('closed shop and single-shop greeting');

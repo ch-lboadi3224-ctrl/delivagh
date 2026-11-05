@@ -11,6 +11,7 @@ const koraWebhookRoutes = require('./routes/koraWebhook');
 const requireAdmin = require('./middleware/requireAdmin');
 const requireVendor = require('./middleware/requireVendor');
 const { startFeedbackScheduler } = require('./services/automationJobs');
+const runtime = require('./services/runtime');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -87,7 +88,8 @@ async function testDB() {
         console.log('Supabase connected successfully!');
     }
 }
-testDB();
+// Workers does not allow network calls at load time.
+if (!runtime.IS_WORKERS) testDB();
 
 app.get('/webhook', (req, res) => {
   const mode = req.query['hub.mode'];
@@ -438,7 +440,6 @@ async function handleCreateVendor(req, res) {
         }
         if (authUserId) {
             await adminSupabase.auth.admin.deleteUser(authUserId).catch(() => { });
-            webhookLimiter
         }
         return res.status(500).json({ error: e.message || 'Vendor creation failed.' });
     }
@@ -503,5 +504,6 @@ app.use((err, req, res, next) => {
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
     console.log('Server running on port ' + PORT);
-    startFeedbackScheduler();
+    // On Workers a cron trigger runs the rating prompts instead (worker.js).
+    if (!runtime.IS_WORKERS) startFeedbackScheduler();
 });

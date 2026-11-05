@@ -4,6 +4,7 @@ const router = express.Router();
 const { dispatchMetaIncomingMessage, collectWhatsAppTextMessagesFromPayload, notifyCustomer, broadcastMessage, updateSettings, resyncBusinesses } = require('../controllers/whatsappController');
 const requireAdmin = require('../middleware/requireAdmin');
 const requireVendor = require('../middleware/requireVendor');
+const runtime = require('../services/runtime');
 
 const WEBHOOK_VERIFY_TOKEN = process.env.META_WEBHOOK_VERIFY_TOKEN || 'delivagh_webhook_token';
 
@@ -25,7 +26,22 @@ router.get('/webhook', (req, res) => {
 
 // ── META WEBHOOK - RECEIVE MESSAGES ──
 router.post('/webhook', express.json(), async (req, res) => {
-    // Always respond 200 immediately so Meta doesn't retry
+    // Workers: queue first, then acknowledge. If queueing fails Meta gets a 500 and retries.
+    if (runtime.enqueueInbound) {
+        try {
+            const items = await collectWhatsAppTextMessagesFromPayload(req.body);
+            for (const item of items) {
+                console.log('Meta message from ' + item.fromNumber + ': ' + (item.type === 'image' ? '[Image]' : item.incomingMsg));
+                await runtime.enqueueInbound(item.fromNumber, item);
+            }
+            return res.status(200).send('OK');
+        } catch (e) {
+            console.error('Webhook queueing error:', e.message, e.stack);
+            return res.status(500).send('retry');
+        }
+    }
+
+    // Node: always respond 200 immediately so Meta doesn't retry
     res.status(200).send('OK');
 
     try {

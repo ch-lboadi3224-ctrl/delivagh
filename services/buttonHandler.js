@@ -7,7 +7,7 @@
 
 const supabase = require('./supabase');
 const { setPhase, PHASES, buildCartSummary } = require('./phaseRouter');
-const { placeOrder } = require('./orderHandler');
+const { placeOrder, getActiveOrders, canCustomerCancel, cancelOrderForCustomer, tooLateToCancelText, formatActiveOrders } = require('./orderHandler');
 const { getProfile } = require('./businessProfile');
 
 async function buildPaymentButtons(businessName) {
@@ -146,25 +146,32 @@ async function handleButtonPayload(session, payload) {
         
         const { data: order } = await supabase
             .from('orders')
-            .select('id, status, customer_phone')
+            .select('id, status, customer_phone, business_name, payment_status, delivery_type')
             .eq('id', orderId)
             .single();
-        
+
         if (!order || order.customer_phone !== session.customer_phone) {
             return { reply: null, buttons: null, session };
         }
-        
-        if (order.status === 'pending') {
-            await supabase
-                .from('orders')
-                .update({ status: 'cancelled', cancelled_by: 'customer' })
-                .eq('id', order.id);
-            
-            setPhase(session, PHASES.IDLE);
-            return { reply: "Your order has been cancelled. If you change your mind, feel free to order again!", buttons: null, session };
-        } else {
-            return { reply: "Sorry, your order can no longer be cancelled as the vendor has already confirmed it. Please contact the vendor directly.", buttons: null, session };
+
+        if (order.status === 'cancelled') {
+            return { reply: 'That order is already cancelled.', buttons: null, session };
         }
+
+        // Until the vendor starts preparing (and only if unpaid); the update re-checks
+        // the status, so a vendor starting it at the same moment wins.
+        if (canCustomerCancel(order) && await cancelOrderForCustomer(order.id)) {
+            // Keep any cart the customer is building.
+            setPhase(session, session.cart?.length ? PHASES.BROWSING : PHASES.IDLE);
+            return { reply: "Your order has been cancelled. If you change your mind, feel free to order again!", buttons: null, session };
+        }
+
+        const { data: latest } = await supabase
+            .from('orders')
+            .select('id, status, payment_status, delivery_type')
+            .eq('id', order.id)
+            .single();
+        return { reply: await tooLateToCancelText(latest || order, order.business_name), buttons: null, session };
     }
     
     switch (slug) {
@@ -244,9 +251,9 @@ async function handleButtonPayload(session, payload) {
             setPhase(session, PHASES.ORDER_PLACED);
             session.pending_order_id = null;
             
-            triggerKoraIfMomo(orderId).catch(e =>
+            require('./runtime').background(triggerKoraIfMomo(orderId).catch(e =>
                 console.error('[button] Kora trigger error:', e.message)
-            );
+            ));
             
             break;
         }
@@ -337,7 +344,8 @@ async function handleButtonPayload(session, payload) {
             session.momo_number = null;
             session.contact_phone = null;
             setPhase(session, PHASES.IDLE);
-            reply = "Order cancelled. Type 'menu' to start a new order.";
+            // Only the cart is cleared here; placed orders are cancelled with cancel_order_<id>.
+            reply = "Okay, cancelled — your cart is now empty. Type 'menu' to start a new order.";
             break;
         }
         
@@ -484,48 +492,24 @@ async function handleButtonPayload(session, payload) {
         }
         
         case 'check_status': {
-            // Look up most recent active order
-            const { data: orders } = await supabase
-                .from('orders')
-                .select('id, status, items, total_amount, created_at')
-                .eq('customer_phone', session.customer_phone)
-                .eq('business_name', session.business_name)
-                .in('status', ['pending', 'confirmed', 'preparing', 'ready'])
-                .order('created_at', { ascending: false })
-                .limit(1);
-            
-            if (orders && orders.length > 0) {
-                const order = orders[0];
-                reply = `📦 Order Status: ${order.status.toUpperCase()}\n\n${order.items}\nTotal: GHS ${order.total_amount}\n\nWe'll notify you when it's ready!`;
-            } else {
-                reply = "No active orders found.";
-            }
+            reply = formatActiveOrders(await getActiveOrders(session.customer_phone, session.business_name))
+                || "You have no active orders right now. Type *menu* to order!";
             // Don't change phase
             break;
         }
-        
-        case 'cancel_and_reorder': {
-            // Cancel active order — only while the vendor hasn't accepted it
-            const { data: orders } = await supabase
-                .from('orders')
-                .select('id, status')
-                .eq('customer_phone', session.customer_phone)
-                .eq('business_name', session.business_name)
-                .in('status', ['pending', 'confirmed', 'preparing', 'ready'])
-                .order('created_at', { ascending: false })
-                .limit(1);
 
-            if (orders && orders.length > 0) {
-                if (orders[0].status !== 'pending') {
-                    reply = "Your order is already being prepared, so it can't be cancelled now. Please contact the vendor if you need to change it.";
+        case 'cancel_and_reorder': {
+            // No longer offered (customers may now order again without cancelling),
+            // but older chats still have this button.
+            const orders = await getActiveOrders(session.customer_phone, session.business_name);
+            if (orders.length > 0) {
+                const target = orders.find(canCustomerCancel);
+                if (!target || !(await cancelOrderForCustomer(target.id))) {
+                    reply = await tooLateToCancelText(orders[0], session.business_name);
                     break;
                 }
-                await supabase
-                    .from('orders')
-                    .update({ status: 'cancelled', cancelled_by: 'customer' })
-                    .eq('id', orders[0].id);
             }
-            
+
             // Clear cart and go to browsing
             session.cart = [];
             setPhase(session, PHASES.BROWSING);

@@ -36,11 +36,15 @@ async function runFeedbackPrompts() {
             'Reply with a single number only.';
 
         // Marked as sent even if sending fails (e.g. outside WhatsApp's 24-hour window),
-        // so one bad order is not retried forever.
-        await supabase
+        // so one bad order is not retried forever. The update only succeeds while the
+        // order is unclaimed, so two servers running this job never both send.
+        const { data: claimed } = await supabase
             .from('orders')
             .update({ feedback_prompt_sent_at: new Date().toISOString() })
-            .eq('id', order.id);
+            .eq('id', order.id)
+            .is('feedback_prompt_sent_at', null)
+            .select('id');
+        if (!claimed?.length) continue;
 
         try {
             await sendWhatsApp(order.customer_phone, text);

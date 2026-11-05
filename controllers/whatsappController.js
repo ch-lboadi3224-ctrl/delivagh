@@ -1,6 +1,7 @@
 const supabase = require('../services/supabase');
 const axios = require('axios');
 const { logWebhookInbound, resolveSessionBusinessName } = require('../services/webhookInboundLog');
+const { background } = require('../services/runtime');
 const { checkAndMarkProcessed } = require('../services/messageDedup');
 const { sendWhatsApp } = require('../services/whatsappSend');
 const { getBotReply } = require('./getBotReply');
@@ -56,19 +57,19 @@ async function dispatchMetaIncomingMessage({ fromNumber, incomingMsg, messageId,
 
     if (metaTs != null && isMetaMessageTooOldForBacklog(metaTs)) {
         console.log('Meta skip backlog message (older than META_MAX_MESSAGE_AGE_SECONDS):', { messageId, metaTs, preview: String(incomingMsg || '').slice(0, 40) });
-        logWebhookInbound({ source: 'meta', customer_phone: fromNumber, message_id: messageId || null, body: incomingMsg || '', business_name: null, outcome: 'skipped', skip_reason: 'backlog_too_old', meta_timestamp: new Date(metaTs * 1000).toISOString() }).catch(() => { });
+        background(logWebhookInbound({ source: 'meta', customer_phone: fromNumber, message_id: messageId || null, body: incomingMsg || '', business_name: null, outcome: 'skipped', skip_reason: 'backlog_too_old', meta_timestamp: new Date(metaTs * 1000).toISOString() }));
         return;
     }
 
     if (shouldSkipOlderThanLastProcessed(fromNumber, orderingSec)) {
         console.log('Meta skip out-of-order message:', { messageId, orderingSec, last: lastProcessedMetaTimestamp.get(fromNumber), preview: String(incomingMsg || '').slice(0, 40) });
-        logWebhookInbound({ source: 'meta', customer_phone: fromNumber, message_id: messageId || null, body: incomingMsg || '', business_name: null, outcome: 'skipped', skip_reason: 'out_of_order', meta_timestamp: metaTs != null ? new Date(metaTs * 1000).toISOString() : null }).catch(() => { });
+        background(logWebhookInbound({ source: 'meta', customer_phone: fromNumber, message_id: messageId || null, body: incomingMsg || '', business_name: null, outcome: 'skipped', skip_reason: 'out_of_order', meta_timestamp: metaTs != null ? new Date(metaTs * 1000).toISOString() : null }));
         return;
     }
 
     const isNew = await checkAndMarkProcessed(messageId);
     if (!isNew) {
-        logWebhookInbound({ source: 'meta', customer_phone: fromNumber, message_id: messageId || null, body: incomingMsg || '', business_name: null, outcome: 'skipped', skip_reason: 'duplicate_message_id', meta_timestamp: metaTs != null ? new Date(metaTs * 1000).toISOString() : null }).catch(() => { });
+        background(logWebhookInbound({ source: 'meta', customer_phone: fromNumber, message_id: messageId || null, body: incomingMsg || '', business_name: null, outcome: 'skipped', skip_reason: 'duplicate_message_id', meta_timestamp: metaTs != null ? new Date(metaTs * 1000).toISOString() : null }));
         return;
     }
 

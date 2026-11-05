@@ -9,7 +9,7 @@ const supabase = require('./supabase');
 const { routeMessage, setPhase, PHASES, buildCartSummary } = require('./phaseRouter');
 const { handleButtonPayload } = require('./buttonHandler');
 const { handleActivePhase } = require('./activePhaseHandler');
-const { checkActiveOrder } = require('./orderHandler');
+const { checkActiveOrder, shortOrderId } = require('./orderHandler');
 const { sendInteractiveButtons, sendInteractiveList, buildNumberedTextList, parseTextChoice, sendRegistrationFlow } = require('./whatsappHelpers');
 const { sendWhatsApp } = require('./whatsappSend');
 const {
@@ -810,30 +810,9 @@ async function startCheckout(session, fromNumber) {
         };
     }
 
-    // Check for active order
+    // A customer may order again while an earlier order is still active;
+    // the summary says so, so the new order is not mistaken for a change to the old one.
     const activeOrder = await checkActiveOrder(fromNumber, session.business_name);
-
-    if (activeOrder) {
-        // Only a pending order can still be cancelled
-        const buttons = activeOrder.status === 'pending'
-            ? [
-                { id: 'check_status', title: 'Check Status' },
-                { id: 'cancel_and_reorder', title: 'Cancel & Reorder' },
-                { id: 'keep_order', title: 'Keep My Order' }
-            ]
-            : [
-                { id: 'check_status', title: 'Check Status' },
-                { id: 'keep_order', title: 'Keep My Order' }
-            ];
-
-        return {
-            reply: activeOrder.status === 'pending'
-                ? "You already have an active order with us!"
-                : "You already have an order being prepared. You can order again once it's done.",
-            buttons,
-            session
-        };
-    }
 
     // Check if customer is registered — trigger Flow if not
     const { data: customer } = await supabase
@@ -869,6 +848,9 @@ async function startCheckout(session, fromNumber) {
 
     const summary = buildCartSummary(session.cart);
     const notes = session.special_instructions ? `\n📝 ${session.special_instructions}` : '';
+    const separate = activeOrder
+        ? `\n\nℹ️ This is a new, separate order. Your order #${shortOrderId(activeOrder)} is still ${activeOrder.status}.`
+        : '';
     const buttons = [
         { id: 'confirm_order', title: 'Confirm Order' },
         { id: 'change_items', title: 'Change Items' },
@@ -876,7 +858,7 @@ async function startCheckout(session, fromNumber) {
     ];
 
     return {
-        reply: `Order summary:\n${summary}${notes}\n\nLooks good?`,
+        reply: `Order summary:\n${summary}${notes}${separate}\n\nLooks good?`,
         buttons,
         session
     };

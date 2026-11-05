@@ -8,7 +8,7 @@
 const supabase = require('./supabase');
 const { interpretMessage } = require('./ai');
 const { setPhase, PHASES, buildCartSummary } = require('./phaseRouter');
-const { checkActiveOrder } = require('./orderHandler');
+const { getActiveOrders, canCustomerCancel, tooLateToCancelText, formatActiveOrders, shortOrderId } = require('./orderHandler');
 const { MAX_QTY, rankItems } = require('./menuMatcher');
 const { getProfile } = require('./businessProfile');
 
@@ -189,7 +189,8 @@ function addItemsToCart(session, additions, prefix = '') {
 
     const added = lines.length === 1 ? `Got it! ${lines[0]} added.` : `Got it! Added:\n${lines.join('\n')}`;
     return {
-        reply: `${prefix}${added}\n\n🛒 Cart total: GHS ${cartTotal(session.cart).toFixed(2)}\n\nAny special instructions?`,
+        // Show the whole cart, so items left from earlier are not a surprise in the total.
+        reply: `${prefix}${added}\n\n🛒 *Your cart*\n${buildCartSummary(session.cart)}\n\nAny special instructions?`,
         buttons: [
             { id: 'no_special_instructions', title: 'No thanks' },
             { id: 'add_special_instructions', title: 'Add note' }
@@ -220,10 +221,55 @@ function cartUpdatedReply(session, prefix = 'Updated 🛒') {
 
 // ── Cancel / status ──
 
+// "Cancel" can mean the cart, a placed order, or both. Orders can be cancelled
+// until the vendor starts preparing them; after that the customer gets the vendor's contact.
 async function cancelPrompt(session, fromNumber) {
-    if (session.cart && session.cart.length > 0) {
+    const hasCart = !!(session.cart && session.cart.length > 0);
+    const cartText = hasCart ? buildCartSummary(session.cart) : '';
+    const orders = await getActiveOrders(fromNumber, session.business_name);
+    const cancellable = orders.find(canCustomerCancel);
+
+    if (cancellable) {
+        const orderText = `*Order #${shortOrderId(cancellable)}*\n${cancellable.items}\nTotal: GHS ${(parseFloat(cancellable.total_amount) || 0).toFixed(2)}`;
+        if (hasCart) {
+            return {
+                reply: `What would you like to cancel?\n\n${orderText}\n\n*Your cart*\n${cartText}`,
+                buttons: [
+                    { id: `cancel_order_${cancellable.id}`, title: 'Cancel order' },
+                    { id: 'cancel_order', title: 'Clear cart' },
+                    { id: 'keep_cart', title: 'Keep both' }
+                ],
+                session
+            };
+        }
         return {
-            reply: `Do you want to cancel and clear your cart?\n\n${buildCartSummary(session.cart)}`,
+            reply: `Cancel this order?\n\n${orderText}`,
+            buttons: [
+                { id: `cancel_order_${cancellable.id}`, title: 'Cancel order' },
+                { id: 'keep_order', title: 'Keep my order' }
+            ],
+            session
+        };
+    }
+
+    if (orders.length > 0) {
+        const tooLate = await tooLateToCancelText(orders[0], session.business_name);
+        if (hasCart) {
+            return {
+                reply: `${tooLate}\n\nYou also have items in your cart:\n${cartText}\n\nDo you want to clear your cart?`,
+                buttons: [
+                    { id: 'cancel_order', title: 'Clear cart' },
+                    { id: 'keep_cart', title: 'Keep cart' }
+                ],
+                session
+            };
+        }
+        return { reply: tooLate, buttons: null, session };
+    }
+
+    if (hasCart) {
+        return {
+            reply: `Do you want to cancel and clear your cart?\n\n${cartText}`,
             buttons: [
                 { id: 'cancel_order', title: 'Yes, cancel' },
                 { id: 'keep_cart', title: 'No, keep it' }
@@ -231,44 +277,16 @@ async function cancelPrompt(session, fromNumber) {
             session
         };
     }
-    const active = await checkActiveOrder(fromNumber, session.business_name);
-    if (active && active.status === 'pending') {
-        return {
-            reply: `Cancel this order?\n\n${active.items}\nTotal: GHS ${active.total_amount}`,
-            buttons: [
-                { id: `cancel_order_${active.id}`, title: 'Cancel order' },
-                { id: 'keep_order', title: 'Keep my order' }
-            ],
-            session
-        };
-    }
-    if (active) {
-        const business = await getBusiness(session.business_name);
-        const contact = business?.contact_number ? ` on *${business.contact_number}*` : '';
-        return { reply: `Your order is already being prepared, so it can't be cancelled here. Please contact ${session.business_name}${contact}.`, buttons: null, session };
-    }
     return { reply: "There's nothing to cancel right now. Type *menu* to start an order.", buttons: null, session };
 }
 
 async function statusReply(session, fromNumber) {
-    const { data: orders } = await supabase
-        .from('orders')
-        .select('id, status, items, total_amount, created_at')
-        .eq('customer_phone', fromNumber)
-        .eq('business_name', session.business_name)
-        .in('status', ['pending', 'confirmed', 'preparing', 'ready'])
-        .order('created_at', { ascending: false })
-        .limit(1);
-
-    if (orders && orders.length > 0) {
-        const o = orders[0];
-        return {
-            reply: `📦 Order Status: *${o.status.toUpperCase()}*\n\n${o.items}\nTotal: GHS ${o.total_amount}\n\nWe'll notify you when it's ready!`,
-            buttons: null,
-            session
-        };
-    }
-    return { reply: "You have no active orders right now. Type *menu* to order!", buttons: null, session };
+    const text = formatActiveOrders(await getActiveOrders(fromNumber, session.business_name));
+    return {
+        reply: text || "You have no active orders right now. Type *menu* to order!",
+        buttons: null,
+        session
+    };
 }
 
 module.exports = {

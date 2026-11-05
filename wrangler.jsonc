@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "delivagh",
+  "main": "worker.js",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // Node-only packages swapped for Workers versions.
+  "alias": {
+    "@sentry/node": "./cf/sentry-node-shim.js",
+    "express-rate-limit": "./cf/rate-limit-shim.js"
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "INBOX", "class_name": "Inbox" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Inbox"] }],
+  // Rating prompts 30 minutes after delivery (was a setInterval on Heroku).
+  "triggers": { "crons": ["*/2 * * * *"] },
+  // Keep the *.workers.dev address too, for testing.
+  "workers_dev": true,
+  // No public per-version preview links.
+  "preview_urls": false,
+  // The public API address used by WhatsApp (Meta), Kora and the dashboard.
+  "routes": [{ "pattern": "api.delivagh.app", "custom_domain": true }],
+  "observability": { "enabled": true },
+  // Secrets are set with `wrangler secret`; keep them across deploys.
+  "keep_vars": true
+}

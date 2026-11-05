@@ -1,5 +1,6 @@
 {
     "dependencies": {
+        "@sentry/cloudflare": "^11.11.0",
         "@sentry/node": "^10.51.0",
         "@supabase/supabase-js": "^2.99.3",
         "axios": "^1.14.0",
@@ -12,10 +13,16 @@
     },
     "devDependencies": {
         "eslint": "^10.0.3",
-        "nodemon": "^3.1.14"
+        "nodemon": "^3.1.14",
+        "wrangler": "^4.158.0"
     },
     "scripts": {
         "start": "node index.js",
-        "dev": "nodemon index.js"
+        "dev": "nodemon index.js",
+        "cf:dev": "wrangler dev",
+        "cf:deploy": "wrangler deploy"
+    },
+    "overrides": {
+        "iconv-lite": "^0.6.3"
     }
 }

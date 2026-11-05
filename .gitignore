@@ -2,3 +2,5 @@ node_modules/
 .env
 .vs/
 *.pem
+.wrangler/
+.dev.vars

@@ -136,20 +136,95 @@ async function placeOrder(session) {
 /**
  * Check for active orders (for blocking)
  */
-async function checkActiveOrder(phoneNumber, businessName) {
-    const { data: activeOrders } = await supabase
+const ACTIVE_STATUSES = ['pending', 'confirmed', 'preparing', 'ready'];
+
+// A customer can cancel until the vendor starts preparing, and never once it is paid
+// (a paid order needs the vendor to arrange a refund).
+const CANCELLABLE_STATUSES = ['pending', 'confirmed'];
+
+function canCustomerCancel(order) {
+    return !!order && CANCELLABLE_STATUSES.includes(order.status) && order.payment_status !== 'paid';
+}
+
+/** The customer's active orders at this business, newest first. */
+async function getActiveOrders(phoneNumber, businessName) {
+    const { data } = await supabase
         .from('orders')
-        .select('id, status, items, total_amount, created_at')
+        .select('id, status, items, total_amount, payment_status, delivery_type, created_at')
         .eq('customer_phone', phoneNumber)
         .eq('business_name', businessName)
-        .in('status', ['pending', 'confirmed', 'preparing', 'ready'])
+        .in('status', ACTIVE_STATUSES)
         .order('created_at', { ascending: false })
-        .limit(1);
-    
-    return activeOrders && activeOrders.length > 0 ? activeOrders[0] : null;
+        .limit(5);
+    return data || [];
+}
+
+async function checkActiveOrder(phoneNumber, businessName) {
+    const orders = await getActiveOrders(phoneNumber, businessName);
+    return orders[0] || null;
+}
+
+/**
+ * Cancel on the customer's behalf. The update only applies while the order is
+ * still cancellable, so a vendor moving it to "preparing" at the same moment wins.
+ */
+async function cancelOrderForCustomer(orderId) {
+    const { data } = await supabase
+        .from('orders')
+        .update({ status: 'cancelled', cancelled_by: 'customer' })
+        .eq('id', orderId)
+        .in('status', CANCELLABLE_STATUSES)
+        .neq('payment_status', 'paid')
+        .select('id');
+    return !!(data && data.length);
+}
+
+const shortOrderId = (order) => String(order.id).substring(0, 8).toUpperCase();
+const money = (n) => (parseFloat(n) || 0).toFixed(2);
+
+/** "Please contact Ama's Kitchen on *0244…*." (or without a number if none is set) */
+async function vendorContactLine(businessName) {
+    let biz = null;
+    for (const col of ['name', 'business_name']) {
+        const { data } = await supabase.from('businesses').select('*').eq(col, businessName).maybeSingle();
+        if (data) { biz = data; break; }
+    }
+    const phone = biz?.contact_number || biz?.phone;
+    return phone
+        ? `Please contact *${businessName}* on *${phone}*.`
+        : `Please contact *${businessName}* directly.`;
+}
+
+/** Why an order can no longer be cancelled, plus how to reach the vendor. */
+async function tooLateToCancelText(order, businessName) {
+    const stage = order.status === 'ready'
+        ? (order.delivery_type === 'delivery' ? 'on its way' : 'ready')
+        : 'being prepared';
+    const why = order.payment_status === 'paid' && CANCELLABLE_STATUSES.includes(order.status)
+        ? `Your order #${shortOrderId(order)} is already paid, so it can't be cancelled here.`
+        : `Your order #${shortOrderId(order)} is already ${stage}, so it's too late to cancel it.`;
+    return `${why} ${await vendorContactLine(businessName)}`;
+}
+
+/** One order's status, formatted the same everywhere. */
+function formatOrderStatus(order) {
+    return `📦 Order #${shortOrderId(order)}: *${String(order.status).toUpperCase()}*\n${order.items}\nTotal: GHS ${money(order.total_amount)}`;
+}
+
+/** Status of all active orders, or null when there are none. */
+function formatActiveOrders(orders) {
+    if (!orders.length) return null;
+    return orders.map(formatOrderStatus).join('\n\n') + "\n\nWe'll notify you when it's ready!";
 }
 
 module.exports = {
     placeOrder,
-    checkActiveOrder
+    checkActiveOrder,
+    getActiveOrders,
+    canCustomerCancel,
+    cancelOrderForCustomer,
+    tooLateToCancelText,
+    vendorContactLine,
+    formatActiveOrders,
+    shortOrderId,
 };
