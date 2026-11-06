@@ -20,6 +20,10 @@ const INTENTS = {
   'is the waakye spicy': { action: 'answer', reply: 'It comes with shito on the side, so you control the heat.' },
   'my name is kofi and i am allergic to groundnuts': { action: 'note', note: 'allergic to groundnuts' },
   'raw tokens please': 'Got it!\nCART_UPDATE:{"items":[{"name":"Jollof Rice","price":30,"qty":2}]}',
+  'change the waakye to fried rice': { action: 'swap', items: [{ name: 'Waakye' }, { name: 'Fried Rice' }] },
+  'add 2 sobolo and remove the kelewele': { action: 'add', items: [{ name: 'Sobolo', qty: 2 }], remove: [{ name: 'Kelewele' }] },
+  'i want to talk to a person': { action: 'contact_vendor', reply: "Sorry about that. Someone will call you back shortly." },
+  'where is your shop?': { action: 'answer', reply: 'Please hold while we check and get back to you shortly.' },
 };
 function fakeAI(msgs) {
   const system = msgs.find(m => m.role === 'system')?.content || '';
@@ -319,6 +323,40 @@ const self = module.exports = {
     await t.text(newbie, '1'); await t.text(newbie, '2'); await t.text(newbie, '1');
     t.failInteractive(false);
     check('order placed using numbered replies only', orders(newbie).length === 1 && orders(newbie)[0].delivery_type === 'pickup', JSON.stringify(orders(newbie).map(o => [o.delivery_type, o.payment_method])));
+
+    t.note('found by the stress test');
+    p = P(); await start(p); await t.text(p, '2 waakye'); await t.text(p, 'No thanks');
+    check('typed "No thanks" works like the button', /No problem!/.test(lastBot(p)) && !t.log.slice(-6).some(e => e.kind === 'ai'), lastBot(p));
+    await t.text(p, 'change the waakye to fried rice');
+    check('swap replaces the item', cart(p) === '2x Fried Rice', cart(p));
+    await t.text(p, 'how much will everything cost with delivery?');
+    check('delivery question gives the full total', /total with delivery is \*GHS 65\.00\*/.test(lastBot(p)), lastBot(p));
+    await t.text(p, '1 kelewele'); await t.choose(p, /no thanks/i);
+    await t.text(p, 'add 2 sobolo and remove the kelewele');
+    check('add and remove in one message', cart(p) === '2x Fried Rice, 2x Sobolo' && /Removed Kelewele/.test(lastBot(p)), cart(p) + ' / ' + lastBot(p));
+    await t.choose(p, /no thanks/i); await t.text(p, 'checkout');
+    await t.text(p, 'wait, add one kelewele too');
+    check('item named at the summary is added', /Kelewele/.test(cart(p)), cart(p) + ' / ' + lastBot(p));
+
+    p = P(); await start(p);
+    await t.text(p, '🍚🍗🔥');
+    check('emojis alone are not an order', !cart(p) && /Tell me what you'd like/.test(lastBot(p)), cart(p) + ' / ' + lastBot(p));
+    await t.text(p, '1');
+    check('a lone number is not guessed', !cart(p) && /1 of what/.test(lastBot(p)), cart(p) + ' / ' + lastBot(p));
+    await t.text(p, 'I want to talk to a person');
+    check('person request: vendor contact, no promise', /contact \*Mama Kitchen\* on \*\d+\*/.test(lastBot(p)) && !/shortly|call you/i.test(lastBot(p)), lastBot(p));
+    await t.text(p, 'where is your shop?');
+    check('promise in an answer replaced by vendor contact', /contact \*Mama Kitchen\*/.test(lastBot(p)) && !/get back|hold/i.test(lastBot(p)), lastBot(p));
+
+    t.note('shop closes during checkout');
+    p = P(); await start(p); await t.text(p, '1 waakye'); await t.choose(p, /no thanks/i);
+    await t.text(p, 'checkout'); await t.choose(p, /confirm/i); await t.choose(p, /pickup/i); await t.choose(p, /pay on/i);
+    t.db.business_settings[0].is_open = false;
+    await t.choose(p, /same as whatsapp/i);
+    check('no order while closed, cart kept', orders(p).length === 0 && /closed right now/.test(lastBot(p)) && cart(p) === '1x Waakye', orders(p).length + ' / ' + cart(p) + ' / ' + lastBot(p));
+    await t.text(p, 'checkout');
+    check('checkout refused while closed', /closed right now/.test(lastBot(p)), lastBot(p));
+    t.db.business_settings[0].is_open = true;
 
     t.note(`SUMMARY ${results.filter(Boolean).length}/${results.length} checks passed`);
   },

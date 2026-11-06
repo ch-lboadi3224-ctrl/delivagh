@@ -417,7 +417,17 @@
       }
      ],
      "pending_item": {
-      "note_for": "Jollof Rice"
+      "note_for": "Jollof Rice",
+      "last_buttons": [
+       {
+        "id": "no_special_instructions",
+        "title": "No thanks"
+       },
+       {
+        "id": "add_special_instructions",
+        "title": "Add note"
+       }
+      ]
      },
      "delivery_type": null,
      "delivery_address": null,
@@ -943,7 +953,17 @@
       }
      ],
      "pending_item": {
-      "note_for": "Waakye"
+      "note_for": "Waakye",
+      "last_buttons": [
+       {
+        "id": "no_special_instructions",
+        "title": "No thanks"
+       },
+       {
+        "id": "add_special_instructions",
+        "title": "Add note"
+       }
+      ]
      },
      "delivery_type": null,
      "delivery_address": null,
@@ -1650,7 +1670,18 @@
        "quantity": 1
       }
      ],
-     "pending_item": null,
+     "pending_item": {
+      "last_buttons": [
+       {
+        "id": "pickup",
+        "title": "Pickup"
+       },
+       {
+        "id": "delivery",
+        "title": "Delivery"
+       }
+      ]
+     },
      "delivery_type": null,
      "delivery_address": null,
      "momo_number": null,
@@ -1917,7 +1948,18 @@
        "quantity": 1
       }
      ],
-     "pending_item": null,
+     "pending_item": {
+      "last_buttons": [
+       {
+        "id": "pay_momo",
+        "title": "MoMo"
+       },
+       {
+        "id": "pay_cash",
+        "title": "Pay on Delivery"
+       }
+      ]
+     },
      "delivery_type": "delivery",
      "delivery_address": "12 Oxford Street, Osu",
      "momo_number": null,
@@ -2061,7 +2103,18 @@
        "quantity": 1
       }
      ],
-     "pending_item": null,
+     "pending_item": {
+      "last_buttons": [
+       {
+        "id": "contact_same_wa",
+        "title": "Same as WhatsApp"
+       },
+       {
+        "id": "contact_diff",
+        "title": "Different number"
+       }
+      ]
+     },
      "delivery_type": "delivery",
      "delivery_address": "12 Oxford Street, Osu",
      "momo_number": null,
@@ -2218,7 +2271,14 @@
      "customer_first_name": "Ama",
      "phase": "order_placed",
      "cart": [],
-     "pending_item": null,
+     "pending_item": {
+      "last_buttons": [
+       {
+        "id": "cancel_order_00000000-0000-4000-8000-000000000062",
+        "title": "Cancel Order"
+       }
+      ]
+     },
      "delivery_type": null,
      "delivery_address": null,
      "momo_number": null,
@@ -2855,7 +2915,22 @@
        "quantity": 1
       }
      ],
-     "pending_item": null,
+     "pending_item": {
+      "last_buttons": [
+       {
+        "id": "confirm_order",
+        "title": "Confirm Order"
+       },
+       {
+        "id": "change_items",
+        "title": "Change Items"
+       },
+       {
+        "id": "cancel_order",
+        "title": "Cancel"
+       }
+      ]
+     },
      "delivery_type": null,
      "delivery_address": null,
      "momo_number": null,
@@ -3006,7 +3081,18 @@
        "quantity": 1
       }
      ],
-     "pending_item": null,
+     "pending_item": {
+      "last_buttons": [
+       {
+        "id": "pickup",
+        "title": "Pickup"
+       },
+       {
+        "id": "delivery",
+        "title": "Delivery"
+       }
+      ]
+     },
      "delivery_type": null,
      "delivery_address": null,
      "momo_number": null,
@@ -3150,7 +3236,18 @@
        "quantity": 1
       }
      ],
-     "pending_item": null,
+     "pending_item": {
+      "last_buttons": [
+       {
+        "id": "pay_momo",
+        "title": "MoMo"
+       },
+       {
+        "id": "pay_cash",
+        "title": "Pay on Pickup"
+       }
+      ]
+     },
      "delivery_type": "pickup",
      "delivery_address": null,
      "momo_number": null,
@@ -3294,7 +3391,18 @@
        "quantity": 1
       }
      ],
-     "pending_item": null,
+     "pending_item": {
+      "last_buttons": [
+       {
+        "id": "contact_same_wa",
+        "title": "Same as WhatsApp"
+       },
+       {
+        "id": "contact_diff",
+        "title": "Different number"
+       }
+      ]
+     },
      "delivery_type": "pickup",
      "delivery_address": null,
      "momo_number": null,
@@ -3451,7 +3559,14 @@
      "customer_first_name": "Ama",
      "phase": "order_placed",
      "cart": [],
-     "pending_item": null,
+     "pending_item": {
+      "last_buttons": [
+       {
+        "id": "cancel_order_00000000-0000-4000-8000-000000000092",
+        "title": "Cancel Order"
+       }
+      ]
+     },
      "delivery_type": null,
      "delivery_address": null,
      "momo_number": null,
@@ -4284,7 +4399,17 @@
       }
      ],
      "pending_item": {
-      "note_for": "Kebab"
+      "note_for": "Kebab",
+      "last_buttons": [
+       {
+        "id": "no_special_instructions",
+        "title": "No thanks"
+       },
+       {
+        "id": "add_special_instructions",
+        "title": "Add note"
+       }
+      ]
      },
      "delivery_type": null,
      "delivery_address": null,
@@ -4542,7 +4667,22 @@
        "quantity": 3
       }
      ],
-     "pending_item": null,
+     "pending_item": {
+      "last_buttons": [
+       {
+        "id": "confirm_order",
+        "title": "Confirm Order"
+       },
+       {
+        "id": "change_items",
+        "title": "Change Items"
+       },
+       {
+        "id": "cancel_order",
+        "title": "Cancel"
+       }
+      ]
+     },
      "delivery_type": null,
      "delivery_address": null,
      "momo_number": null,
@@ -4688,7 +4828,18 @@
        "quantity": 3
       }
      ],
-     "pending_item": null,
+     "pending_item": {
+      "last_buttons": [
+       {
+        "id": "pickup",
+        "title": "Pickup"
+       },
+       {
+        "id": "delivery",
+        "title": "Delivery"
+       }
+      ]
+     },
      "delivery_type": null,
      "delivery_address": null,
      "momo_number": null,
@@ -4827,7 +4978,18 @@
        "quantity": 3
       }
      ],
-     "pending_item": null,
+     "pending_item": {
+      "last_buttons": [
+       {
+        "id": "pay_momo",
+        "title": "MoMo"
+       },
+       {
+        "id": "pay_cash",
+        "title": "Pay on Pickup"
+       }
+      ]
+     },
      "delivery_type": "pickup",
      "delivery_address": null,
      "momo_number": null,
@@ -4966,7 +5128,18 @@
        "quantity": 3
       }
      ],
-     "pending_item": null,
+     "pending_item": {
+      "last_buttons": [
+       {
+        "id": "momo_same",
+        "title": "Same as WhatsApp"
+       },
+       {
+        "id": "momo_diff",
+        "title": "Different number"
+       }
+      ]
+     },
      "delivery_type": "pickup",
      "delivery_address": null,
      "momo_number": null,
@@ -5105,7 +5278,22 @@
        "quantity": 3
       }
      ],
-     "pending_item": null,
+     "pending_item": {
+      "last_buttons": [
+       {
+        "id": "contact_same_wa",
+        "title": "Same as WhatsApp"
+       },
+       {
+        "id": "contact_same_momo",
+        "title": "Same as MoMo"
+       },
+       {
+        "id": "contact_diff",
+        "title": "Different number"
+       }
+      ]
+     },
      "delivery_type": "pickup",
      "delivery_address": null,
      "momo_number": "233240000002",
@@ -5269,7 +5457,14 @@
      "customer_first_name": "Kwame",
      "phase": "order_placed",
      "cart": [],
-     "pending_item": null,
+     "pending_item": {
+      "last_buttons": [
+       {
+        "id": "cancel_order_00000000-0000-4000-8000-000000000146",
+        "title": "Cancel Order"
+       }
+      ]
+     },
      "delivery_type": null,
      "delivery_address": null,
      "momo_number": null,
@@ -5612,13 +5807,6 @@
    }
   },
   {
-   "kind": "ai",
-   "host": "api.groq.com",
-   "model": "openai/gpt-oss-120b",
-   "promptChars": 2747,
-   "promptHash": "d391b5856d5d"
-  },
-  {
    "kind": "db",
    "op": "upsert",
    "table": "customer_sessions",
@@ -5661,7 +5849,7 @@
      "customer_phone": "whatsapp:+233240000002",
      "business_name": "Kofi Grill",
      "role": "assistant",
-     "content": "Sure, how can I help?",
+     "content": "1234 of what? 😊 Tell me the item too (e.g. *2 jollof rice*), or type *menu* to pick from the list.",
      "created_at": "<ts>"
     }
    ]
@@ -5675,7 +5863,7 @@
     "to": "233240000002",
     "type": "text",
     "text": {
-     "body": "Sure, how can I help?"
+     "body": "1234 of what? 😊 Tell me the item too (e.g. *2 jollof rice*), or type *menu* to pick from the list."
     }
    }
   },
@@ -5692,7 +5880,7 @@
      "business_name": "Kofi Grill",
      "outcome": "replied",
      "skip_reason": null,
-     "reply_preview": "Sure, how can I help?",
+     "reply_preview": "1234 of what? 😊 Tell me the item too (e.g. *2 jollof rice*), or type *menu* to pick from the list.",
      "error_message": null,
      "meta_timestamp": "<ts>"
     }
@@ -6471,7 +6659,17 @@
       }
      ],
      "pending_item": {
-      "note_for": "Jollof Rice"
+      "note_for": "Jollof Rice",
+      "last_buttons": [
+       {
+        "id": "no_special_instructions",
+        "title": "No thanks"
+       },
+       {
+        "id": "add_special_instructions",
+        "title": "Add note"
+       }
+      ]
      },
      "delivery_type": null,
      "delivery_address": null,
@@ -6729,7 +6927,18 @@
        "quantity": 1
       }
      ],
-     "pending_item": null,
+     "pending_item": {
+      "last_buttons": [
+       {
+        "id": "cancel_order",
+        "title": "Yes, cancel"
+       },
+       {
+        "id": "keep_cart",
+        "title": "No, keep it"
+       }
+      ]
+     },
      "delivery_type": null,
      "delivery_address": null,
      "momo_number": null,
@@ -6868,7 +7077,22 @@
        "quantity": 1
       }
      ],
-     "pending_item": null,
+     "pending_item": {
+      "last_buttons": [
+       {
+        "id": "go_checkout",
+        "title": "Checkout"
+       },
+       {
+        "id": "no_see_menu",
+        "title": "Add more"
+       },
+       {
+        "id": "start_over",
+        "title": "Start over"
+       }
+      ]
+     },
      "delivery_type": null,
      "delivery_address": null,
      "momo_number": null,
@@ -7529,8 +7753,8 @@
    "kind": "ai",
    "host": "api.groq.com",
    "model": "openai/gpt-oss-120b",
-   "promptChars": 2025,
-   "promptHash": "6a42d2c280da"
+   "promptChars": 3566,
+   "promptHash": "fb30be58e09c"
   },
   {
    "kind": "db",
@@ -7648,8 +7872,8 @@
    "kind": "ai",
    "host": "api.groq.com",
    "model": "openai/gpt-oss-120b",
-   "promptChars": 2073,
-   "promptHash": "477a49a05562"
+   "promptChars": 3614,
+   "promptHash": "ce9cc68a28e3"
   },
   {
    "kind": "db",
@@ -8650,7 +8874,22 @@
     "last_order_total": null,
     "greeting_sent": false,
     "business_id": null,
-    "pending_item": null,
+    "pending_item": {
+     "last_buttons": [
+      {
+       "id": "go_checkout",
+       "title": "Checkout"
+      },
+      {
+       "id": "no_see_menu",
+       "title": "Add more"
+      },
+      {
+       "id": "start_over",
+       "title": "Start over"
+      }
+     ]
+    },
     "delivery_type": null,
     "delivery_address": null,
     "momo_number": null,
@@ -9067,7 +9306,7 @@
     "customer_phone": "whatsapp:+233240000002",
     "business_name": "Kofi Grill",
     "role": "assistant",
-    "content": "Sure, how can I help?"
+    "content": "1234 of what? 😊 Tell me the item too (e.g. *2 jollof rice*), or type *menu* to pick from the list."
    },
    {
     "id": "00000000-0000-4000-8000-000000000164",
@@ -10145,7 +10384,7 @@
     "business_name": "Kofi Grill",
     "outcome": "replied",
     "skip_reason": null,
-    "reply_preview": "Sure, how can I help?",
+    "reply_preview": "1234 of what? 😊 Tell me the item too (e.g. *2 jollof rice*), or type *menu* to pick from the list.",
     "error_message": null,
     "meta_timestamp": "<ts>"
    },

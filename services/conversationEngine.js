@@ -9,7 +9,7 @@ const supabase = require('./supabase');
 const { routeMessage, setPhase, PHASES, buildCartSummary } = require('./phaseRouter');
 const { handleButtonPayload } = require('./buttonHandler');
 const { handleActivePhase } = require('./activePhaseHandler');
-const { checkActiveOrder, shortOrderId } = require('./orderHandler');
+const { checkActiveOrder, shortOrderId, vendorContactLine, isBusinessOpen, closedNotice } = require('./orderHandler');
 const { sendInteractiveButtons, sendInteractiveList, buildNumberedTextList, parseTextChoice, sendRegistrationFlow } = require('./whatsappHelpers');
 const { sendWhatsApp } = require('./whatsappSend');
 const {
@@ -32,27 +32,6 @@ function greetingDisplayName(session, fullName) {
         || fullName
         || session?.customer_name
         || '';
-}
-
-function isBusinessOpen(settings) {
-    if (!settings) return true;
-    if (!settings.is_open) return false;
-    if (!settings.open_time || !settings.close_time) return true;
-    const now = new Date();
-    const ghanaTime = new Date(now.toLocaleString('en-US',
-        { timeZone: 'Africa/Accra' }));
-    const currentMinutes = ghanaTime.getHours() * 60 +
-        ghanaTime.getMinutes();
-    const [openH, openM] = settings.open_time.split(':').map(Number);
-    const [closeH, closeM] = settings.close_time.split(':').map(Number);
-    const openMinutes = openH * 60 + openM;
-    const closeMinutes = closeH * 60 + closeM;
-    if (closeMinutes < openMinutes) {
-        return currentMinutes >= openMinutes ||
-               currentMinutes < closeMinutes;
-    }
-    return currentMinutes >= openMinutes &&
-           currentMinutes < closeMinutes;
 }
 
 /**
@@ -287,6 +266,19 @@ async function processConversation(fromNumber, message, metadata = {}) {
         if (idx !== null) message = 'ai_btn_0_' + textChoice[idx].id;
     }
 
+    // A button label typed out ("no thanks") works like tapping that button
+    const lastButtons = session.pending_item?.last_buttons;
+    if (lastButtons) {
+        const rest = { ...session.pending_item };
+        delete rest.last_buttons;
+        session.pending_item = Object.keys(rest).length ? rest : null;
+        const norm = t => String(t).toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim();
+        const typed = typeof message === 'string' ? norm(message) : '';
+        // Only labels of 2+ words: single words ("cancel", "pickup") have their own handling
+        const hit = typed.includes(' ') && !message.startsWith('ai_btn_') && lastButtons.find(b => norm(b.title) === typed);
+        if (hit) message = 'ai_btn_0_' + hit.id;
+    }
+
     // Handle WhatsApp Flow registration completion
     if (metadata.type === 'flow_register' || (typeof message === 'string' && message.startsWith('{"type":"flow_register"'))) {
         try {
@@ -443,6 +435,10 @@ async function deliverResult(result, sess, fromNumber) {
         return { text: '', botText: result.historyText || null };
     }
 
+    // Remember the buttons, so typing a button's label ("no thanks") works like tapping it
+    if (result.buttons && result.buttons.length > 0) {
+        sess.pending_item = { ...(sess.pending_item || {}), last_buttons: result.buttons.map(b => ({ id: b.id, title: b.title })) };
+    }
     await saveSession(sess);
 
     if (result.buttons && result.buttons.length > 0) {
@@ -551,6 +547,15 @@ async function handleIdleBrowsing(session, message, fromNumber) {
         };
     }
 
+    // Only emojis or punctuation: nothing to order from, and the AI would only guess
+    if (!/[\p{L}\p{N}]/u.test(message)) {
+        return { reply: "😊 Tell me what you'd like (e.g. *2 jollof rice*), or type *menu* to see everything.", buttons: null, session };
+    }
+    // A number on its own, with no question pending: we don't know what it is for
+    if (/^\d+$/.test(message.trim())) {
+        return { reply: "2 of what? 😊 Tell me the item too (e.g. *2 jollof rice*), or type *menu* to pick from the list.".replace(/^2/, message.trim()), buttons: null, session };
+    }
+
     const menuItems = await getMenu(session.business_name);
     const found = findMenuMentions(message, menuItems);
     const mentionsItems = found.matches.length > 0 || found.ambiguous.length > 0;
@@ -601,7 +606,7 @@ async function handleIdleBrowsing(session, message, fromNumber) {
         return priceReply(session, found, true);
     }
     if (isDeliveryFeeQuestion(message)) {
-        return { reply: await deliveryFeeText(session.business_name, message), buttons: null, session };
+        return { reply: await deliveryFeeText(session.business_name, message, session.cart), buttons: null, session };
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -718,7 +723,13 @@ async function applyIntent(session, intent, menuItems, fromNumber) {
         return guess.matches.length === 1 && guess.ambiguous.length === 0 ? guess.matches[0].item : null;
     };
     const resolved = intent.items.map(i => ({ item: resolve(i.name), qty: i.qty, name: i.name }));
-    const known = resolved.filter(r => r.item);
+    // The same item named twice counts once, with the quantities added up
+    const known = [];
+    for (const r of resolved.filter(x => x.item)) {
+        const same = intent.action === 'add' && known.find(k => k.item.item_name === r.item.item_name);
+        if (same) same.qty = (same.qty ?? 1) + (r.qty ?? 1);
+        else known.push({ ...r });
+    }
     const unknown = resolved.filter(r => !r.item).map(r => r.name);
     const unknownNote = unknown.length ? `Sorry, we don't have ${unknown.join(', ')}. ` : '';
     const fallbackReply = intent.reply || "Sorry, I didn't catch that 🙏 Type *menu* to see what we have.";
@@ -729,7 +740,19 @@ async function applyIntent(session, intent, menuItems, fromNumber) {
             if (known.some(k => k.qty != null && k.qty > MAX_QTY)) {
                 return { reply: `We can take up to ${MAX_QTY} per item on WhatsApp. For a bigger order, please call the vendor.`, buttons: null, session };
             }
-            const result = addItemsToCart(session, known.map(k => ({ item: k.item, qty: k.qty ?? 1 })), unknownNote ? unknownNote.trim() + '\n\n' : '');
+            // "add 2 sobolo and remove the kelewele": take the removed items out first
+            const removed = [];
+            for (const r of intent.remove || []) {
+                const item = resolve(r.name);
+                const idx = item ? session.cart.findIndex(c => c.item_name === item.item_name) : -1;
+                if (idx < 0) continue;
+                const left = r.qty ? session.cart[idx].quantity - r.qty : 0;
+                if (left > 0) session.cart[idx].quantity = left;
+                else session.cart.splice(idx, 1);
+                removed.push(item.item_name);
+            }
+            const prefix = (unknownNote ? unknownNote.trim() + '\n\n' : '') + (removed.length ? `Removed ${removed.join(', ')}.\n` : '');
+            const result = addItemsToCart(session, known.map(k => ({ item: k.item, qty: k.qty ?? 1 })), prefix);
             if (intent.note) {
                 appendNote(session, intent.note);
                 result.reply = result.reply.replace('\n\nAny special instructions?', `\n📝 Noted: ${intent.note}\n\nAnything else? Type *checkout* when you're ready.`);
@@ -758,6 +781,29 @@ async function applyIntent(session, intent, menuItems, fromNumber) {
             return cartUpdatedReply(session, `${unknownNote}Updated 🛒`);
         }
 
+        case 'swap': {
+            const [from, to] = known;
+            const idx = from ? session.cart.findIndex(c => c.item_name === from.item.item_name) : -1;
+            if (idx < 0 || !to || to.item.item_name === from.item.item_name) {
+                return { reply: unknownNote || "Which item should I change? Here's your cart:\n\n" + buildCartSummary(session.cart), buttons: null, session };
+            }
+            const qty = Math.min(Math.max(to.qty ?? session.cart[idx].quantity, 1), MAX_QTY);
+            session.cart.splice(idx, 1);
+            const existing = session.cart.find(c => c.item_name === to.item.item_name);
+            if (existing) existing.quantity = Math.min(existing.quantity + qty, MAX_QTY);
+            else session.cart.push({ item_name: to.item.item_name, item_price: parseFloat(to.item.item_price), quantity: qty });
+            setPhase(session, PHASES.BROWSING);
+            return cartUpdatedReply(session, `Changed ${from.item.item_name} to ${qty}x ${to.item.item_name} 🛒`);
+        }
+
+        case 'contact_vendor': {
+            // Nobody is notified, so drop any sentence promising that someone will act
+            const PROMISE = /\b(get (in touch|back)|contact you|reach out|look into|call you|connect|right away|shortly|soon|pass (it|this|that|your|on)|forward|escalat\w*|will (confirm|follow|arrange|refund|fix|sort|make sure)|someone|team member|acknowledge)\b/i;
+            const kept = (intent.reply || '').split(/(?<=[.!?])\s+/).filter(s => s && !PROMISE.test(s)).join(' ');
+            const contact = await vendorContactLine(session.business_name);
+            return { reply: `${kept || 'Sorry about that 🙏'} Only the shop can help with this.\n\n${contact}`, buttons: null, session };
+        }
+
         case 'note': {
             if (!intent.note) return { reply: fallbackReply, buttons: null, session };
             appendNote(session, intent.note);
@@ -782,6 +828,11 @@ async function applyIntent(session, intent, menuItems, fromNumber) {
             return statusReply(session, fromNumber);
 
         default:
+            // The AI wanted to promise a follow-up: point the customer to the shop instead
+            if (intent.needsVendor) {
+                const contact = await vendorContactLine(session.business_name);
+                return { reply: `${intent.reply ? intent.reply + '\n\n' : ''}${contact}`, buttons: null, session };
+            }
             return { reply: fallbackReply, buttons: null, session };
     }
 }
@@ -796,6 +847,12 @@ async function startCheckout(session, fromNumber) {
             buttons: null,
             session
         };
+    }
+
+    const closed = await closedNotice(session.business_name);
+    if (closed) {
+        setPhase(session, PHASES.BROWSING);
+        return { reply: closed, buttons: null, session };
     }
 
     // Minimum order amount set by the vendor

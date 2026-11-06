@@ -24,8 +24,31 @@ router.get('/webhook', (req, res) => {
     }
 });
 
+// Meta signs every webhook with the app secret (header X-Hub-Signature-256).
+// Without the check anyone who knows the URL could post fake customer messages.
+// Set META_APP_SECRET (Meta dashboard > App settings > Basic > App secret) to turn it on.
+let warnedNoSecret = false;
+function verifyMetaSignature(req, res, next) {
+    const secret = process.env.META_APP_SECRET;
+    if (!secret) {
+        if (!warnedNoSecret) {
+            console.warn('[webhook] META_APP_SECRET is not set: WhatsApp webhook signatures are not checked');
+            warnedNoSecret = true;
+        }
+        return next();
+    }
+    const got = String(req.headers['x-hub-signature-256'] || '');
+    const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(req.rawBody || '').digest('hex');
+    const ok = got.length === expected.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(expected));
+    if (!ok) {
+        console.warn('[webhook] Invalid Meta signature, rejected');
+        return res.status(401).send('invalid signature');
+    }
+    next();
+}
+
 // ── META WEBHOOK - RECEIVE MESSAGES ──
-router.post('/webhook', express.json(), async (req, res) => {
+router.post('/webhook', express.json(), verifyMetaSignature, async (req, res) => {
     // Workers: queue first, then acknowledge. If queueing fails Meta gets a 500 and retries.
     if (runtime.enqueueInbound) {
         try {

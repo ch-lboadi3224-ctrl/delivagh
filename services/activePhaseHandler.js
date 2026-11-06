@@ -71,7 +71,8 @@ function contactButtons(session) {
 async function finishWithContact(session, number) {
     session.contact_phone = number;
     const orderResult = await placeOrder(session);
-    setPhase(session, PHASES.ORDER_PLACED);
+    // No order when the shop has just closed: the customer keeps their cart
+    setPhase(session, orderResult.order ? PHASES.ORDER_PLACED : PHASES.BROWSING);
     return orderResult;
 }
 
@@ -193,7 +194,9 @@ async function handleActivePhase(session, message, fromNumber) {
             const esc = await checkoutEscape(session, msgTrimmed, fromNumber);
             if (esc) return esc;
             if (isAffirmative(msgTrimmed)) return press(session, 'confirm_order');
-            if (isNegative(msgTrimmed) || /\b(change|edit|wait|hold on)\b/i.test(msgTrimmed)) return press(session, 'keep_cart');
+            // "wait, add one kelewele too" names an item: handle it as an order, not just "go back"
+            const namesItem = findMenuMentions(msgTrimmed, await getMenu(session.business_name)).matches.length > 0;
+            if (!namesItem && (isNegative(msgTrimmed) || /\b(change|edit|wait|hold on)\b/i.test(msgTrimmed))) return press(session, 'keep_cart');
             // "add 1 sobolo", questions, etc.
             setPhase(session, PHASES.BROWSING);
             return passthrough(session);

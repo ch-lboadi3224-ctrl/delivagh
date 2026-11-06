@@ -461,7 +461,7 @@ async function handleButtonPayload(session, payload) {
             
             // Place order
             const orderResult = await placeOrder(session);
-            setPhase(session, PHASES.ORDER_PLACED);
+            setPhase(session, orderResult.order ? PHASES.ORDER_PLACED : PHASES.BROWSING);
             return orderResult; // Return directly (includes reply)
         }
         
@@ -470,7 +470,7 @@ async function handleButtonPayload(session, payload) {
             
             // Place order
             const orderResult = await placeOrder(session);
-            setPhase(session, PHASES.ORDER_PLACED);
+            setPhase(session, orderResult.order ? PHASES.ORDER_PLACED : PHASES.BROWSING);
             return orderResult;
         }
         

@@ -8,7 +8,7 @@
 const supabase = require('./supabase');
 const { interpretMessage } = require('./ai');
 const { setPhase, PHASES, buildCartSummary } = require('./phaseRouter');
-const { getActiveOrders, canCustomerCancel, tooLateToCancelText, formatActiveOrders, shortOrderId } = require('./orderHandler');
+const { getActiveOrders, canCustomerCancel, tooLateToCancelText, formatActiveOrders, shortOrderId, openingHoursText } = require('./orderHandler');
 const { MAX_QTY, rankItems } = require('./menuMatcher');
 const { getProfile } = require('./businessProfile');
 
@@ -40,13 +40,17 @@ async function getBusiness(businessName) {
     return byBizName;
 }
 
-async function getDeliveryFee(businessName) {
+async function getShopSettings(businessName) {
     const { data } = await supabase
         .from('business_settings')
-        .select('delivery_fee')
+        .select('delivery_fee, open_time, close_time, pay_directly_enabled, pay_online_enabled')
         .eq('business_name', businessName)
         .maybeSingle();
-    return parseFloat(data?.delivery_fee) || 0;
+    return data || {};
+}
+
+async function getDeliveryFee(businessName) {
+    return parseFloat((await getShopSettings(businessName)).delivery_fee) || 0;
 }
 
 // ── Conversation memory ──
@@ -97,13 +101,14 @@ async function recordTurn(fromNumber, businessName, userText, botText, startedAt
 
 async function askAI(session, message, fromNumber) {
     const businessName = session.business_name;
-    const [menu, business, deliveryFee, history, profile] = await Promise.all([
+    const [menu, business, settings, history, profile] = await Promise.all([
         getMenu(businessName),
         getBusiness(businessName),
-        getDeliveryFee(businessName),
+        getShopSettings(businessName),
         loadHistory(fromNumber, businessName),
         getProfile(businessName),
     ]);
+    const deliveryFee = parseFloat(settings.delivery_fee) || 0;
 
     // Big catalogues: send the AI the closest products, the cart items and the sections.
     let menuItems = menu;
@@ -131,6 +136,12 @@ async function askAI(session, message, fromNumber) {
         history,
         customerName: session.customer_first_name || session.customer_name || null,
         deliveryFee,
+        openingHours: openingHoursText(settings),
+        // Same rules as the payment buttons at checkout
+        paymentOptions: [
+            settings.pay_online_enabled !== false && 'Mobile Money (MoMo)',
+            (settings.pay_directly_enabled !== false || settings.pay_online_enabled === false) && 'cash on delivery or pickup',
+        ].filter(Boolean).join(' or ') + ' only (no cards or bank transfer)',
         lastOrderItems: session.last_order_items || null,
         business: {
             businessContext: business?.business_context || '',
@@ -148,7 +159,7 @@ async function askAI(session, message, fromNumber) {
 async function answerThenReprompt(session, message, fromNumber, reprompt, buttons = null) {
     let answer = null;
     if (/\bdeliver/i.test(message) && /\b(how much|cost|charge|fee|price)\b/i.test(message)) {
-        answer = await deliveryFeeText(session.business_name, message);
+        answer = await deliveryFeeText(session.business_name, message, session.cart);
     } else {
         const intent = await askAI(session, message, fromNumber);
         if (intent?.action === 'answer' && intent.reply) answer = intent.reply;
@@ -156,11 +167,16 @@ async function answerThenReprompt(session, message, fromNumber, reprompt, button
     return { reply: answer ? `${answer}\n\n${reprompt}` : reprompt, buttons, session };
 }
 
-async function deliveryFeeText(businessName, message = '') {
+async function deliveryFeeText(businessName, message = '', cart = []) {
     const fee = await getDeliveryFee(businessName);
     const area = /\b(to|in|at|around)\s+\w/i.test(message) ? ' The vendor will confirm they cover your area.' : '';
+    // "How much with delivery?" with items in the cart: give the full total too
+    const items = cartTotal(cart);
+    const total = items > 0 && fee > 0
+        ? ` Your cart is GHS ${items.toFixed(2)}, so the total with delivery is *GHS ${(items + fee).toFixed(2)}*.`
+        : '';
     return fee > 0
-        ? `Delivery costs GHS ${fee.toFixed(2)}.${area}`
+        ? `Delivery costs GHS ${fee.toFixed(2)}.${total}${area}`
         : `The vendor will confirm the delivery fee for your area.`;
 }
 
@@ -176,7 +192,14 @@ function cartTotal(cart) {
 function addItemsToCart(session, additions, prefix = '') {
     session.cart = session.cart || [];
     const lines = [];
-    for (const { item, qty } of additions) {
+    // Merge repeats ("jollof ... jollof") into one line
+    const merged = [];
+    for (const a of additions) {
+        const same = merged.find(m => m.item.item_name === a.item.item_name);
+        if (same) same.qty = (parseInt(same.qty, 10) || 1) + (parseInt(a.qty, 10) || 1);
+        else merged.push({ ...a });
+    }
+    for (const { item, qty } of merged) {
         const q = Math.min(Math.max(parseInt(qty, 10) || 1, 1), MAX_QTY);
         const existing = session.cart.find(c => c.item_name === item.item_name);
         if (existing) existing.quantity = Math.min(existing.quantity + q, MAX_QTY);

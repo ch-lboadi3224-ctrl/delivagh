@@ -17,7 +17,11 @@ const app = express();
 app.set('trust proxy', 1);
 
 // ── RATE LIMITING ──
+// Webhooks are left out: all WhatsApp traffic comes from a few Meta servers, so a
+// per-IP limit would stop the bot for every customer at once. They are signed instead.
+const SIGNED_WEBHOOKS = /^\/(whatsapp\/)?webhook(\/flow)?\/?$|^\/kora\/webhook\/?$|^\/payment\/webhook\/?$/;
 const generalLimiter = rateLimit({
+    skip: req => SIGNED_WEBHOOKS.test(req.path),
     windowMs: 15 * 60 * 1000,
     max: 200,
     standardHeaders: true,
@@ -67,7 +71,8 @@ app.use(cors({
 
 // Must be before express.json() — Paystack webhook needs raw body
 app.use('/payment/webhook', express.raw({ type: 'application/json' }));
-app.use(express.json());
+// Keep the raw bytes: the WhatsApp webhook signature is computed over them
+app.use(express.json({ verify: (req, _res, buf) => { req.rawBody = buf; } }));
 app.use(express.urlencoded({ extended: true }));
 app.use('/', whatsappRoutes);
 app.use('/whatsapp', whatsappRoutes);
@@ -497,6 +502,9 @@ app.use((err, req, res, next) => {
     if (err.message === 'Not allowed by CORS') {
         return res.status(403).json({ error: 'CORS: origin not allowed' });
     }
+    // Bad requests from the client (broken JSON, oversized body) are not server errors
+    if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON' });
+    if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Request too large' });
     console.error('Unhandled error:', err.message);
     res.status(500).json({ error: 'Internal server error' });
 });

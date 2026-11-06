@@ -6,6 +6,7 @@ module.exports = function rateLimit(opts = {}) {
     const max = opts.max || opts.limit || 5;
     const hits = new Map();
     return (req, res, next) => {
+        if (opts.skip && opts.skip(req, res)) return next();
         const key = req.headers['cf-connecting-ip'] || req.ip || 'unknown';
         const now = Date.now();
         let h = hits.get(key);

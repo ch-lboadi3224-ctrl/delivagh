@@ -10,9 +10,50 @@ const { calculateCartTotal } = require('./phaseRouter');
 /**
  * Place order and send confirmation
  */
+function isBusinessOpen(settings) {
+    if (!settings) return true;
+    if (!settings.is_open) return false;
+    if (!settings.open_time || !settings.close_time) return true;
+    const ghanaTime = new Date(new Date().toLocaleString('en-US', { timeZone: 'Africa/Accra' }));
+    const currentMinutes = ghanaTime.getHours() * 60 + ghanaTime.getMinutes();
+    const [openH, openM] = settings.open_time.split(':').map(Number);
+    const [closeH, closeM] = settings.close_time.split(':').map(Number);
+    const openMinutes = openH * 60 + openM;
+    const closeMinutes = closeH * 60 + closeM;
+    if (closeMinutes < openMinutes) return currentMinutes >= openMinutes || currentMinutes < closeMinutes;
+    return currentMinutes >= openMinutes && currentMinutes < closeMinutes;
+}
+
+/** "08:00 - 22:00", or null when the vendor has not set hours. */
+function openingHoursText(settings) {
+    if (!settings?.open_time || !settings?.close_time) return null;
+    return `${String(settings.open_time).slice(0, 5)} - ${String(settings.close_time).slice(0, 5)}`;
+}
+
+/** A message for the customer when the shop is closed, or null when it is open. */
+async function closedNotice(businessName) {
+    const { data } = await supabase
+        .from('business_settings')
+        .select('is_open, open_time, close_time')
+        .eq('business_name', businessName)
+        .maybeSingle();
+    if (isBusinessOpen(data)) return null;
+    const hours = openingHoursText(data);
+    return `Sorry, *${businessName}* is closed right now 🔒 and can't take orders.` +
+        (hours ? ` Opening hours: ${hours}.` : '') +
+        ` Your cart is saved — type *checkout* when they're open.`;
+}
+
 async function placeOrder(session) {
     console.log('[order] Placing order for', session.customer_phone);
-    
+
+    // The shop may have closed while the customer was checking out
+    const closed = await closedNotice(session.business_name);
+    if (closed) {
+        session.phase = 'browsing';
+        return { reply: closed, buttons: null, session, order: null };
+    }
+
     const total = calculateCartTotal(session.cart);
     const itemsString = session.cart
         .map(i => `${i.quantity}x ${i.item_name} - GHS ${(i.item_price * i.quantity).toFixed(2)}`)
@@ -218,6 +259,9 @@ function formatActiveOrders(orders) {
 }
 
 module.exports = {
+    isBusinessOpen,
+    openingHoursText,
+    closedNotice,
     placeOrder,
     checkActiveOrder,
     getActiveOrders,
