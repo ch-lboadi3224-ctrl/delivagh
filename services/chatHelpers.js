@@ -148,6 +148,9 @@ async function askAI(session, message, fromNumber) {
             botName: business?.bot_name || null,
             botPersona: business?.bot_persona || null,
             botSpecialInstructions: business?.bot_special_instructions || null,
+            location: business?.bot_location || null,
+            deliveryZones: business?.delivery_zones || null,
+            boundaries: business?.bot_boundaries || null,
         },
     });
 }

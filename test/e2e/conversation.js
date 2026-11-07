@@ -25,8 +25,10 @@ const INTENTS = {
   'i want to talk to a person': { action: 'contact_vendor', reply: "Sorry about that. Someone will call you back shortly." },
   'where is your shop?': { action: 'answer', reply: 'Please hold while we check and get back to you shortly.' },
 };
+let lastSystemPrompt = '';
 function fakeAI(msgs) {
   const system = msgs.find(m => m.role === 'system')?.content || '';
+  lastSystemPrompt = system;
   const user = String(msgs.find(m => m.role === 'user')?.content || '').trim().toLowerCase();
   if (user === 'what did i just tell you?') {
     const remembers = /Customer: my name is Kofi and I am allergic to groundnuts/.test(system);
@@ -50,7 +52,7 @@ const self = module.exports = {
     customers: phones.map((p, i) => ({ id: 'c' + i, phone: wa(p), full_name: 'Kofi Test', first_name: 'Kofi', registered_at: '2026-01-01T00:00:00.000Z' })),
     customer_sessions: [], orders: [], carts: [], conversation_history: [], processed_messages: [],
   },
-  users: {},
+  users: { 'vendor-token': { id: 'vendor-1', email: 'v@test', aud: 'authenticated', role: 'authenticated' } },
   aiReply: fakeAI,
   async run(t) {
     let n = 0;
@@ -357,6 +359,42 @@ const self = module.exports = {
     await t.text(p, 'checkout');
     check('checkout refused while closed', /closed right now/.test(lastBot(p)), lastBot(p));
     t.db.business_settings[0].is_open = true;
+
+    t.note('admin dashboard fixes');
+    // Notify goes to the order's customer, whatever phone the request names
+    p = P(); const victim = P();
+    await start(p); await t.text(p, '1 waakye'); await t.choose(p, /no thanks/i);
+    await t.text(p, 'checkout'); await t.choose(p, /confirm/i); await t.choose(p, /pickup/i); await t.choose(p, /pay on/i); await t.choose(p, /same as whatsapp/i);
+    const placed = orders(p)[0];
+    check('order placed for notify test', !!placed, lastBot(p));
+    const beforeNotify = t.log.length;
+    const r = await t.call('notify with a forged phone', 'POST', '/whatsapp/notify', {
+      headers: { authorization: 'Bearer vendor-token' },
+      json: { orderId: placed && placed.id, status: 'ready', customerPhone: wa(victim), deliveryType: 'delivery' },
+    });
+    const sentTo = t.log.slice(beforeNotify).filter(e => e.kind === 'meta' && e.body && e.body.to).map(e => e.body.to);
+    check('notify ignores the phone in the request', r.status === 200 && sentTo.length === 1 && sentTo[0] === p, r.status + ' ' + JSON.stringify(sentTo));
+    check('notify uses the order delivery type', /READY for pickup/.test(lastBot(p)), lastBot(p));
+
+    // A shop suspended after the customer picked it can't take the order
+    p = P(); await start(p); await t.text(p, '1 waakye'); await t.choose(p, /no thanks/i);
+    t.db.businesses[0].status = 'suspended';
+    await t.text(p, 'checkout');
+    check('suspended shop: checkout refused', /isn't taking orders/.test(lastBot(p)) && orders(p).length === 0, lastBot(p));
+    t.db.businesses[0].status = 'approved';
+    await t.text(p, 'checkout'); await t.choose(p, /confirm/i); await t.choose(p, /pickup/i); await t.choose(p, /pay on/i);
+    t.db.businesses[0].status = 'suspended';
+    await t.choose(p, /same as whatsapp/i);
+    check('suspended shop: no order at the last step', orders(p).length === 0 && /isn't taking orders/.test(lastBot(p)), orders(p).length + ' / ' + lastBot(p));
+    t.db.businesses[0].status = 'approved';
+
+    // Delivery areas, location and vendor rules reach the AI; learnings no longer do
+    Object.assign(t.db.businesses[0], { delivery_zones: 'Osu, Labone', bot_location: 'Opposite Osu Castle', bot_boundaries: 'Never talk about politics' });
+    t.db.bot_learnings = [{ id: 'l1', business_name: 'Mama Kitchen', status: 'approved', approved: true, question: 'LEARNING-Q', answer: 'LEARNING-A', learning: 'LEARNING-X' }];
+    p = P(); await start(p); await t.text(p, 'do you deliver to tarkwa?');
+    check('prompt has delivery areas, location and vendor rules', /DELIVERY AREAS: Osu, Labone/.test(lastSystemPrompt) && /SHOP LOCATION \/ PICKUP: Opposite Osu Castle/.test(lastSystemPrompt) && /Never talk about politics/.test(lastSystemPrompt), lastSystemPrompt.slice(0, 600));
+    check('learnings are not in the prompt', !/LEARNING-|LEARNED FROM/.test(lastSystemPrompt), 'learning text found');
+    for (const k of ['delivery_zones', 'bot_location', 'bot_boundaries']) delete t.db.businesses[0][k];
 
     t.note(`SUMMARY ${results.filter(Boolean).length}/${results.length} checks passed`);
   },

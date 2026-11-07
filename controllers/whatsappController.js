@@ -209,25 +209,32 @@ async function getVendorBusinessNames(userId) {
 }
 
 async function notifyCustomer(req, res) {
-    const { customerPhone, orderId, status, deliveryType } = req.body;
+    const { orderId, status } = req.body;
 
     // ── AUTHORIZATION ──
     // The order must belong to a business owned by the authenticated vendor.
     // Ownership is derived from the verified token (req.vendorUser), NOT from
-    // any business identifier in the request body.
+    // any business identifier in the request body. The customer's phone and
+    // delivery type also come from the order, never from the request, so a
+    // vendor can only message (and change the session of) that order's customer.
     if (!orderId) return res.status(400).json({ error: 'orderId required' });
     let orderBusiness = '';
+    let customerPhone = '';
+    let deliveryType = '';
     try {
         const ownedNames = await getVendorBusinessNames(req.vendorUser?.id);
         const { data: ownOrder } = await supabase
             .from('orders')
-            .select('business_name')
+            .select('business_name, customer_phone, delivery_type')
             .eq('id', orderId)
             .maybeSingle();
         if (!ownOrder || !ownedNames.includes((ownOrder.business_name || '').trim())) {
             return res.status(403).json({ error: 'Forbidden' });
         }
         orderBusiness = ownOrder.business_name;
+        customerPhone = ownOrder.customer_phone || '';
+        deliveryType = ownOrder.delivery_type || '';
+        if (!customerPhone) return res.status(400).json({ error: 'Order has no customer phone' });
     } catch (e) {
         console.log('notifyCustomer authorization error:', e.message);
         return res.status(403).json({ error: 'Forbidden' });
@@ -303,22 +310,8 @@ async function notifyCustomer(req, res) {
 
                 return res.json({ success: true });
             } else {
-                // Fallback for other payment methods
-                const { initializePayment } = require('../services/paystack');
-                const customerEmail = customerPhone.replace('whatsapp:', '').replace('+', '').replace(/\D/g, '') + '@delivagh.com';
-                
-                if (totalAmount > 0) {
-                    const { data: bizData } = await supabase.from('businesses').select('split_code').eq('name', businessName).single();
-                    const splitCode = bizData?.split_code || null;
-                    const payment = await initializePayment(customerEmail, totalAmount, orderId, customerPhone, splitCode);
-                    if (payment && payment.authorization_url) {
-                        message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! 🎉\n\nPlease pay GHS ' + totalAmount.toFixed(2) + ' here:\n' + payment.authorization_url + vendorContact;
-                    } else {
-                        message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! We are now preparing your order.' + vendorContact;
-                    }
-                } else {
-                    message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! We are now preparing your order.' + vendorContact;
-                }
+                // Orders are only ever cash or MoMo; anything else gets a plain confirmation
+                message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! We are now preparing your order.' + vendorContact;
             }
         } catch (e) {
             console.log('Payment gen error:', e.message);

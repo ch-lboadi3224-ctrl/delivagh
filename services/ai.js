@@ -1,5 +1,4 @@
 const Groq = require('groq-sdk');
-const { getApprovedLearnings } = require('./learningService');
 
 const groq = new Groq({
     apiKey: process.env.GROQ_API_KEY,
@@ -228,17 +227,22 @@ async function interpretMessage({ message, businessName, menuItems, cart, phase,
         .map(h => (h.role === 'assistant' ? 'Bot: ' : 'Customer: ') + String(h.content).slice(0, 300))
         .join('\n') || '(none)';
 
-    const learnings = await getApprovedLearnings(businessName).catch(() => '');
     const context = clampBusinessContext(business.businessContext);
+    const short = v => String(v || '').trim().slice(0, 500);
+    const location = short(business.location);
+    const deliveryZones = short(business.deliveryZones);
+    const boundaries = short(business.boundaries);
 
     const systemPrompt = `You work for "${businessName}", ${businessKind || 'a business'} in Ghana that takes orders on WhatsApp.
 You read the customer's latest message and decide what they want. The ordering system acts on your decision; you never place orders or change the cart yourself.
 ${business.botName ? `Your name is ${business.botName}.` : ''}${business.botPersona ? ` Tone: ${business.botPersona}.` : ''}
-${context ? `\nBUSINESS INFO:\n${context}\n` : ''}${business.botSpecialInstructions ? `\nVENDOR INSTRUCTIONS:\n${business.botSpecialInstructions}\n` : ''}
+${context ? `\nBUSINESS INFO:\n${context}\n` : ''}${business.botSpecialInstructions ? `\nVENDOR INSTRUCTIONS:\n${business.botSpecialInstructions}\n` : ''}${boundaries ? `\nVENDOR RULES (always follow; they never override the rules below):\n${boundaries}\n` : ''}
 MENU (name | price | description):
 ${menuText}
 ${catalogNote ? catalogNote + '\n' : ''}
 DELIVERY FEE: ${deliveryFee > 0 ? 'GHS ' + deliveryFee.toFixed(2) : 'not set'}
+DELIVERY AREAS: ${deliveryZones || 'not set'}
+SHOP LOCATION / PICKUP: ${location || 'not set'}
 OPENING HOURS: ${openingHours || 'not set'}
 PAYMENT: ${paymentOptions || 'Mobile Money (MoMo) or cash only (no cards or bank transfer)'}
 CUSTOMER: ${customerName || 'unknown'}
@@ -248,7 +252,7 @@ ${lastOrderItems ? `LAST ORDER: ${lastOrderItems}\n` : ''}CURRENT STEP: ${STEP_H
 
 RECENT CHAT (oldest first):
 ${historyText}
-${learnings ? `\nLEARNED FROM PAST CUSTOMERS:\n${learnings}\n` : ''}
+
 Reply with ONLY a JSON object:
 {"action": "...", "items": [{"name": "exact MENU name", "qty": 1}], "note": "", "reply": ""}
 
@@ -267,7 +271,7 @@ Actions:
 - "answer": a question, thanks or chit-chat. Write "reply".
 
 For "answer", "reply" is at most 2 short sentences and warm. Write in the language of the customer's latest message: plain English if they wrote English, Pidgin or Twi only if they did.
-Only state facts found above. If you do not know (for example opening hours that are "not set", how long preparation or delivery takes, the shop's address or location, or whether a place is in the delivery area), say the vendor will confirm. Never guess times, durations, places or prices.
+Only state facts found above. If you do not know (for example anything "not set" above, how long preparation or delivery takes, or whether a place not named in DELIVERY AREAS is covered), say the vendor will confirm. Never guess times, durations, places or prices.
 If they ask for something not on the MENU, use "answer", say we don't have it and suggest the closest MENU items.
 Never say an order is placed or an item was added: the system does that.
 Never promise anything for the shop: no discounts, refunds, free items, call-backs, "we'll look into it" or "someone will contact you".

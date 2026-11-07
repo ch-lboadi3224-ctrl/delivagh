@@ -7753,8 +7753,8 @@
    "kind": "ai",
    "host": "api.groq.com",
    "model": "openai/gpt-oss-120b",
-   "promptChars": 3566,
-   "promptHash": "fb30be58e09c"
+   "promptChars": 3597,
+   "promptHash": "0c5ea3d85eca"
   },
   {
    "kind": "db",
@@ -7872,8 +7872,8 @@
    "kind": "ai",
    "host": "api.groq.com",
    "model": "openai/gpt-oss-120b",
-   "promptChars": 3614,
-   "promptHash": "ce9cc68a28e3"
+   "promptChars": 3645,
+   "promptHash": "f821191663aa"
   },
   {
    "kind": "db",
@@ -10696,8 +10696,7 @@
     "error_message": null,
     "meta_timestamp": "<ts>"
    }
-  ],
-  "bot_learnings": []
+  ]
  },
  "appErrors": [
   "[business-selection] Session insert error: injected failure",

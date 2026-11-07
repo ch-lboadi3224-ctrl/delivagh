@@ -30,13 +30,28 @@ function openingHoursText(settings) {
     return `${String(settings.open_time).slice(0, 5)} - ${String(settings.close_time).slice(0, 5)}`;
 }
 
-/** A message for the customer when the shop is closed, or null when it is open. */
+const BLOCKED_STATUSES = new Set(['suspended', 'rejected']);
+
+/**
+ * A message for the customer when the shop can't take orders (suspended by the
+ * admin, or closed), or null when it can. Customers who picked the shop before
+ * it was suspended still have a session, so this is checked at checkout and
+ * again when the order is placed.
+ */
 async function closedNotice(businessName) {
-    const { data } = await supabase
-        .from('business_settings')
-        .select('is_open, open_time, close_time')
-        .eq('business_name', businessName)
-        .maybeSingle();
+    const [{ data }, { data: biz }] = await Promise.all([
+        supabase.from('business_settings')
+            .select('is_open, open_time, close_time')
+            .eq('business_name', businessName)
+            .maybeSingle(),
+        supabase.from('businesses')
+            .select('status')
+            .eq('name', businessName)
+            .maybeSingle(),
+    ]);
+    if (BLOCKED_STATUSES.has(String(biz?.status || '').toLowerCase())) {
+        return `Sorry, *${businessName}* isn't taking orders on DelivaGH right now, so this order can't go through. 🙏`;
+    }
     if (isBusinessOpen(data)) return null;
     const hours = openingHoursText(data);
     return `Sorry, *${businessName}* is closed right now 🔒 and can't take orders.` +
