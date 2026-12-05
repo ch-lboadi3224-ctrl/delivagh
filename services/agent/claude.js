@@ -16,9 +16,22 @@ function setClaudeCall(fn) {
     override = fn;
 }
 
+// Token usage of recent calls (input, cache reads and writes, output), for cost
+// tracking in logs and the demo. Kept small.
+const usageLog = [];
+
 async function createMessage(params) {
     if (override) return override(params);
     if (!client) client = new Anthropic({ maxRetries: 2, timeout: 45000 });
+    const response = await callApi(params);
+    const u = response.usage || {};
+    usageLog.push({ at: Date.now(), model: response.model, stop: response.stop_reason, input: u.input_tokens || 0, cache_read: u.cache_read_input_tokens || 0, cache_write: u.cache_creation_input_tokens || 0, output: u.output_tokens || 0 });
+    if (usageLog.length > 500) usageLog.shift();
+    console.log('[claude] usage', JSON.stringify(usageLog[usageLog.length - 1]));
+    return response;
+}
+
+function callApi(params) {
     // Server-side fallback: if the model declines for a safety reason, the API
     // re-runs the same request on a suitable model instead of dropping the message.
     return client.beta.messages.create({
@@ -28,4 +41,4 @@ async function createMessage(params) {
     });
 }
 
-module.exports = { MODEL, isConfigured, setClaudeCall, createMessage };
+module.exports = { MODEL, isConfigured, setClaudeCall, createMessage, usageLog };

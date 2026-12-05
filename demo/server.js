@@ -189,6 +189,7 @@ http.createServer(async (req, res) => {
         if (req.method === 'GET' && u.pathname === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(page()); }
         if (req.method === 'GET' && u.pathname === '/events') return send(200, events.filter(e => e.seq > Number(u.searchParams.get('since') || 0)));
         if (req.method === 'GET' && u.pathname === '/state') return send(200, state());
+        if (req.method === 'GET' && u.pathname === '/usage') return send(200, require('../services/agent/claude').usageLog);
         if (req.method === 'POST') {
             let raw = '';
             for await (const chunk of req) raw += chunk;
