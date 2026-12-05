@@ -20,7 +20,10 @@
         "start": "node index.js",
         "dev": "nodemon index.js",
         "cf:dev": "wrangler dev",
-        "cf:deploy": "wrangler deploy"
+        "cf:deploy": "wrangler deploy",
+        "test": "node --test --test-concurrency=1 \"test/**/*.test.js\"",
+        "test:unit": "node --test \"test/unit/*.test.js\"",
+        "baseline:update": "node test/e2e/harness.js . test/e2e/baseline.json"
     },
     "overrides": {
         "iconv-lite": "^0.6.3"
