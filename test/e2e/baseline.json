@@ -8671,6 +8671,318 @@
    "call": "resync",
    "status": 200,
    "body": "{\"success\":true,\"synced\":0,\"totalActive\":0}"
+  },
+  {
+   "kind": "step",
+   "note": "Dashboard API: vendor order actions and admin data"
+  },
+  {
+   "kind": "api",
+   "call": "vendor orders no token",
+   "status": 401,
+   "body": "{\"error\":\"Unauthorized\"}"
+  },
+  {
+   "kind": "api",
+   "call": "vendor orders",
+   "status": 200,
+   "body": "{\"orders\":[{\"id\":\"00000000-0000-4000-8000-000000000092\",\"created_at\":\"<ts>\",\"_seq\":92,\"business_id\":\"b1\",\"business_name\":\"Mama Kitchen\",\"customer_phone\":\"whatsapp:+233200000001\",\"customer_name\":\"Ama Mensah\",\"contact_phone\":\"233200000001\",\"items\":\"2x Jollof Rice - GHS 60.00, 1x Waakye - GHS 25.00\",\"total_amount\":85,\"delivery_type\":\"pickup\",\"delivery_address\":null,\"momo_number\":n"
+  },
+  {
+   "kind": "step",
+   "note": "vendor sees only own orders: true"
+  },
+  {
+   "kind": "api",
+   "call": "status as wrong vendor",
+   "status": 403,
+   "body": "{\"error\":\"Forbidden\"}"
+  },
+  {
+   "kind": "api",
+   "call": "status invalid",
+   "status": 400,
+   "body": "{\"error\":\"Invalid status\"}"
+  },
+  {
+   "kind": "db",
+   "op": "update",
+   "table": "orders",
+   "where": [
+    [
+     "id",
+     "eq.00000000-0000-4000-8000-000000000062"
+    ]
+   ],
+   "set": {
+    "status": "ready"
+   },
+   "matched": 1
+  },
+  {
+   "kind": "meta",
+   "method": "POST",
+   "path": "/v18.0/1000/messages",
+   "body": {
+    "messaging_product": "whatsapp",
+    "to": "233200000001",
+    "type": "text",
+    "text": {
+     "body": "DelivaGH: Your order #00000000 is on the way! 🛵 Your rider is heading to you now."
+    }
+   }
+  },
+  {
+   "kind": "api",
+   "call": "status ready",
+   "status": 200,
+   "body": "{\"success\":true,\"notified\":true}"
+  },
+  {
+   "kind": "api",
+   "call": "paid as wrong vendor",
+   "status": 403,
+   "body": "{\"error\":\"Forbidden\"}"
+  },
+  {
+   "kind": "db",
+   "op": "update",
+   "table": "orders",
+   "where": [
+    [
+     "id",
+     "eq.00000000-0000-4000-8000-000000000062"
+    ]
+   ],
+   "set": {
+    "payment_status": "paid",
+    "paid_at": "<ts>"
+   },
+   "matched": 1
+  },
+  {
+   "kind": "meta",
+   "method": "POST",
+   "path": "/v18.0/1000/messages",
+   "body": {
+    "messaging_product": "whatsapp",
+    "to": "233200000001",
+    "type": "text",
+    "text": {
+     "body": "✅ Payment received for order #00000000. Thank you! 🎉"
+    }
+   }
+  },
+  {
+   "kind": "api",
+   "call": "paid",
+   "status": 200,
+   "body": "{\"success\":true,\"notified\":true}"
+  },
+  {
+   "kind": "api",
+   "call": "paid again",
+   "status": 200,
+   "body": "{\"success\":true,\"alreadyPaid\":true}"
+  },
+  {
+   "kind": "step",
+   "note": "pay-on-delivery button for another customer order"
+  },
+  {
+   "kind": "in",
+   "from": "233200000003",
+   "raw": "interactive"
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "processed_messages",
+   "rows": [
+    {
+     "message_id": "wamid.in.N"
+    }
+   ]
+  },
+  {
+   "kind": "meta",
+   "method": "POST",
+   "path": "/v21.0/1000/messages",
+   "body": {
+    "messaging_product": "whatsapp",
+    "status": "read",
+    "message_id": "wamid.in.N",
+    "typing_indicator": {
+     "type": "text"
+    }
+   }
+  },
+  {
+   "kind": "db",
+   "op": "upsert",
+   "table": "customer_sessions",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000003",
+     "business_name": "Mama Kitchen",
+     "business_id": null,
+     "customer_name": null,
+     "customer_first_name": null,
+     "phase": "browsing",
+     "cart": [
+      {
+       "item_name": "Jollof Rice",
+       "item_price": 30,
+       "quantity": 1
+      }
+     ],
+     "pending_item": null,
+     "delivery_type": null,
+     "delivery_address": null,
+     "momo_number": null,
+     "contact_phone": null,
+     "last_order_items": null,
+     "last_order_total": null,
+     "pending_order_id": null,
+     "replacing_momo_for_order": null,
+     "greeting_sent": false,
+     "special_instructions": null
+    }
+   ]
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "conversation_history",
+   "rows": [
+    {
+     "customer_phone": "whatsapp:+233200000003",
+     "business_name": "Mama Kitchen",
+     "role": "user",
+     "content": "[tapped: pay on delivery 00000000-0000-4000-8000-000000000062]",
+     "created_at": "<ts>"
+    },
+    {
+     "customer_phone": "whatsapp:+233200000003",
+     "business_name": "Mama Kitchen",
+     "role": "assistant",
+     "content": "Sorry, I couldn't find that order. Please contact the vendor directly.",
+     "created_at": "<ts>"
+    }
+   ]
+  },
+  {
+   "kind": "meta",
+   "method": "POST",
+   "path": "/v18.0/1000/messages",
+   "body": {
+    "messaging_product": "whatsapp",
+    "to": "233200000003",
+    "type": "text",
+    "text": {
+     "body": "Sorry, I couldn't find that order. Please contact the vendor directly."
+    }
+   }
+  },
+  {
+   "kind": "db",
+   "op": "insert",
+   "table": "webhook_inbound_logs",
+   "rows": [
+    {
+     "source": "meta",
+     "customer_phone": "whatsapp:+233200000003",
+     "message_id": "wamid.in.N",
+     "body": "ai_btn_1_pay_on_delivery_00000000-0000-4000-8000-000000000062",
+     "business_name": "Mama Kitchen",
+     "outcome": "replied",
+     "skip_reason": null,
+     "reply_preview": "Sorry, I couldn't find that order. Please contact the vendor directly.",
+     "error_message": null,
+     "meta_timestamp": "<ts>"
+    }
+   ]
+  },
+  {
+   "kind": "api",
+   "call": "admin overview no key",
+   "status": 401,
+   "body": "{\"error\":\"Unauthorized\"}"
+  },
+  {
+   "kind": "api",
+   "call": "admin overview",
+   "status": 200,
+   "body": "{\"businesses\":[{\"id\":\"b1\",\"name\":\"Mama Kitchen\",\"business_name\":\"Mama Kitchen\",\"user_id\":\"vendor-1\",\"status\":\"approved\",\"phone\":\"233500000001\",\"accepts_momo\":true,\"accepts_cash\":true,\"delivery_fee\":5,\"bot_name\":\"Ama\",\"bot_greeting\":\"Welcome!\"},{\"id\":\"b2\",\"name\":\"Kofi Grill\",\"business_name\":\"Kofi Grill\",\"user_id\":\"vendor-2\",\"status\":\"approved\",\"phone\":\"233500000002\",\"accepts_momo\":true,\"accepts_cas"
+  },
+  {
+   "kind": "step",
+   "note": "admin overview counts: 2/3/3"
+  },
+  {
+   "kind": "api",
+   "call": "admin webhook logs",
+   "status": 200,
+   "body": "{\"logs\":[{\"id\":\"00000000-0000-4000-8000-000000000231\",\"created_at\":\"<ts>\",\"_seq\":231,\"source\":\"meta\",\"customer_phone\":\"whatsapp:+233200000003\",\"message_id\":\"wamid.in.N\",\"body\":\"ai_btn_1_pay_on_delivery_00000000-0000-4000-8000-000000000062\",\"business_name\":\"Mama Kitchen\",\"outcome\":\"replied\",\"skip_reason\":null,\"reply_preview\":\"Sorry, I couldn't find that order. Please contact th"
+  },
+  {
+   "kind": "api",
+   "call": "admin db health",
+   "status": 200,
+   "body": "{\"ok\":true}"
+  },
+  {
+   "kind": "api",
+   "call": "admin bot settings no key",
+   "status": 401,
+   "body": "{\"error\":\"Unauthorized\"}"
+  },
+  {
+   "kind": "db",
+   "op": "upsert",
+   "table": "bot_settings",
+   "rows": [
+    {
+     "id": 1,
+     "bot_active": true,
+     "offline_message": "Back soon",
+     "updated_at": "<ts>"
+    }
+   ]
+  },
+  {
+   "kind": "api",
+   "call": "admin bot settings",
+   "status": 200,
+   "body": "{\"success\":true}"
+  },
+  {
+   "kind": "db",
+   "op": "update",
+   "table": "businesses",
+   "where": [
+    [
+     "id",
+     "eq.b1"
+    ]
+   ],
+   "set": {
+    "commission_type": "percent",
+    "commission_value": 2
+   },
+   "matched": 1
+  },
+  {
+   "kind": "api",
+   "call": "admin commission",
+   "status": 200,
+   "body": "{\"success\":true}"
+  },
+  {
+   "kind": "api",
+   "call": "name taken",
+   "status": 200,
+   "body": "{\"nameTaken\":true,\"phoneTaken\":false}"
   }
  ],
  "finalDb": {
@@ -8700,7 +9012,9 @@
     "accepts_cash": true,
     "delivery_fee": 5,
     "bot_name": "Ama",
-    "bot_greeting": "Welcome!"
+    "bot_greeting": "Welcome!",
+    "commission_type": "percent",
+    "commission_value": 2
    },
    {
     "id": "b2",
@@ -8749,7 +9063,15 @@
     "is_open": true
    }
   ],
-  "bot_settings": [],
+  "bot_settings": [
+   {
+    "id": 1,
+    "created_at": "<ts>",
+    "bot_active": true,
+    "offline_message": "Back soon",
+    "updated_at": "<ts>"
+   }
+  ],
   "customers": [
    {
     "id": "c-b",
@@ -8874,22 +9196,7 @@
     "last_order_total": null,
     "greeting_sent": false,
     "business_id": null,
-    "pending_item": {
-     "last_buttons": [
-      {
-       "id": "go_checkout",
-       "title": "Checkout"
-      },
-      {
-       "id": "no_see_menu",
-       "title": "Add more"
-      },
-      {
-       "id": "start_over",
-       "title": "Start over"
-      }
-     ]
-    },
+    "pending_item": null,
     "delivery_type": null,
     "delivery_address": null,
     "momo_number": null,
@@ -8961,11 +9268,12 @@
     "delivery_address": "12 Oxford Street, Osu",
     "momo_number": null,
     "payment_method": "cash",
-    "payment_status": "unpaid",
-    "status": "delivered",
+    "payment_status": "paid",
+    "status": "ready",
     "special_instructions": "Waakye: less pepper please",
     "delivery_fee": 0,
-    "delivered_at": "<ts>"
+    "delivered_at": "<ts>",
+    "paid_at": "<ts>"
    },
    {
     "id": "00000000-0000-4000-8000-000000000092",
@@ -9499,6 +9807,22 @@
     "business_name": "Mama Kitchen",
     "role": "assistant",
     "content": "(sent the menu)"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000229",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000003",
+    "business_name": "Mama Kitchen",
+    "role": "user",
+    "content": "[tapped: pay on delivery 00000000-0000-4000-8000-000000000062]"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000230",
+    "created_at": "<ts>",
+    "customer_phone": "whatsapp:+233200000003",
+    "business_name": "Mama Kitchen",
+    "role": "assistant",
+    "content": "Sorry, I couldn't find that order. Please contact the vendor directly."
    }
   ],
   "processed_messages": [
@@ -9809,6 +10133,11 @@
    },
    {
     "id": "00000000-0000-4000-8000-000000000223",
+    "created_at": "<ts>",
+    "message_id": "wamid.in.N"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000228",
     "created_at": "<ts>",
     "message_id": "wamid.in.N"
    }
@@ -10693,6 +11022,20 @@
     "outcome": "no_reply",
     "skip_reason": null,
     "reply_preview": null,
+    "error_message": null,
+    "meta_timestamp": "<ts>"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000231",
+    "created_at": "<ts>",
+    "source": "meta",
+    "customer_phone": "whatsapp:+233200000003",
+    "message_id": "wamid.in.N",
+    "body": "ai_btn_1_pay_on_delivery_00000000-0000-4000-8000-000000000062",
+    "business_name": "Mama Kitchen",
+    "outcome": "replied",
+    "skip_reason": null,
+    "reply_preview": "Sorry, I couldn't find that order. Please contact the vendor directly.",
     "error_message": null,
     "meta_timestamp": "<ts>"
    }

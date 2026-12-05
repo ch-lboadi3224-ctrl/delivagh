@@ -194,19 +194,7 @@ async function collectWhatsAppTextMessagesFromPayload(body) {
 }
 
 
-// Resolve the business name(s) owned by an authenticated vendor (by auth user_id).
-// Used to scope /notify and /broadcast to the vendor's own data so vendor A
-// cannot act on vendor B's orders/customers.
-async function getVendorBusinessNames(userId) {
-    if (!userId) return [];
-    const { data } = await supabase
-        .from('businesses')
-        .select('name')
-        .eq('user_id', userId);
-    return (data || [])
-        .map(b => (b.name || '').trim())
-        .filter(Boolean);
-}
+const { getVendorBusinessNames, sendOrderStatusNotice } = require('../services/orderNotices');
 
 async function notifyCustomer(req, res) {
     const { orderId, status } = req.body;
@@ -215,12 +203,8 @@ async function notifyCustomer(req, res) {
     // The order must belong to a business owned by the authenticated vendor.
     // Ownership is derived from the verified token (req.vendorUser), NOT from
     // any business identifier in the request body. The customer's phone and
-    // delivery type also come from the order, never from the request, so a
-    // vendor can only message (and change the session of) that order's customer.
+    // delivery type also come from the order, never from the request.
     if (!orderId) return res.status(400).json({ error: 'orderId required' });
-    let orderBusiness = '';
-    let customerPhone = '';
-    let deliveryType = '';
     try {
         const ownedNames = await getVendorBusinessNames(req.vendorUser?.id);
         const { data: ownOrder } = await supabase
@@ -231,114 +215,14 @@ async function notifyCustomer(req, res) {
         if (!ownOrder || !ownedNames.includes((ownOrder.business_name || '').trim())) {
             return res.status(403).json({ error: 'Forbidden' });
         }
-        orderBusiness = ownOrder.business_name;
-        customerPhone = ownOrder.customer_phone || '';
-        deliveryType = ownOrder.delivery_type || '';
-        if (!customerPhone) return res.status(400).json({ error: 'Order has no customer phone' });
+        if (!ownOrder.customer_phone) return res.status(400).json({ error: 'Order has no customer phone' });
     } catch (e) {
         console.log('notifyCustomer authorization error:', e.message);
         return res.status(403).json({ error: 'Forbidden' });
     }
-    // Wording depends on the kind of shop ("being prepared" vs "being packed")
-    const profile = await getProfile(orderBusiness);
-    let message = '';
-    console.log('notifyCustomer called:', { customerPhone, orderId, status, deliveryType });
-
-    if (status === 'confirmed') {
-        try {
-            const { data: order } = await supabase
-                .from('orders')
-                .select('total_amount, id, payment_method, momo_number, business_name, payment_status')
-                .eq('id', orderId)
-                .single();
-            
-            const totalAmount = order?.total_amount || 0;
-            const paymentMethod = order?.payment_method || 'cash';
-            const businessName = order?.business_name || '';
-
-            // Fetch vendor contact number
-            let vendorContact = '';
-            try {
-                const { data: bizData } = await supabase
-                    .from('businesses')
-                    .select('contact_number')
-                    .eq('name', businessName)
-                    .maybeSingle();
-                
-                if (bizData?.contact_number) {
-                    vendorContact = '\n📞 Vendor: ' + String(bizData.contact_number).trim();
-                    console.log('[order-confirm] Vendor contact:', bizData.contact_number);
-                }
-            } catch (e) {
-                console.log('[order-confirm] Could not fetch vendor contact:', e.message);
-            }
-
-            // ── STEP 1: VENDOR ACCEPTS ORDER ──
-            if (paymentMethod === 'cash') {
-                // Cash payment flow
-                message = 'Your order has been accepted! 🎉\n\nPlease have GHS ' + totalAmount.toFixed(2) + ' ready on ' + (deliveryType === 'pickup' ? 'pickup' : 'delivery') + '. We\'ll keep you updated!' + vendorContact;
-            } else if (paymentMethod === 'momo') {
-                const { data: orderData } = await supabase
-                    .from('orders')
-                    .select('momo_number, momo_network, total_amount, delivery_type')
-                    .eq('id', orderId)
-                    .single();
-
-                const savedMomo = orderData?.momo_number;
-                const total = parseFloat(orderData?.total_amount != null ? orderData.total_amount : totalAmount).toFixed(2);
-                const momoDisplay = savedMomo ? String(savedMomo).replace(/\D/g, '').slice(-4) : null;
-
-                const { sendInteractiveButtons } = require('../services/whatsappHelpers');
-
-                // All networks — normal STK prompt flow
-                await supabase
-                    .from('customer_sessions')
-                    .update({
-                        phase: 'awaiting_momo_confirm',
-                        pending_order_id: orderId
-                    })
-                    .eq('customer_phone', customerPhone);
-
-                const confirmText = savedMomo && momoDisplay
-                    ? `✅ Your order has been confirmed! 🎉\n\nReady to pay *GHS ${total}* via MoMo?\n\nWe'll send a prompt to your number ending in *${momoDisplay}*`
-                    : `✅ Your order has been confirmed! 🎉\n\nReady to pay *GHS ${total}* via MoMo?\n\nWe'll send a payment prompt to the MoMo number on your order.`;
-
-                await sendInteractiveButtons(customerPhone, confirmText, [
-                    { id: 'momo_pay_confirm_yes', title: 'Yes, send prompt' },
-                    { id: 'momo_pay_use_different', title: 'Use different number' }
-                ]);
-
-                return res.json({ success: true });
-            } else {
-                // Orders are only ever cash or MoMo; anything else gets a plain confirmation
-                message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! We are now preparing your order.' + vendorContact;
-            }
-        } catch (e) {
-            console.log('Payment gen error:', e.message);
-            message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' has been confirmed! We are now preparing your order.';
-        }
-    } else if (status === 'preparing') {
-        message = 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' ' + profile.preparingText;
-    } else if (status === 'ready') {
-        message = deliveryType === 'pickup'
-            ? 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' is READY for pickup! 🎉 Please come collect your order.'
-            : 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' is on the way! 🛵 Your rider is heading to you now.';
-    } else if (status === 'delivered') {
-        await supabase.from('orders').update({ delivered_at: new Date().toISOString() }).eq('id', orderId);
-        message = deliveryType === 'pickup'
-            ? 'DelivaGH: Thank you for picking up order #' + orderId.substring(0, 8).toUpperCase() + '! 😊 We hope you enjoy it.'
-            : 'DelivaGH: Your order #' + orderId.substring(0, 8).toUpperCase() + ' ' + profile.deliveredText;
-    } else if (status === 'rejected') {
-        message = 'DelivaGH: Sorry, your order #' + orderId.substring(0, 8).toUpperCase() + ' could not be accepted at this time. 😔 Please try again or contact the business directly.';
-    }
-
-    try {
-        await sendWhatsApp(customerPhone, message);
-        res.json({ success: true });
-    } catch (e) {
-        console.log('notifyCustomer sendWhatsApp error:', { status, orderId, deliveryType, customerPhone, error: e?.message || e });
-        res.status(500).json({ success: false, error: e?.message || 'sendWhatsApp failed' });
-    }
+    const result = await sendOrderStatusNotice(orderId, status);
+    if (!result.success) return res.status(500).json(result);
+    res.json({ success: true });
 }
 
 async function broadcastMessage(req, res) {

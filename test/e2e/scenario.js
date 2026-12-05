@@ -197,5 +197,30 @@ module.exports = {
     await t.call('admin approve no auth', 'POST', '/admin/approve', { json: { businessId: 'b1' } });
     await t.call('admin approve', 'POST', '/admin/approve', { json: { businessId: 'b2', id: 'b2' }, ...admin });
     await t.call('resync', 'POST', '/whatsapp/resync-businesses', { json: {}, ...admin });
+
+    t.note('Dashboard API: vendor order actions and admin data');
+    const firstA = t.db.orders.find(o => String(o.customer_phone).includes(A));
+    await t.call('vendor orders no token', 'GET', '/api/vendor/orders');
+    const own = await t.call('vendor orders', 'GET', '/api/vendor/orders', vendor);
+    t.note('vendor sees only own orders: ' + JSON.parse(own.body).orders.every(o => o.business_name === 'Mama Kitchen'));
+    if (firstA) {
+      await t.call('status as wrong vendor', 'POST', `/api/vendor/orders/${firstA.id}/status`, { json: { status: 'rejected' }, ...other });
+      await t.call('status invalid', 'POST', `/api/vendor/orders/${firstA.id}/status`, { json: { status: 'paid' }, ...vendor });
+      await t.call('status ready', 'POST', `/api/vendor/orders/${firstA.id}/status`, { json: { status: 'ready' }, ...vendor });
+      await t.call('paid as wrong vendor', 'POST', `/api/vendor/orders/${firstA.id}/paid`, other);
+      await t.call('paid', 'POST', `/api/vendor/orders/${firstA.id}/paid`, vendor);
+      await t.call('paid again', 'POST', `/api/vendor/orders/${firstA.id}/paid`, vendor);
+      t.note('pay-on-delivery button for another customer order');
+      await t.raw(C, { type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: 'ai_btn_1_pay_on_delivery_' + firstA.id, title: 'Pay on delivery' } } });
+    }
+    await t.call('admin overview no key', 'GET', '/admin/overview');
+    const ov = await t.call('admin overview', 'GET', '/admin/overview', admin);
+    t.note('admin overview counts: ' + (r => [r.businesses.length, r.orders.length, r.customers.length].join('/'))(JSON.parse(ov.body)));
+    await t.call('admin webhook logs', 'GET', '/admin/webhook-logs?limit=1', admin);
+    await t.call('admin db health', 'GET', '/admin/db-health', admin);
+    await t.call('admin bot settings no key', 'POST', '/admin/bot-settings', { json: { bot_active: false } });
+    await t.call('admin bot settings', 'POST', '/admin/bot-settings', { json: { bot_active: true, offline_message: 'Back soon' }, ...admin });
+    await t.call('admin commission', 'POST', '/admin/commission', { json: { id: 'b1', commission_type: 'percent', commission_value: 2 }, ...admin });
+    await t.call('name taken', 'GET', '/api/public/business-available?name=Mama%20Kitchen&phone=0200000000');
   },
 };

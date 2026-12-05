@@ -546,10 +546,27 @@ async function handleButtonPayload(session, payload) {
             // Pay on delivery/pickup — customer chooses cash
             if (slug.startsWith('pay_on_delivery_')) {
                 const oid = slug.replace('pay_on_delivery_', '');
+                // Only the customer who placed the order can switch it to cash,
+                // and never once it has been paid.
+                const { data: owned } = await supabase
+                    .from('orders')
+                    .select('id, payment_status')
+                    .eq('id', oid)
+                    .eq('customer_phone', session.customer_phone)
+                    .maybeSingle();
+                if (!owned) {
+                    reply = "Sorry, I couldn't find that order. Please contact the vendor directly.";
+                    break;
+                }
+                if (owned.payment_status === 'paid') {
+                    reply = '✅ This order is already paid. Thank you!';
+                    break;
+                }
                 await supabase
                     .from('orders')
                     .update({ payment_method: 'cash', payment_status: 'unpaid' })
-                    .eq('id', oid);
+                    .eq('id', oid)
+                    .eq('customer_phone', session.customer_phone);
 
                 const { data: order } = await supabase
                     .from('orders')

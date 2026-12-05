@@ -8,6 +8,7 @@ const supabase = require('./services/supabase');
 const { createClient } = require('@supabase/supabase-js');
 const whatsappRoutes = require('./routes/whatsapp');
 const koraWebhookRoutes = require('./routes/koraWebhook');
+const vendorApiRoutes = require('./routes/vendorApi');
 const requireAdmin = require('./middleware/requireAdmin');
 const requireVendor = require('./middleware/requireVendor');
 const { startFeedbackScheduler } = require('./services/automationJobs');
@@ -32,6 +33,15 @@ const generalLimiter = rateLimit({
 const adminLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 50,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many admin requests.' }
+});
+
+// The admin page polls every 30 seconds, so its reads get a bigger budget.
+const adminReadLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 600,
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: 'Too many admin requests.' }
@@ -77,6 +87,7 @@ app.use(express.urlencoded({ extended: true }));
 app.use('/', whatsappRoutes);
 app.use('/whatsapp', whatsappRoutes);
 app.use('/kora', koraWebhookRoutes);
+app.use('/api/vendor', vendorApiRoutes);
 
 // Admin Supabase client — uses service role key, bypasses RLS
 const adminSupabase = createClient(
@@ -403,7 +414,7 @@ async function handleCreateVendor(req, res) {
         // Prefer requested key business_name; fallback to existing name column if needed.
         const preferredInsert = await adminSupabase
             .from('businesses')
-            .insert([{ business_name: name, phone: phoneClean, status: 'active' }])
+            .insert([{ business_name: name, phone: phoneClean, status: 'active', user_id: authUserId }])
             .select()
             .single();
         insertedBizRow = preferredInsert.data;
@@ -412,7 +423,7 @@ async function handleCreateVendor(req, res) {
         if (bizInsertError && /business_name|column/i.test(String(bizInsertError.message || ''))) {
             const fallbackInsert = await adminSupabase
                 .from('businesses')
-                .insert([{ name, phone: phoneClean, status: 'active' }])
+                .insert([{ name, phone: phoneClean, status: 'active', user_id: authUserId }])
                 .select()
                 .single();
             insertedBizRow = fallbackInsert.data;
@@ -449,6 +460,68 @@ async function handleCreateVendor(req, res) {
         return res.status(500).json({ error: e.message || 'Vendor creation failed.' });
     }
 }
+
+// ── ADMIN DATA (replaces the admin page's direct Supabase reads with the public key) ──
+app.get('/admin/overview', adminReadLimiter, requireAdmin, async (req, res) => {
+    const [biz, ord, cust, bot] = await Promise.all([
+        adminSupabase.from('businesses').select('*').order('created_at', { ascending: false }),
+        adminSupabase.from('orders').select('*').order('created_at', { ascending: false }).limit(500),
+        adminSupabase.from('customers').select('*').order('registered_at', { ascending: false }).limit(500),
+        adminSupabase.from('bot_settings').select('*').eq('id', 1).maybeSingle(),
+    ]);
+    const failed = [biz, ord, cust].find(r => r.error);
+    if (failed) return res.status(500).json({ error: failed.error.message });
+    res.json({ businesses: biz.data || [], orders: ord.data || [], customers: cust.data || [], botSettings: bot.data || null });
+});
+
+app.get('/admin/webhook-logs', adminReadLimiter, requireAdmin, async (req, res) => {
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 250, 1), 500);
+    let q = adminSupabase.from('webhook_inbound_logs').select('*').order('created_at', { ascending: false }).limit(limit);
+    if (req.query.since) q = q.gt('created_at', String(req.query.since));
+    const { data, error } = await q;
+    if (error) return res.status(500).json({ error: error.message });
+    res.json({ logs: data || [] });
+});
+
+app.get('/admin/db-health', adminReadLimiter, requireAdmin, async (req, res) => {
+    const { error } = await adminSupabase.from('businesses').select('id').limit(1);
+    res.status(error ? 503 : 200).json({ ok: !error });
+});
+
+app.post('/admin/bot-settings', adminLimiter, requireAdmin, async (req, res) => {
+    const { bot_active, offline_message } = req.body || {};
+    const { error } = await adminSupabase.from('bot_settings').upsert({
+        id: 1,
+        bot_active: bot_active !== false,
+        offline_message: String(offline_message || '').slice(0, 1000),
+        updated_at: new Date().toISOString()
+    }, { onConflict: 'id' });
+    if (error) return res.status(500).json({ error: error.message });
+    res.json({ success: true });
+});
+
+app.post('/admin/commission', adminLimiter, requireAdmin, async (req, res) => {
+    const { id, commission_type, commission_value } = req.body || {};
+    if (!id) return res.status(400).json({ error: 'Missing id' });
+    const type = ['percent', 'none'].includes(commission_type) ? commission_type : 'flat';
+    const value = Math.max(parseFloat(commission_value) || 0, 0);
+    const { error } = await adminSupabase.from('businesses').update({ commission_type: type, commission_value: value }).eq('id', id);
+    if (error) return res.status(500).json({ error: error.message });
+    res.json({ success: true });
+});
+
+// ── SIGN-UP CHECK (public): is this business name or phone already used? ──
+// Lets the sign-up form check without reading the businesses table from the browser.
+app.get('/api/public/business-available', async (req, res) => {
+    const name = String(req.query.name || '').trim();
+    const phone = String(req.query.phone || '').trim();
+    if (!name && !phone) return res.status(400).json({ error: 'name or phone required' });
+    const [n, p] = await Promise.all([
+        name ? adminSupabase.from('businesses').select('id').eq('name', name).limit(1) : { data: [] },
+        phone ? adminSupabase.from('businesses').select('id').eq('phone', phone).limit(1) : { data: [] },
+    ]);
+    res.json({ nameTaken: !!(n.data && n.data.length), phoneTaken: !!(p.data && p.data.length) });
+});
 
 app.post('/admin/create-vendor', adminLimiter, requireAdmin, handleCreateVendor);
 app.post('/api/admin/create-vendor', adminLimiter, requireAdmin, handleCreateVendor);
