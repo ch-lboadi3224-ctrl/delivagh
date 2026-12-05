@@ -4,7 +4,7 @@ const { logWebhookInbound, resolveSessionBusinessName } = require('../services/w
 const { background } = require('../services/runtime');
 const { checkAndMarkProcessed } = require('../services/messageDedup');
 const { sendWhatsApp } = require('../services/whatsappSend');
-const { getBotReply } = require('./getBotReply');
+const { routeInbound } = require('../services/inboundRouter');
 const { getProfile } = require('../services/businessProfile');
 const { transcribeVoiceNote, readShoppingListPhoto } = require('../services/media');
 
@@ -51,7 +51,7 @@ function recordProcessedMetaTimestamp(fromNumber, timestampSec) {
     lastProcessedMetaTimestamp.set(fromNumber, next);
 }
 
-async function dispatchMetaIncomingMessage({ fromNumber, incomingMsg, messageId, timestampSec: timestampRaw, type, mediaId, flowRegister }) {
+async function dispatchMetaIncomingMessage({ fromNumber, incomingMsg, messageId, timestampSec: timestampRaw, type, mediaId, flowRegister, phoneNumberId }) {
     const metaTs = parseMetaTimestampSec(timestampRaw);
     const orderingSec = metaTs != null ? metaTs : Date.now() / 1000;
 
@@ -75,7 +75,7 @@ async function dispatchMetaIncomingMessage({ fromNumber, incomingMsg, messageId,
 
     return enqueueMetaMessage(fromNumber, async () => {
         try {
-            await handleMetaMessage(fromNumber, incomingMsg, { messageId, timestampSec: metaTs, type, mediaId, flowRegister });
+            await handleMetaMessage(fromNumber, incomingMsg, { messageId, timestampSec: metaTs, type, mediaId, flowRegister, phoneNumberId });
         } finally {
             recordProcessedMetaTimestamp(fromNumber, orderingSec);
         }
@@ -87,6 +87,7 @@ async function collectWhatsAppTextMessagesFromPayload(body) {
     if (body?.object !== 'whatsapp_business_account') return out;
     for (const entry of body.entry || []) {
         for (const change of entry.changes || []) {
+            const firstOfChange = out.length;
             for (const message of change.value?.messages || []) {
                 // Handle interactive button/list replies
                 if (message.type === 'interactive') {
@@ -187,6 +188,9 @@ async function collectWhatsAppTextMessagesFromPayload(body) {
                     type: 'text'
                 });
             }
+            // Which of our WhatsApp numbers received it (a shop may have its own number)
+            const phoneNumberId = change.value?.metadata?.phone_number_id;
+            if (phoneNumberId) for (let i = firstOfChange; i < out.length; i++) out[i].phoneNumberId = String(phoneNumberId);
         }
     }
     out.sort((a, b) => Number(a.timestampSec || 0) - Number(b.timestampSec || 0));
@@ -390,7 +394,14 @@ async function handleMetaMessage(fromNumber, incomingMsg, meta = {}) {
         await sendTypingIndicator(fromNumber, messageId);
         console.log('handleMetaMessage calling getBotReply for ' + fromNumber);
         const prepared = await prepareIncomingMessage(fromNumber, incomingMsg, meta);
-        reply = prepared.reply ?? await getBotReply(prepared.text, fromNumber, { ...meta, flowRegister: meta.flowRegister || meta.type === 'flow_register' });
+        let after = [];
+        if (prepared.reply != null) {
+            reply = prepared.reply;
+        } else {
+            const routed = await routeInbound({ fromNumber, text: prepared.text, meta: { ...meta, flowRegister: meta.flowRegister || meta.type === 'flow_register' } });
+            reply = routed.reply;
+            after = routed.after || [];
+        }
         console.log('handleMetaMessage getBotReply completed for ' + fromNumber + ' with reply length: ' + (reply ? reply.length : 0));
         if (!reply || !String(reply).trim()) outcome = 'no_reply';
         if (reply) {
@@ -403,6 +414,10 @@ async function handleMetaMessage(fromNumber, incomingMsg, meta = {}) {
                 errorMessage = sendError.message;
                 throw sendError;
             }
+        }
+        // Follow-ups that must come after the reply (owner alerts, MoMo prompt)
+        for (const fn of after) {
+            try { await fn(); } catch (e) { console.error('[after-reply]', e.message); }
         }
     } catch (error) {
         console.error('Meta handler error:', error.message, error.stack);

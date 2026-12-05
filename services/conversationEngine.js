@@ -148,9 +148,29 @@ function matchBusiness(message, businesses) {
  * Start a conversation with a business: closed check for everyone, then a
  * returning-customer welcome or, for new customers, the menu.
  */
+// Returned instead of a reply when the chosen shop runs on the Claude agent;
+// services/inboundRouter.js then lets the agent greet the customer.
+const AGENT_START = '__AGENT_START__';
+
+async function isAgentBusiness(businessName) {
+    const { data } = await supabase
+        .from('businesses')
+        .select('ai_engine')
+        .eq('name', businessName)
+        .maybeSingle();
+    return data?.ai_engine === 'agent';
+}
+
 async function startWithBusiness(fromNumber, biz) {
     const businessName = biz.business_name;
     await resetSession(fromNumber);
+
+    if (await isAgentBusiness(businessName)) {
+        const { data: cust } = await supabase.from('customers').select('full_name, first_name').eq('phone', fromNumber).maybeSingle();
+        const { error } = await insertCustomerSessionForBusinessSelection(fromNumber, biz, cust?.full_name || null, null, null, cust?.first_name || null);
+        if (error) return 'Sorry, something went wrong. Please try again.';
+        return AGENT_START;
+    }
 
     // Previous order at this business gives the name and the "same again" offer
     const { data: prevOrders } = await supabase
@@ -1239,5 +1259,11 @@ async function sendMenuList(fromNumber, businessName, view = {}) {
 }
 
 module.exports = {
-    processConversation
+    processConversation,
+    loadSession,
+    saveSession,
+    resetSession,
+    handleBusinessSelection,
+    listBusinesses,
+    AGENT_START
 };

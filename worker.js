@@ -40,6 +40,7 @@ class InboxBase extends DurableObject {
                         type: i.type,
                         mediaId: i.mediaId,
                         flowRegister: i.type === 'flow_register',
+                        phoneNumberId: i.phoneNumberId,
                     });
                     await runtime.drain();
                 } catch (e) {

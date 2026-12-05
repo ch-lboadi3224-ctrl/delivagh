@@ -1,5 +1,6 @@
 {
     "dependencies": {
+        "@anthropic-ai/sdk": "^1.17.0",
         "@sentry/cloudflare": "^11.11.0",
         "@sentry/node": "^10.51.0",
         "@supabase/supabase-js": "^2.99.3",
