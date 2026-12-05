@@ -488,6 +488,56 @@ app.get('/admin/db-health', adminReadLimiter, requireAdmin, async (req, res) => 
     res.status(error ? 503 : 200).json({ ok: !error });
 });
 
+// AI assistant overview for the admin console: plans, shop types and how many
+// chats are waiting for each shop's owner.
+app.get('/admin/assistant', adminReadLimiter, requireAdmin, async (req, res) => {
+    const { INDUSTRIES } = require('./services/agent/industries');
+    const [plans, waiting] = await Promise.all([
+        adminSupabase.from('plans').select('*').order('price_ghs', { ascending: true }),
+        adminSupabase.from('conversations').select('business_name').eq('status', 'human').limit(1000),
+    ]);
+    if (plans.error) return res.status(500).json({ error: plans.error.message });
+    const waitingByShop = {};
+    for (const c of waiting.data || []) waitingByShop[c.business_name] = (waitingByShop[c.business_name] || 0) + 1;
+    res.json({
+        plans: plans.data || [],
+        industries: Object.entries(INDUSTRIES).map(([id, i]) => ({ id, label: i.label })),
+        waitingByShop,
+    });
+});
+
+// POST /admin/shop-assistant { business_name, plan?, ai_engine?, industry?, transaction_fee_pct? }
+app.post('/admin/shop-assistant', adminLimiter, requireAdmin, async (req, res) => {
+    const { INDUSTRIES } = require('./services/agent/industries');
+    const name = String(req.body?.business_name || '').trim();
+    if (!name) return res.status(400).json({ error: 'business_name is required' });
+    const update = {};
+    if (req.body.plan !== undefined) {
+        const { data: plan } = await adminSupabase.from('plans').select('id, modules').eq('id', String(req.body.plan)).maybeSingle();
+        if (!plan) return res.status(400).json({ error: 'Unknown plan' });
+        update.plan = plan.id;
+        update.modules = plan.modules;
+    }
+    if (req.body.ai_engine !== undefined) {
+        if (!['legacy', 'agent'].includes(req.body.ai_engine)) return res.status(400).json({ error: 'ai_engine must be legacy or agent' });
+        update.ai_engine = req.body.ai_engine;
+    }
+    if (req.body.industry !== undefined) {
+        if (!INDUSTRIES[req.body.industry]) return res.status(400).json({ error: 'Unknown industry' });
+        update.industry = req.body.industry;
+    }
+    if (req.body.transaction_fee_pct !== undefined) {
+        const fee = Number(req.body.transaction_fee_pct);
+        if (!Number.isFinite(fee) || fee < 0 || fee > 20) return res.status(400).json({ error: 'Fee must be between 0 and 20 percent' });
+        update.transaction_fee_pct = fee;
+    }
+    if (!Object.keys(update).length) return res.status(400).json({ error: 'Nothing to change' });
+    const { data, error } = await adminSupabase.from('businesses').update(update).eq('name', name).select('name');
+    if (error) return res.status(500).json({ error: error.message });
+    if (!data || !data.length) return res.status(404).json({ error: 'Shop not found' });
+    res.json({ success: true, updated: Object.keys(update) });
+});
+
 app.post('/admin/bot-settings', adminLimiter, requireAdmin, async (req, res) => {
     const { bot_active, offline_message } = req.body || {};
     const { error } = await adminSupabase.from('bot_settings').upsert({
