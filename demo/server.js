@@ -181,12 +181,12 @@ function state() {
 }
 
 // ── The demo page ──
-const page = fs.readFileSync(path.join(__dirname, 'index.html'));
+const page = () => fs.readFileSync(path.join(__dirname, 'index.html'));
 http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
     const send = (status, obj) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
     try {
-        if (req.method === 'GET' && u.pathname === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(page); }
+        if (req.method === 'GET' && u.pathname === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(page()); }
         if (req.method === 'GET' && u.pathname === '/events') return send(200, events.filter(e => e.seq > Number(u.searchParams.get('since') || 0)));
         if (req.method === 'GET' && u.pathname === '/state') return send(200, state());
         if (req.method === 'POST') {
