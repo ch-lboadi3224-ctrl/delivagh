@@ -87,6 +87,7 @@ const ownerHandlers = {
         await supabase.from('ledger_entries').insert({
             business_name: ctx.business.name, business_id: ctx.business.id ? String(ctx.business.id) : null,
             kind: 'expense', amount, category: category || 'other', description, source: 'whatsapp',
+            entry_date: new Date().toISOString().slice(0, 10), // Ghana time = UTC
         });
         return { logged: true, amount_ghs: amount, category };
     },
@@ -154,4 +155,4 @@ async function replyAsOwnerAssistant({ business, text }) {
     return 'Done.';
 }
 
-module.exports = { replyAsOwnerAssistant, ownerHandlers, quickCommand, OWNER_TOOLS, toWa };
+module.exports = { replyAsOwnerAssistant, ownerHandlers, quickCommand, OWNER_TOOLS, toWa, periodRange };

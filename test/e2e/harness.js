@@ -233,7 +233,7 @@ function normalize(v) {
     return val
       .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|\+00:00)?/g, '<ts>')
       .replace(/wamid\.in\.\d+/g, 'wamid.in.N');
-  }).replace(/"(meta_timestamp|created_at|updated_at|delivered_at|last_seen_at|last_message_at|expires_at|flow_token)":"[^"]*"/g, '"$1":"<ts>"'));
+  }).replace(/"(meta_timestamp|created_at|updated_at|delivered_at|last_seen_at|last_message_at|expires_at|flow_token|entry_date|paid_at|reminder_sent_at)":"[^"]*"/g, '"$1":"<ts>"'));
 }
 
 (async () => {

@@ -16,6 +16,7 @@ async function recordSale(orderId) {
         const { error } = await supabase.from('ledger_entries').insert({
             business_name: order.business_name, kind: 'sale', amount: parseFloat(order.total_amount),
             category: 'order', description: String(order.items || '').slice(0, 300), order_id: String(order.id), source: 'auto',
+            entry_date: new Date().toISOString().slice(0, 10), // Ghana time = UTC
         });
         if (error) throw new Error(error.message);
         return { recorded: true };

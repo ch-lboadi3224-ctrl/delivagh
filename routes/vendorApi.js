@@ -56,4 +56,8 @@ router.post('/orders/:id/paid', async (req, res) => {
     res.json({ success: true, notified: !!notice.success, notifyError: notice.success ? undefined : notice.error });
 });
 
+
+// Chats, bookings, FAQs, money and assistant settings
+router.use(require('./vendorAssistant'));
+
 module.exports = router;

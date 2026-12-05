@@ -6014,7 +6014,8 @@
      "category": "order",
      "description": "3x Kebab - GHS 45.00",
      "order_id": "00000000-0000-4000-8000-000000000146",
-     "source": "auto"
+     "source": "auto",
+     "entry_date": "<ts>"
     }
    ]
   },
@@ -8788,7 +8789,8 @@
      "category": "order",
      "description": "2x Jollof Rice - GHS 60.00, 1x Waakye - GHS 25.00",
      "order_id": "00000000-0000-4000-8000-000000000062",
-     "source": "auto"
+     "source": "auto",
+     "entry_date": "<ts>"
     }
    ]
   },
@@ -11082,7 +11084,8 @@
     "category": "order",
     "description": "3x Kebab - GHS 45.00",
     "order_id": "00000000-0000-4000-8000-000000000146",
-    "source": "auto"
+    "source": "auto",
+    "entry_date": "<ts>"
    },
    {
     "id": "00000000-0000-4000-8000-000000000229",
@@ -11093,7 +11096,8 @@
     "category": "order",
     "description": "2x Jollof Rice - GHS 60.00, 1x Waakye - GHS 25.00",
     "order_id": "00000000-0000-4000-8000-000000000062",
-    "source": "auto"
+    "source": "auto",
+    "entry_date": "<ts>"
    }
   ]
  },
