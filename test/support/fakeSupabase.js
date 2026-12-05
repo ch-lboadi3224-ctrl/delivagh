@@ -4,11 +4,11 @@
 //   const fake = createFakeSupabase(seed, { users, log });
 //   fake.handler(url, init)  -> { status, data }
 //   fake.install()           -> patches globalThis.fetch for SUPABASE_URL; returns restore()
-function createFakeSupabase(seed = {}, { users = {}, log = [], host = 'fake.supabase.test' } = {}) {
+function createFakeSupabase(seed = {}, { users = {}, log = [], host = 'fake.supabase.test', randomIds = false } = {}) {
   const db = JSON.parse(JSON.stringify(seed || {}));
   const failInserts = new Set();
   let idCounter = 0;
-  const nextId = () => '00000000-0000-4000-8000-' + String(++idCounter).padStart(12, '0');
+  const nextId = () => (randomIds ? (++idCounter, require('crypto').randomUUID()) : '00000000-0000-4000-8000-' + String(++idCounter).padStart(12, '0'));
 
   function coerce(v) {
     if (v === 'null') return null;

@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delivagh demo</title>
+<style>
+  :root { --bg:#f4f1ea; --ink:#1d1b16; --muted:#6b665c; --line:#e2ddd2; --card:#fff; --green:#0b6e4f; --chat:#efe7dc; --me:#d9f5c9; --accent:#c8553d; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); height:100vh; display:grid; grid-template-columns: 240px minmax(360px, 460px) 1fr; }
+  aside, section { overflow:auto; }
+  .side { padding:20px 16px; border-right:1px solid var(--line); }
+  h1 { font-size:18px; margin:0 0 2px; letter-spacing:-.01em; }
+  .sub { color:var(--muted); font-size:12px; margin-bottom:18px; }
+  .label { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:16px 0 6px; }
+  .who { display:block; width:100%; text-align:left; border:1px solid transparent; background:none; padding:8px 10px; border-radius:8px; cursor:pointer; font:inherit; color:inherit; }
+  .who:hover { background:#ebe6dc; }
+  .who.on { background:var(--card); border-color:var(--line); }
+  .who small { display:block; color:var(--muted); font-size:11px; }
+  .badge { display:inline-block; font-size:11px; padding:1px 7px; border-radius:99px; background:#e6f2ec; color:var(--green); }
+  .badge.off { background:#fbe9e5; color:var(--accent); }
+  .phone { display:flex; flex-direction:column; border-right:1px solid var(--line); background:var(--chat); height:100vh; }
+  .top { background:var(--green); color:#fff; padding:12px 16px; }
+  .top b { display:block; }
+  .top small { opacity:.8; }
+  .msgs { flex:1; overflow:auto; padding:14px; display:flex; flex-direction:column; gap:6px; }
+  .m { max-width:82%; padding:7px 10px; border-radius:8px; background:var(--card); white-space:pre-wrap; word-wrap:break-word; box-shadow:0 1px 0 rgba(0,0,0,.06); }
+  .m.me { align-self:flex-end; background:var(--me); }
+  .m.sys { align-self:center; background:none; box-shadow:none; color:var(--muted); font-size:12px; }
+  .m .opts { display:flex; flex-direction:column; gap:4px; margin-top:8px; }
+  .m .opts button { border:1px solid var(--line); background:#fafaf7; color:var(--green); border-radius:6px; padding:6px; cursor:pointer; font:inherit; text-align:left; }
+  .m .opts button:hover { background:#eef6f1; }
+  .m .opts button small { display:block; color:var(--muted); font-size:11px; }
+  .m.thinking { color:var(--muted); font-style:italic; }
+  form { display:flex; gap:6px; padding:10px; background:#f7f3ec; border-top:1px solid var(--line); }
+  input[type=text] { flex:1; border:1px solid var(--line); border-radius:99px; padding:9px 14px; font:inherit; }
+  .btn { border:0; background:var(--green); color:#fff; border-radius:99px; padding:8px 14px; cursor:pointer; font:inherit; }
+  .btn.ghost { background:#fff; color:var(--ink); border:1px solid var(--line); }
+  .board { padding:20px 24px; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap:14px; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .panel h3 { margin:0 0 8px; font-size:13px; }
+  .row { border-top:1px solid var(--line); padding:7px 0; font-size:12.5px; }
+  .row:first-of-type { border-top:0; }
+  .row .meta { color:var(--muted); font-size:11.5px; }
+  .empty { color:var(--muted); font-size:12px; }
+  .tips li { margin-bottom:4px; color:var(--muted); font-size:12.5px; }
+</style>
+</head>
+<body>
+<aside class="side">
+  <h1>Delivagh demo</h1>
+  <div class="sub">Real bot, real Claude. Fake WhatsApp, database and MoMo.</div>
+  <div id="claude"></div>
+  <div class="label">Customers</div>
+  <div id="customers"></div>
+  <div class="label">Shop owners (owner mode)</div>
+  <div id="owners"></div>
+  <div class="label">Try</div>
+  <ul class="tips" style="padding-left:16px;margin:0">
+    <li>Kofi: "hi", pick Auntie Ama's Kitchen, "2 jollof and a sobolo, deliver to Bantama, I'll pay momo 0241000001"</li>
+    <li>Abena: pharmacy, "I have a headache and a fever", "do you have amoxicillin?"</li>
+    <li>Kente &amp; Co: "book a fitting on Saturday morning"</li>
+    <li>"I want to talk to a person" → reply as the owner</li>
+    <li>Owner: "how were sales today?", "I bought gas for 150"</li>
+  </ul>
+</aside>
+
+<section class="phone">
+  <div class="top"><b id="title">…</b><small id="subtitle"></small></div>
+  <div class="msgs" id="msgs"></div>
+  <form id="f">
+    <input type="text" id="t" placeholder="Type a message" autocomplete="off">
+    <button class="btn ghost" type="button" id="voice" title="Send a voice note">🎤</button>
+    <button class="btn" type="submit">Send</button>
+  </form>
+</section>
+
+<section class="board">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+    <h1>What the shops see</h1>
+    <button class="btn ghost" id="momo">Simulate MoMo payment success</button>
+  </div>
+  <div class="grid">
+    <div class="panel"><h3>Orders</h3><div id="orders"></div></div>
+    <div class="panel"><h3>Bookings</h3><div id="bookings"></div></div>
+    <div class="panel"><h3>Chats handed to a person</h3><div id="tickets"></div></div>
+    <div class="panel"><h3>Bookkeeping</h3><div id="ledger"></div></div>
+  </div>
+</section>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+const wa = s => esc(s).replace(/\*([^*\n]+)\*/g, '<b>$1</b>').replace(/_([^_\n]+)_/g, '<i>$1</i>');
+let personas = [], me = null, since = 0, pending = 0;
+const chats = {}; // persona id -> [{me, text, opts}]
+
+function persona(id) { return personas.find(p => p.id === id); }
+function renderPeople() {
+  const btn = p => `<button class="who ${me === p.id ? 'on' : ''}" data-id="${p.id}">${esc(p.name)}<small>+${p.id}</small></button>`;
+  $('customers').innerHTML = personas.filter(p => p.role === 'customer').map(btn).join('');
+  $('owners').innerHTML = personas.filter(p => p.role === 'owner').map(btn).join('');
+  document.querySelectorAll('.who').forEach(b => b.onclick = () => { me = b.dataset.id; renderPeople(); renderChat(); });
+}
+function optionsOf(i) {
+  if (!i) return [];
+  if (i.type === 'button') return i.action.buttons.map(b => ({ id: b.reply.id, title: b.reply.title, kind: 'button' }));
+  if (i.type === 'list') return i.action.sections.flatMap(s => s.rows.map(r => ({ id: r.id, title: r.title, description: r.description, kind: 'list' })));
+  return [];
+}
+function renderChat() {
+  const p = persona(me);
+  $('title').textContent = p.role === 'owner' ? `${p.name}: owner's phone` : `${p.name} on WhatsApp`;
+  $('subtitle').textContent = p.role === 'owner' ? 'Talking to the back-office assistant' : 'Chatting with Delivagh';
+  const list = chats[me] || [];
+  $('msgs').innerHTML = list.map((m, i) => {
+    if (m.sys) return `<div class="m sys">${esc(m.text)}</div>`;
+    const opts = (m.opts || []).map((o, j) => `<button data-m="${i}" data-o="${j}">${esc(o.title)}${o.description ? `<small>${esc(o.description)}</small>` : ''}</button>`).join('');
+    return `<div class="m ${m.me ? 'me' : ''}">${wa(m.text)}${opts ? `<div class="opts">${opts}</div>` : ''}</div>`;
+  }).join('') + (pending ? '<div class="m thinking">typing…</div>' : '');
+  document.querySelectorAll('.opts button').forEach(b => b.onclick = () => {
+    const o = list[b.dataset.m].opts[b.dataset.o];
+    say({ choose: o }, o.title);
+  });
+  $('msgs').scrollTop = 1e9;
+}
+async function say(payload, shown) {
+  const p = persona(me);
+  (chats[me] = chats[me] || []).push({ me: true, text: shown });
+  pending++; renderChat();
+  try {
+    await fetch('/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ from: p.id, name: p.name, ...payload }) });
+  } finally { pending--; await poll(); }
+}
+$('f').onsubmit = e => {
+  e.preventDefault();
+  const text = $('t').value.trim();
+  if (!text) return;
+  $('t').value = '';
+  say({ text }, text);
+};
+$('voice').onclick = () => {
+  const heard = prompt('What does the voice note say? Leave it empty to act out a voice note the bot cannot understand (for example Twi).', '');
+  if (heard === null) return;
+  say({ voice: heard }, '🎤 Voice note' + (heard ? '' : ' (not understood)'));
+};
+$('momo').onclick = async () => {
+  const r = await (await fetch('/momo-success', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json();
+  if (r.error) alert(r.error);
+  await poll();
+};
+
+async function poll() {
+  const evs = await (await fetch('/events?since=' + since)).json();
+  for (const e of evs) {
+    since = Math.max(since, e.seq);
+    if (e.type === 'kora') continue;
+    const text = e.text || e.interactive?.body?.text || '';
+    (chats[e.to] = chats[e.to] || []).push({ text, opts: optionsOf(e.interactive) });
+  }
+  const s = await (await fetch('/state')).json();
+  if (!personas.length) { personas = s.personas; me = personas[0].id; renderPeople(); }
+  $('claude').innerHTML = s.claude ? '<span class="badge">Claude on</span>' : '<span class="badge off">Claude off: add ANTHROPIC_API_KEY</span>';
+  const rows = (arr, f) => arr.length ? arr.map(f).join('') : '<div class="empty">Nothing yet</div>';
+  $('orders').innerHTML = rows(s.orders, o => `<div class="row"><b>#${esc(String(o.id).slice(-6).toUpperCase())}</b> · ${esc(o.business_name)} · GHS ${esc(o.total_amount)}<div>${esc(o.items)}</div><div class="meta">${esc(o.status)} · ${esc(o.payment_method || '')} ${esc(o.payment_status || '')} · ${esc(o.delivery_type || '')} ${esc(o.delivery_address || '')}${o.platform_fee != null ? ' · fee GHS ' + esc(o.platform_fee) : ''}</div></div>`);
+  $('bookings').innerHTML = rows(s.bookings, b => `<div class="row"><b>${esc(b.service_name)}</b> · ${esc(b.business_name)}<div class="meta">${esc(new Date(b.starts_at).toUTCString().slice(0, 22))} · ${esc(b.customer_name || b.customer_phone)} · ${esc(b.status)}</div></div>`);
+  $('tickets').innerHTML = rows(s.tickets, t => `<div class="row"><b>${esc(t.kind)}</b> · ${esc(t.business_name)} · ${esc(t.status)}<div>${esc(t.summary)}</div><div class="meta">${esc(t.customer_phone)}</div></div>`);
+  $('ledger').innerHTML = rows(s.ledger, l => `<div class="row"><b>${esc(l.kind)}</b> GHS ${esc(l.amount)} · ${esc(l.business_name)}<div class="meta">${esc(l.category || '')} ${esc(l.description || '')}</div></div>`);
+  if (me) renderChat();
+}
+poll();
+setInterval(poll, 2000);
+</script>
+</body>
+</html>

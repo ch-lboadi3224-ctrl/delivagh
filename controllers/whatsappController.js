@@ -354,7 +354,7 @@ async function prepareIncomingMessage(fromNumber, incomingMsg, meta) {
     if (meta.type === 'audio') {
         try {
             const heard = await transcribeVoiceNote(meta.mediaId);
-            if (!heard) return { reply: "Sorry, I couldn't hear anything in that voice note 🙏 Please try again or type your message." };
+            if (!heard) return { reply: "Sorry, I couldn't understand that voice note 🙏 I can't understand Twi or other local-language voice notes yet, so please type your message." };
             await sendWhatsApp(fromNumber, `🎤 I heard: "${heard}"`);
             return { text: heard };
         } catch (e) {

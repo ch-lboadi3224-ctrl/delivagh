@@ -171,3 +171,13 @@ test('owner mode: the owner talks to the back-office assistant', async () => {
     assert.equal(calls[0].tools[0].name, 'sales_summary');
     assert.equal(fake.db.ledger_entries[0].amount, 150);
 });
+
+test('router: once a MoMo order is paid, the chat leaves the OTP step', async () => {
+    fake.db.orders.push({ id: 'o9', business_name: 'Grace Pharmacy', payment_status: 'paid' });
+    Object.assign(fake.db.customer_sessions[0], { phase: 'awaiting_momo_otp', pending_order_id: 'o9' });
+    const calls = scriptClaude([{ text: 'About 30 minutes.' }]);
+    const r = await routeInbound({ fromNumber: CUSTOMER, text: 'how long will it take?', meta: {} });
+    assert.equal(r.reply, 'About 30 minutes.');
+    assert.equal(calls.length, 1);
+    assert.equal(fake.db.customer_sessions[0].phase, 'idle');
+});

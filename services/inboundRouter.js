@@ -49,6 +49,16 @@ async function ownedAgentBusinesses(fromNumber) {
     return data || [];
 }
 
+// The Kora webhook marks an order paid but leaves the chat waiting for an OTP or
+// a "send prompt" answer. Once the order is paid, the customer can talk normally.
+async function leavePaidMomoPhase(session) {
+    if (!['awaiting_momo_confirm', 'awaiting_momo_otp'].includes(session.phase) || !session.pending_order_id) return;
+    const { data: order } = await supabase.from('orders').select('payment_status').eq('id', session.pending_order_id).maybeSingle();
+    if (order?.payment_status !== 'paid') return;
+    session.phase = 'idle';
+    await supabase.from('customer_sessions').update({ phase: 'idle' }).eq('customer_phone', session.customer_phone);
+}
+
 const legacy = async (text, fromNumber, meta) => ({ reply: await getBotReply(text, fromNumber, meta), after: [] });
 
 /**
@@ -84,6 +94,7 @@ async function routeInbound({ fromNumber, text, meta = {} }) {
         await engine.saveSession(session);
     }
     if (!business && session) business = await getBusinessByName(session.business_name);
+    if (session) await leavePaidMomoPhase(session);
 
     const useAgent = business && business.ai_engine === 'agent' && isConfigured()
         && !isButton && !LEGACY_PHASES.has(session?.phase);
@@ -109,7 +120,8 @@ async function answerWithAgent({ business, session, fromNumber, text, logText, m
     // The owner has taken this chat over: pass the message on, the bot stays quiet.
     if (conversation.status === 'human') {
         if (business.owner_phone) {
-            await sendWhatsApp(business.owner_phone, `💬 ${session?.customer_name || localPhone(fromNumber)} (${localPhone(fromNumber)}): ${text}\n\nReply with "reply ${localPhone(fromNumber)} …"`)
+            const who = conversation.customer_name || session?.customer_name;
+            await sendWhatsApp(business.owner_phone, `💬 ${who ? who + ' (' + localPhone(fromNumber) + ')' : localPhone(fromNumber)}: ${text}\n\nReply with "reply ${localPhone(fromNumber)} …"`)
                 .catch(e => console.error('[router] forward to owner failed:', e.message));
         }
         return { reply: '', after: [] };
