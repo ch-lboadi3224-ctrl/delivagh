@@ -449,7 +449,7 @@ async function handleCreateVendor(req, res) {
         });
     } catch (e) {
         if (businessInserted) {
-            await adminSupabase.from('businesses').delete().or(`business_name.eq.${name},name.eq.${name}`).catch(() => { });
+            await adminSupabase.from('businesses').delete().eq('name', name).catch(() => { });
         }
         if (registeredInserted) {
             await adminSupabase.from('registered_businesses').delete().eq('business_name', name).catch(() => { });

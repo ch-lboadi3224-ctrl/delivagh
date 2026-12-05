@@ -56,7 +56,7 @@ begin
       execute format(
         'update public.%I x set business_id = b.id from public.businesses b
            where x.business_id is null and x.business_name is not null
-             and (b.name = x.business_name or b.business_name = x.business_name)', t);
+             and b.name = x.business_name', t);
       execute format('create index if not exists %I on public.%I (business_id)', t || '_business_id_idx', t);
     end if;
   end loop;
@@ -219,7 +219,7 @@ alter table public.orders add column if not exists source text;           -- leg
 create or replace function public.owns_business(p_name text)
 returns boolean language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.businesses b
-                 where b.user_id = auth.uid() and (b.name = p_name or b.business_name = p_name));
+                 where b.user_id = auth.uid() and b.name = p_name);
 $$;
 revoke all on function public.owns_business(text) from public;
 grant execute on function public.owns_business(text) to authenticated;

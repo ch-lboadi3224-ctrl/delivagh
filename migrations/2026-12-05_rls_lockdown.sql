@@ -22,7 +22,7 @@ as $$
   select exists (
     select 1 from public.businesses b
     where b.user_id = auth.uid()
-      and (b.name = p_name or b.business_name = p_name)
+      and b.name = p_name
   );
 $$;
 revoke all on function public.owns_business(text) from public;
@@ -34,8 +34,7 @@ set user_id = u.id
 from auth.users u
 where b.user_id is null
   and coalesce(u.raw_user_meta_data->>'business_name', '') <> ''
-  and (b.name = u.raw_user_meta_data->>'business_name'
-       or b.business_name = u.raw_user_meta_data->>'business_name');
+  and b.name = u.raw_user_meta_data->>'business_name';
 
 -- 3. Turn RLS on for every table in the public schema. Tables with no policy
 --    below are reachable only with the service role key.
