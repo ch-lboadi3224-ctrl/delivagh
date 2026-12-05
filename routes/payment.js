@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const supabase = require('../services/supabase');
 const { verifyPayment } = require('../services/paystack');
 const { sendWhatsApp } = require('../services/whatsappSend');
+const { recordSale } = require('../services/ledger');
 
 // ── PAYSTACK WEBHOOK ──
 router.post('/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
@@ -90,6 +91,7 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
                 return;
             }
 
+            await recordSale(orderId);
             console.log('Order marked as paid:', orderId, 'amount GHS:', paidAmountGHS, 'method:', order.payment_link ? 'momo_link' : 'momo');
 
             // 7. Notify customer

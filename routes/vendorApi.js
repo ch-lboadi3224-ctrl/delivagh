@@ -4,6 +4,7 @@
 const express = require('express');
 const supabase = require('../services/supabase');
 const requireVendor = require('../middleware/requireVendor');
+const { recordSale } = require('../services/ledger');
 const { ORDER_STATUSES, getVendorBusinessNames, getOwnedOrder, sendOrderStatusNotice } = require('../services/orderNotices');
 
 const router = express.Router();
@@ -50,6 +51,7 @@ router.post('/orders/:id/paid', async (req, res) => {
         .eq('id', order.id);
     if (error) return res.status(500).json({ error: error.message });
 
+    await recordSale(order.id);
     const notice = await sendOrderStatusNotice(order.id, 'paid');
     res.json({ success: true, notified: !!notice.success, notifyError: notice.success ? undefined : notice.error });
 });

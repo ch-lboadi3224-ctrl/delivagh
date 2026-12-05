@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const supabase = require('../services/supabase');
 const { sendWhatsApp } = require('../services/whatsappSend');
 const runtime = require('../services/runtime');
+const { recordSale } = require('../services/ledger');
 
 // ── KORA WEBHOOK ──
 router.post('/webhook', express.json(), async (req, res) => {
@@ -65,6 +66,7 @@ async function processKoraEvent(body) {
                 .from('orders')
                 .update({ payment_status: 'paid' })
                 .eq('id', orderId);
+            await recordSale(orderId);
             return;
         }
 
@@ -73,6 +75,7 @@ async function processKoraEvent(body) {
             .from('orders')
             .update({ payment_status: 'paid' })
             .eq('id', orderId);
+        await recordSale(orderId);
 
         // 4. Check customer's current session to see if they're mid-conversation
         const { data: session } = await supabase
