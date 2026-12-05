@@ -139,6 +139,7 @@ async function runAutomationTick() {
 function startFeedbackScheduler(intervalMs = 120000) {
     const timer = setInterval(() => {
         runFeedbackPrompts().catch(e => console.log('[feedback] tick error:', e.message));
+        require('./agent/reminders').runAgentReminders().catch(e => console.log('[reminders] tick error:', e.message));
     }, intervalMs);
     timer.unref();
     return timer;

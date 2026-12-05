@@ -10,6 +10,7 @@ import runtime from './services/runtime.js';
 import './index.js';
 import controller from './controllers/whatsappController.js';
 import { runFeedbackPrompts } from './services/automationJobs.js';
+import { runAgentReminders } from './services/agent/reminders.js';
 
 const sentryOptions = (e) => ({ dsn: e.SENTRY_DSN, sendDefaultPii: true });
 
@@ -62,5 +63,6 @@ export default Sentry.withSentry(sentryOptions, {
     // Cron trigger (wrangler.jsonc): replaces the 2-minute timer used on Heroku.
     async scheduled(_controller, _e, ctx) {
         ctx.waitUntil(runFeedbackPrompts().catch(err => console.log('[feedback] tick error:', err.message)));
+        ctx.waitUntil(runAgentReminders().catch(err => console.log('[reminders] tick error:', err.message)));
     },
 });

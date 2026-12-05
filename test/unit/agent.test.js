@@ -181,3 +181,25 @@ test('router: once a MoMo order is paid, the chat leaves the OTP step', async ()
     assert.equal(calls.length, 1);
     assert.equal(fake.db.customer_sessions[0].phase, 'idle');
 });
+
+test('reminders: a booking 2 hours away gets one reminder', async () => {
+    const { runBookingReminders } = require('../../services/agent/reminders');
+    const now = Date.now();
+    fake.db.bookings.push(
+        { id: 'b1', business_name: 'Grace Pharmacy', customer_phone: CUSTOMER, service_name: 'Blood pressure check', starts_at: new Date(now + 90 * 60000).toISOString(), status: 'booked', reminder_sent_at: null },
+        { id: 'b2', business_name: 'Grace Pharmacy', customer_phone: CUSTOMER, service_name: 'Blood pressure check', starts_at: new Date(now + 5 * 3600000).toISOString(), status: 'booked', reminder_sent_at: null },
+    );
+    assert.equal(await runBookingReminders(now), 1);
+    assert.equal(await runBookingReminders(now), 0, 'not sent twice');
+    assert.ok(sent.some(m => /Reminder/.test(m.text) && /Blood pressure check/.test(m.text)));
+});
+
+test('reminders: the owner is nudged once when a handed-off customer waits 30 minutes', async () => {
+    const { runHandoffNudges } = require('../../services/agent/reminders');
+    const old = new Date(Date.now() - 40 * 60000).toISOString();
+    fake.db.conversations.push({ id: 'c1', business_name: 'Grace Pharmacy', customer_phone: CUSTOMER, status: 'human', handoff_reason: 'Wrong item', last_message_at: old });
+    fake.db.messages.push({ id: 'm1', conversation_id: 'c1', sender: 'customer', body: 'hello?', created_at: old });
+    assert.equal(await runHandoffNudges(), 1);
+    assert.equal(await runHandoffNudges(), 0, 'only once');
+    assert.ok(sent.some(m => m.to === OWNER && /waiting 30 minutes/.test(m.text)));
+});

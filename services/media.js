@@ -2,8 +2,10 @@
  * Media
  *
  * Turns voice notes and photos into text the bot can understand:
- * voice notes are transcribed (Groq Whisper), photos of shopping lists are read (Gemini).
+ * voice notes are transcribed (services/stt.js: Groq Whisper, GhanaNLP for Twi), photos of shopping lists are read (Gemini).
  */
+
+const { transcribe } = require('./stt');
 
 const GRAPH = 'https://graph.facebook.com/v19.0';
 
@@ -23,32 +25,12 @@ async function downloadMedia(mediaId) {
 }
 
 /**
- * Voice note → text. Tries both Groq accounts. Returns '' if nothing was said.
+ * Voice note → text, with the providers in STT_PROVIDERS (services/stt.js).
+ * Returns '' if nothing was understood.
  */
 async function transcribeVoiceNote(mediaId) {
-    const { data, mimeType } = await downloadMedia(mediaId);
-    const keys = [process.env.GROQ_API_KEY, process.env.GROQ_API_KEY_2].filter(Boolean);
-    let lastError = null;
-    for (const key of keys) {
-        try {
-            const form = new FormData();
-            form.append('file', new Blob([data], { type: mimeType }), 'voice-note.ogg');
-            form.append('model', process.env.GROQ_WHISPER_MODEL || 'whisper-large-v3-turbo');
-            form.append('response_format', 'json');
-            const r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
-                method: 'POST',
-                headers: { Authorization: `Bearer ${key}` },
-                body: form,
-                signal: AbortSignal.timeout(30000)
-            });
-            const j = await r.json();
-            if (!r.ok) throw new Error(`transcription failed: ${r.status} ${JSON.stringify(j).slice(0, 120)}`);
-            return String(j.text || '').trim();
-        } catch (e) {
-            lastError = e;
-        }
-    }
-    throw lastError || new Error('no Groq key configured');
+    const audio = await downloadMedia(mediaId);
+    return transcribe(audio);
 }
 
 const LIST_PROMPT = 'This photo was sent to a shop on WhatsApp. If it shows a shopping or order list ' +
