@@ -280,7 +280,7 @@ app.post('/admin/approve', adminLimiter, requireAdmin, async (req, res) => {
     if (e1) return res.status(500).json({ error: e1.message });
 
     const { data: bizData } = await adminSupabase
-        .from('businesses').select('phone, bot_greeting').eq('id', id).single();
+        .from('businesses').select('phone, bot_greeting, plan').eq('id', id).single();
 
     const ownerPhone = bizData?.phone || phone || '';
     const description = bizData?.bot_greeting || botGreeting || '';
@@ -289,6 +289,15 @@ app.post('/admin/approve', adminLimiter, requireAdmin, async (req, res) => {
         .from('registered_businesses')
         .upsert([{ business_name: businessName.trim(), description, owner_phone: ownerPhone }], { onConflict: 'business_name' });
     if (e2) return res.status(500).json({ error: e2.message });
+
+    // The shop picked a plan at sign-up: switch on that plan's modules now it is approved.
+    if (bizData?.plan) {
+        const { data: planRow } = await adminSupabase.from('plans').select('modules').eq('id', bizData.plan).maybeSingle();
+        if (planRow?.modules) {
+            const { error: e3 } = await adminSupabase.from('businesses').update({ modules: planRow.modules }).eq('id', id);
+            if (e3) console.warn('[admin/approve] could not set plan modules:', e3.message);
+        }
+    }
 
     res.json({ success: true });
 });
