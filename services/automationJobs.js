@@ -47,7 +47,7 @@ async function runFeedbackPrompts() {
         if (!claimed?.length) continue;
 
         try {
-            await sendWhatsApp(order.customer_phone, text);
+            await sendWhatsApp(order.customer_phone, text, { business: order.business_name });
         } catch (e) {
             console.log('[feedback] Could not send rating prompt for order', shortId, e.message);
             continue;
@@ -87,7 +87,7 @@ async function runCartAbandonNudges() {
             `DelivaGH: You left some items in your cart at *${cart.business_name}*. ` +
             'Still hungry? Reply *menu* or tell us what you\'d like to order. 🍽️';
 
-        await sendWhatsApp(cart.customer_phone, text);
+        await sendWhatsApp(cart.customer_phone, text, { business: cart.business_name });
         await supabase
             .from('carts')
             .update({ abandon_nudge_sent_at: new Date().toISOString() })
@@ -117,7 +117,7 @@ async function runUnpaidPaymentNudges() {
             (amt ? ` (GHS ${amt})` : '') +
             '. If you still want it, complete MoMo when you get the link from the vendor, or message them on WhatsApp. 🙏';
 
-        await sendWhatsApp(order.customer_phone, text);
+        await sendWhatsApp(order.customer_phone, text, { business: order.business_name });
         await supabase
             .from('orders')
             .update({ payment_reminder_sent_at: new Date().toISOString() })

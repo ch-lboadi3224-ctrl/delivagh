@@ -5,6 +5,7 @@ const { dispatchMetaIncomingMessage, collectWhatsAppTextMessagesFromPayload, not
 const requireAdmin = require('../middleware/requireAdmin');
 const requireVendor = require('../middleware/requireVendor');
 const runtime = require('../services/runtime');
+const { handleAccountWebhook } = require('../services/whatsappAccounts');
 
 const WEBHOOK_VERIFY_TOKEN = process.env.META_WEBHOOK_VERIFY_TOKEN || 'delivagh_webhook_token';
 
@@ -50,7 +51,12 @@ function verifyMetaSignature(req, res, next) {
 // ── META WEBHOOK - RECEIVE MESSAGES ──
 router.post('/webhook', express.json(), verifyMetaSignature, async (req, res) => {
     // Workers: queue first, then acknowledge. If queueing fails Meta gets a 500 and retries.
+    // Shops on their own number: replies the owner typed in the WhatsApp Business
+    // app (shown in Chats), and the number being disconnected.
+    const accountEvents = handleAccountWebhook(req.body).catch(e => console.error('[webhook] account events:', e.message));
+
     if (runtime.enqueueInbound) {
+        await accountEvents;
         try {
             const items = await collectWhatsAppTextMessagesFromPayload(req.body);
             for (const item of items) {

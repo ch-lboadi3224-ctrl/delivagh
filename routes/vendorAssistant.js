@@ -77,7 +77,7 @@ router.post('/chats/:id/reply', wrap(async (req, res) => {
     if (!chat) return res.status(404).json({ error: 'Chat not found' });
     if (chat.status !== 'human') await setStatus(chat, 'human', 'Owner replied from the dashboard');
     try {
-        await sendWhatsApp(chat.customer_phone, message);
+        await sendWhatsApp(chat.customer_phone, message, { business: chat.business_name });
     } catch (e) {
         return res.status(502).json({ error: 'WhatsApp did not accept the message: ' + e.message });
     }
@@ -123,7 +123,7 @@ router.post('/bookings/:id/status', wrap(async (req, res) => {
     if (status === 'cancelled' && req.body?.notify !== false) {
         const when = new Date(booking.starts_at).toISOString().replace('T', ' at ').slice(0, 19);
         notified = await sendWhatsApp(booking.customer_phone,
-            `Sorry, your *${booking.service_name}* at *${booking.business_name}* on ${when.slice(0, 16)} has been cancelled by the shop. Reply here to book another time.`)
+            `Sorry, your *${booking.service_name}* at *${booking.business_name}* on ${when.slice(0, 16)} has been cancelled by the shop. Reply here to book another time.`, { business: booking.business_name })
             .then(() => true).catch(() => false);
     }
     res.json({ success: true, notified });
@@ -249,6 +249,58 @@ router.post('/assistant', wrap(async (req, res) => {
     const { error } = await supabase.from('businesses').update(update).eq('name', name);
     if (error) return fail(res, error);
     res.json({ success: true, updated: Object.keys(update) });
+}));
+
+// ── The shop's own WhatsApp number (Meta Embedded Signup) ──
+
+const waAccounts = require('../services/whatsappAccounts');
+
+async function ownedBusiness(req) {
+    const name = req.body?.business_name && req.names.includes(req.body.business_name) ? req.body.business_name : req.names[0];
+    const { data } = await supabase.from('businesses').select('id, name, status').eq('name', name).maybeSingle();
+    return data || null;
+}
+
+// GET /whatsapp — which number the shop's customers write to, and what the
+// dashboard needs to start Embedded Signup (the app and configuration ids are public).
+router.get('/whatsapp', wrap(async (req, res) => {
+    const name = req.query.business_name && req.names.includes(req.query.business_name) ? req.query.business_name : req.names[0];
+    const account = waAccounts.publicAccount(await waAccounts.accountFor(name));
+    res.json({
+        business_name: name,
+        account: account && account.status === 'connected' ? account : null,
+        last: account && account.status !== 'connected' ? account : null,
+        signup: waAccounts.isConfigured()
+            ? { app_id: process.env.META_APP_ID, config_id: process.env.META_ES_CONFIG_ID, graph_version: process.env.META_GRAPH_VERSION || 'v24.0' }
+            : null,
+    });
+}));
+
+// POST /whatsapp/connect { code, phone_number_id, waba_id, coexistence }
+router.post('/whatsapp/connect', wrap(async (req, res) => {
+    const business = await ownedBusiness(req);
+    if (!business) return res.status(404).json({ error: 'Shop not found' });
+    if (business.status !== 'active') return res.status(403).json({ error: 'Your shop needs to be approved before you connect a number' });
+    try {
+        const account = await waAccounts.connectAccount({
+            business,
+            code: String(req.body?.code || ''),
+            phoneNumberId: req.body?.phone_number_id,
+            wabaId: req.body?.waba_id,
+            coexistence: req.body?.coexistence === true,
+        });
+        res.json({ success: true, account });
+    } catch (e) {
+        res.status(e.status || 500).json({ error: e.message });
+    }
+}));
+
+// POST /whatsapp/disconnect — customers go back to the shared Delivagh number
+router.post('/whatsapp/disconnect', wrap(async (req, res) => {
+    const business = await ownedBusiness(req);
+    if (!business) return res.status(404).json({ error: 'Shop not found' });
+    const account = await waAccounts.disconnectAccount(business, 'Disconnected from the dashboard');
+    res.json({ success: true, account });
 }));
 
 module.exports = router;

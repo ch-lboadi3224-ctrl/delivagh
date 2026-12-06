@@ -278,7 +278,7 @@ const handlers = {
                 await sendWhatsApp(ctx.business.owner_phone,
                     `🛎️ New order #${shortId(order.id)} from ${s.customer_name || localPhone(ctx.customerPhone)}\n${order.items}\nTotal GHS ${money(order.total_amount)} · ${order.delivery_type}${order.delivery_address ? ' to ' + order.delivery_address : ''} · ${order.payment_method === 'momo' ? 'MoMo' : 'cash'}` +
                     (order.special_instructions ? `\n📝 ${order.special_instructions}` : '') +
-                    (ctx.settings?.auto_accept ? '' : '\n\nAccept it in your Delivagh dashboard.')).catch(e => console.error('[agent] owner alert failed:', e.message));
+                    (ctx.settings?.auto_accept ? '' : '\n\nAccept it in your Delivagh dashboard.'), { shared: true }).catch(e => console.error('[agent] owner alert failed:', e.message));
             }
             // Shops with auto-accept confirm at once; MoMo customers then get the "Yes, send prompt" button.
             if (ctx.settings?.auto_accept) {
@@ -355,7 +355,7 @@ const handlers = {
         if (error) return { error: 'Could not save the booking: ' + error.message };
         ctx.after.push(async () => {
             if (ctx.business.owner_phone) {
-                await sendWhatsApp(ctx.business.owner_phone, `📅 New booking: ${free.service} for ${customer_name || localPhone(ctx.customerPhone)} on ${m[1]} at ${m[2]}.` + (notes ? `\n📝 ${notes}` : ''))
+                await sendWhatsApp(ctx.business.owner_phone, `📅 New booking: ${free.service} for ${customer_name || localPhone(ctx.customerPhone)} on ${m[1]} at ${m[2]}.` + (notes ? `\n📝 ${notes}` : ''), { shared: true })
                     .catch(e => console.error('[agent] owner alert failed:', e.message));
             }
         });
@@ -376,7 +376,7 @@ const handlers = {
         ctx.after.push(async () => {
             if (ctx.business.owner_phone) {
                 await sendWhatsApp(ctx.business.owner_phone,
-                    `🙋 ${kind === 'complaint' ? 'Complaint' : 'A customer needs you'} (${localPhone(ctx.customerPhone)}): ${summary}\n\nThe bot has paused this chat. Reply here with "reply ${localPhone(ctx.customerPhone)} your message", or "hand back ${localPhone(ctx.customerPhone)}" when you're done.`)
+                    `🙋 ${kind === 'complaint' ? 'Complaint' : 'A customer needs you'} (${localPhone(ctx.customerPhone)}): ${summary}\n\nThe bot has paused this chat. Reply here with "reply ${localPhone(ctx.customerPhone)} your message", or "hand back ${localPhone(ctx.customerPhone)}" when you're done.`, { shared: true })
                     .catch(e => console.error('[agent] owner alert failed:', e.message));
             }
         });

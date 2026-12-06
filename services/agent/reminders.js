@@ -38,7 +38,7 @@ async function runBookingReminders(now = Date.now()) {
         const where = biz?.bot_location ? ` at ${biz.bot_location}` : '';
         try {
             await sendWhatsApp(b.customer_phone,
-                `⏰ Reminder: your *${b.service_name}* at *${b.business_name}* is today at *${fmtTime(b.starts_at)}*${where}.\n\nNeed to change it? Just reply here.`);
+                `⏰ Reminder: your *${b.service_name}* at *${b.business_name}* is today at *${fmtTime(b.starts_at)}*${where}.\n\nNeed to change it? Just reply here.`, { business: b.business_name });
             sent++;
         } catch (e) {
             console.log('[reminders] booking reminder failed', b.id, e.message);
@@ -66,7 +66,7 @@ async function runHandoffNudges(now = Date.now()) {
         const who = c.customer_name ? `${c.customer_name} (${localPhone(c.customer_phone)})` : localPhone(c.customer_phone);
         try {
             await sendWhatsApp(biz.owner_phone,
-                `⏳ ${who} has been waiting 30 minutes for you${c.handoff_reason ? `: ${c.handoff_reason}` : ''}.\n\nReply with "reply ${localPhone(c.customer_phone)} …", or "hand back ${localPhone(c.customer_phone)}" to let the bot answer.`);
+                `⏳ ${who} has been waiting 30 minutes for you${c.handoff_reason ? `: ${c.handoff_reason}` : ''}.\n\nReply with "reply ${localPhone(c.customer_phone)} …", or "hand back ${localPhone(c.customer_phone)}" to let the bot answer.`, { shared: true });
             sent++;
         } catch (e) {
             console.log('[reminders] owner nudge failed', c.id, e.message);

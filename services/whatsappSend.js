@@ -1,7 +1,46 @@
 const axios = require('axios');
+const { AsyncLocalStorage } = require('node:async_hooks');
 
-const META_PHONE_NUMBER_ID = process.env.META_PHONE_NUMBER_ID;
-const META_ACCESS_TOKEN = process.env.META_ACCESS_TOKEN;
+// Which WhatsApp number a message goes out from.
+//   - A reply to an incoming message goes out from the number that received it:
+//     the webhook handler runs inside withSender(...) for that number.
+//   - A message started by us (reminders, payment notices) passes { business }
+//     and goes out from that shop's own number when it has connected one.
+//   - Messages to shop owners pass { shared: true }: they come from Delivagh.
+// Anything else uses the shared Delivagh number (META_PHONE_NUMBER_ID).
+const GRAPH_VERSION = process.env.META_GRAPH_VERSION || 'v24.0';
+const senderStore = new AsyncLocalStorage();
+
+function sharedSender() {
+    return { phoneNumberId: process.env.META_PHONE_NUMBER_ID, token: process.env.META_ACCESS_TOKEN, shared: true };
+}
+
+function currentSender() {
+    return senderStore.getStore() || sharedSender();
+}
+
+/** Run fn with every message it sends going out from `sender` (null = shared number). */
+function withSender(sender, fn) {
+    return sender ? senderStore.run(sender, fn) : fn();
+}
+
+async function resolveSender(opts = {}) {
+    if (opts.shared) return sharedSender();
+    if (opts.sender) return opts.sender;
+    if (opts.business) {
+        const { senderForBusiness } = require('./whatsappAccounts');
+        const own = await senderForBusiness(opts.business).catch(e => {
+            console.log('[whatsapp] own-number lookup failed, using the shared number:', e.message);
+            return null;
+        });
+        return own || sharedSender();
+    }
+    return currentSender();
+}
+
+function messagesUrl(sender) {
+    return `https://graph.facebook.com/${GRAPH_VERSION}/${sender.phoneNumberId}/messages`;
+}
 
 function normalizePhoneNumber(to) {
     const rawTo = String(to || '').trim();
@@ -10,7 +49,12 @@ function normalizePhoneNumber(to) {
     return { rawTo, cleanTo };
 }
 
-async function sendWhatsApp(to, message) {
+/**
+ * Send a text message.
+ * opts: { business } (name or row) to send from that shop's own number,
+ *       { shared: true } to send from the Delivagh number, { sender } to choose exactly.
+ */
+async function sendWhatsApp(to, message, opts = {}) {
     const { rawTo, cleanTo } = normalizePhoneNumber(to);
     if (!cleanTo) {
         const error = new Error('Invalid WhatsApp recipient number');
@@ -18,16 +62,17 @@ async function sendWhatsApp(to, message) {
         throw error;
     }
 
+    const sender = await resolveSender(opts);
     try {
         if (rawTo !== cleanTo) {
             console.log('sendWhatsApp recipient normalized from "' + rawTo + '" to "' + cleanTo + '"');
         }
-        if (!META_PHONE_NUMBER_ID || !META_ACCESS_TOKEN) {
+        if (!sender.phoneNumberId || !sender.token) {
             throw new Error('META_PHONE_NUMBER_ID or META_ACCESS_TOKEN not configured');
         }
 
         const response = await axios.post(
-            `https://graph.facebook.com/v18.0/${META_PHONE_NUMBER_ID}/messages`,
+            messagesUrl(sender),
             {
                 messaging_product: 'whatsapp',
                 to: cleanTo,
@@ -36,12 +81,12 @@ async function sendWhatsApp(to, message) {
             },
             {
                 headers: {
-                    Authorization: `Bearer ${META_ACCESS_TOKEN}`,
+                    Authorization: `Bearer ${sender.token}`,
                     'Content-Type': 'application/json'
                 }
             }
         );
-        console.log('Meta API message sent to ' + cleanTo + ' - Response ID:', response.data?.messages?.[0]?.id);
+        console.log('Meta API message sent to ' + cleanTo + (sender.shared ? '' : ' from ' + sender.phoneNumberId) + ' - Response ID:', response.data?.messages?.[0]?.id);
         return response.data;
     } catch (e) {
         const metaData = e?.response?.data;
@@ -54,4 +99,4 @@ async function sendWhatsApp(to, message) {
     }
 }
 
-module.exports = { sendWhatsApp };
+module.exports = { sendWhatsApp, withSender, currentSender, sharedSender, resolveSender, messagesUrl, GRAPH_VERSION };

@@ -9,8 +9,8 @@
  * Max 3 buttons per message
  */
 async function sendInteractiveButtons(to, bodyText, buttons) {
-    const phoneToken = process.env.META_PHONE_NUMBER_ID;
-    const accessToken = process.env.META_ACCESS_TOKEN;
+    // The number that received the message being answered (or the shared one)
+    const { phoneNumberId: phoneToken, token: accessToken } = require('./whatsappSend').currentSender();
     const recipient = String(to).replace(/^whatsapp:/i, '').replace(/\D/g, '');
     
     try {
@@ -70,8 +70,8 @@ async function sendInteractiveButtons(to, bodyText, buttons) {
  * Max 10 items per section, max 10 sections
  */
 async function sendInteractiveList(to, bodyText, buttonLabel, sections) {
-    const phoneToken = process.env.META_PHONE_NUMBER_ID;
-    const accessToken = process.env.META_ACCESS_TOKEN;
+    // The number that received the message being answered (or the shared one)
+    const { phoneNumberId: phoneToken, token: accessToken } = require('./whatsappSend').currentSender();
     const recipient = String(to).replace(/^whatsapp:/i, '').replace(/\D/g, '');
     
     try {
@@ -159,8 +159,8 @@ module.exports = {
  * Opens a native WhatsApp Flow form with name and email fields
  */
 async function sendRegistrationFlow(to, flowId, businessName) {
-    const phoneToken = process.env.META_PHONE_NUMBER_ID;
-    const accessToken = process.env.META_ACCESS_TOKEN;
+    // The number that received the message being answered (or the shared one)
+    const { phoneNumberId: phoneToken, token: accessToken } = require('./whatsappSend').currentSender();
     const recipient = String(to).replace(/^whatsapp:/i, '').replace(/\D/g, '');
 
     try {

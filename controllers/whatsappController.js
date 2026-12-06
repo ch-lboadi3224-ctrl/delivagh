@@ -3,7 +3,8 @@ const axios = require('axios');
 const { logWebhookInbound, resolveSessionBusinessName } = require('../services/webhookInboundLog');
 const { background } = require('../services/runtime');
 const { checkAndMarkProcessed } = require('../services/messageDedup');
-const { sendWhatsApp } = require('../services/whatsappSend');
+const { sendWhatsApp, withSender, currentSender, messagesUrl } = require('../services/whatsappSend');
+const { senderForPhoneNumberId } = require('../services/whatsappAccounts');
 const { routeInbound } = require('../services/inboundRouter');
 const { getProfile } = require('../services/businessProfile');
 const { transcribeVoiceNote, readShoppingListPhoto } = require('../services/media');
@@ -251,7 +252,7 @@ async function broadcastMessage(req, res) {
         let sent = 0;
         for (const phone of uniquePhones) {
             try {
-                await sendWhatsApp(phone, broadcastMsg);
+                await sendWhatsApp(phone, broadcastMsg, { business: businessName });
                 sent++;
                 await new Promise(r => setTimeout(r, 500));
             } catch (e) { console.log('Broadcast error for ' + phone + ':', e.message); }
@@ -321,8 +322,9 @@ async function resyncBusinesses(req, res) {
 async function sendTypingIndicator(toNumber, messageId) {
     try {
         if (!messageId) return;
+        const sender = currentSender();
         await axios.post(
-            `https://graph.facebook.com/v21.0/${process.env.META_PHONE_NUMBER_ID}/messages`,
+            messagesUrl(sender),
             {
                 messaging_product: 'whatsapp',
                 status: 'read',
@@ -331,7 +333,7 @@ async function sendTypingIndicator(toNumber, messageId) {
             },
             {
                 headers: {
-                    Authorization: `Bearer ${process.env.META_ACCESS_TOKEN}`,
+                    Authorization: `Bearer ${sender.token}`,
                     'Content-Type': 'application/json'
                 }
             }
@@ -378,7 +380,14 @@ async function prepareIncomingMessage(fromNumber, incomingMsg, meta) {
     return { text: incomingMsg };
 }
 
+// Everything sent while handling a message goes out from the number that received it.
 async function handleMetaMessage(fromNumber, incomingMsg, meta = {}) {
+    let sender = null;
+    try { sender = await senderForPhoneNumberId(meta.phoneNumberId); } catch (e) { console.error('[whatsapp] sender lookup failed:', e.message); }
+    return withSender(sender, () => handleMetaMessageAs(fromNumber, incomingMsg, meta));
+}
+
+async function handleMetaMessageAs(fromNumber, incomingMsg, meta = {}) {
     const messageId = meta.messageId || null;
     const metaTimestampIso =
         meta.timestampSec != null && meta.timestampSec !== '' && Number.isFinite(Number(meta.timestampSec))

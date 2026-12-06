@@ -100,7 +100,7 @@ const ownerHandlers = {
         const to = toWa(customer_phone);
         const conv = await getConversation(ctx.business.name, to);
         if (conv.status !== 'human') await setStatus(conv, 'human', 'Owner replied');
-        await sendWhatsApp(to, message);
+        await sendWhatsApp(to, message, { business: ctx.business });
         await logMessage(conv, { direction: 'out', sender: 'owner', body: message });
         return { sent: true, to: localPhone(to) };
     },

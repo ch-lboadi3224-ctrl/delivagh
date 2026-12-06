@@ -121,7 +121,7 @@ async function answerWithAgent({ business, session, fromNumber, text, logText, m
     if (conversation.status === 'human') {
         if (business.owner_phone) {
             const who = conversation.customer_name || session?.customer_name;
-            await sendWhatsApp(business.owner_phone, `💬 ${who ? who + ' (' + localPhone(fromNumber) + ')' : localPhone(fromNumber)}: ${text}\n\nReply with "reply ${localPhone(fromNumber)} …"`)
+            await sendWhatsApp(business.owner_phone, `💬 ${who ? who + ' (' + localPhone(fromNumber) + ')' : localPhone(fromNumber)}: ${text}\n\nReply with "reply ${localPhone(fromNumber)} …"`, { shared: true })
                 .catch(e => console.error('[router] forward to owner failed:', e.message));
         }
         return { reply: '', after: [] };

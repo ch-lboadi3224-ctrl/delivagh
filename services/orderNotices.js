@@ -1,7 +1,7 @@
 // WhatsApp messages sent to a customer when the vendor changes their order.
 // Used by /whatsapp/notify and by the vendor API (routes/vendorApi.js).
 const supabase = require('./supabase');
-const { sendWhatsApp } = require('./whatsappSend');
+const { sendWhatsApp, withSender } = require('./whatsappSend');
 const { getProfile } = require('./businessProfile');
 
 const ORDER_STATUSES = ['pending', 'confirmed', 'preparing', 'ready', 'delivered', 'rejected'];
@@ -35,7 +35,15 @@ const shortId = id => String(id).substring(0, 8).toUpperCase();
  * delivery type always come from the order itself.
  * Returns { success: true } or { success: false, error }.
  */
+// Customer messages about an order go out from the shop's own number when it has one.
 async function sendOrderStatusNotice(orderId, status) {
+    const { data: o } = await supabase.from('orders').select('business_name').eq('id', orderId).maybeSingle();
+    const { senderForBusiness } = require('./whatsappAccounts');
+    const sender = o?.business_name ? await senderForBusiness(o.business_name).catch(() => null) : null;
+    return withSender(sender, () => sendOrderStatusNoticeAs(orderId, status));
+}
+
+async function sendOrderStatusNoticeAs(orderId, status) {
     const { data: base } = await supabase
         .from('orders')
         .select('business_name, customer_phone, delivery_type')

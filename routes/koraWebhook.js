@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const crypto = require('crypto');
 const supabase = require('../services/supabase');
-const { sendWhatsApp } = require('../services/whatsappSend');
+const { sendWhatsApp, withSender } = require('../services/whatsappSend');
 const runtime = require('../services/runtime');
 const { recordSale } = require('../services/ledger');
 
@@ -33,7 +33,20 @@ router.post('/webhook', express.json(), async (req, res) => {
     }
 });
 
+// Customer messages about an order go out from the shop's own number when it has one.
 async function processKoraEvent(body) {
+    const ref = body?.data?.reference || body?.data?.payment_reference || '';
+    const orderId = String(ref).replace('DELIVAGH-', '');
+    let sender = null;
+    if (orderId) {
+        const { data: o } = await supabase.from('orders').select('business_name').eq('id', orderId).maybeSingle();
+        const { senderForBusiness } = require('../services/whatsappAccounts');
+        if (o?.business_name) sender = await senderForBusiness(o.business_name).catch(() => null);
+    }
+    return withSender(sender, () => processKoraEventAs(body));
+}
+
+async function processKoraEventAs(body) {
     // Extract webhook data
     const { event, data } = body;
     const reference = data?.reference || data?.payment_reference || '';

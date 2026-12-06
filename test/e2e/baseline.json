@@ -34,7 +34,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -119,7 +119,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -260,7 +260,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -336,7 +336,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000001",
@@ -387,7 +387,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -538,7 +538,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -605,7 +605,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000001",
@@ -656,7 +656,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -797,7 +797,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -867,7 +867,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000001",
@@ -918,7 +918,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -1074,7 +1074,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -1148,7 +1148,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000001",
@@ -1199,7 +1199,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -1271,7 +1271,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000001",
@@ -1322,7 +1322,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -1503,7 +1503,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -1636,7 +1636,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -1791,7 +1791,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -1863,7 +1863,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000001",
@@ -1914,7 +1914,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -2069,7 +2069,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -2224,7 +2224,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -2385,7 +2385,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -2446,7 +2446,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000001",
@@ -2498,7 +2498,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000001",
@@ -2517,7 +2517,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000001",
@@ -2536,7 +2536,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000001",
@@ -2570,7 +2570,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000001",
@@ -2608,7 +2608,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -2729,7 +2729,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -2800,7 +2800,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000001",
@@ -2881,7 +2881,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -3047,7 +3047,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -3202,7 +3202,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -3357,7 +3357,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -3512,7 +3512,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -3669,7 +3669,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -3754,7 +3754,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000001",
@@ -3805,7 +3805,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -3866,7 +3866,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000001",
@@ -3921,7 +3921,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -4006,7 +4006,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -4077,7 +4077,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233240000002",
@@ -4124,7 +4124,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -4254,7 +4254,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -4318,7 +4318,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233240000002",
@@ -4369,7 +4369,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -4520,7 +4520,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -4587,7 +4587,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233240000002",
@@ -4638,7 +4638,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -4799,7 +4799,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -4949,7 +4949,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -5099,7 +5099,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -5249,7 +5249,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -5410,7 +5410,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -5627,7 +5627,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -5764,7 +5764,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233240000002",
@@ -5796,7 +5796,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -5857,7 +5857,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233240000002",
@@ -6022,7 +6022,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233240000002",
@@ -6060,7 +6060,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -6160,7 +6160,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -6301,7 +6301,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -6365,7 +6365,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000003",
@@ -6416,7 +6416,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -6480,7 +6480,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000003",
@@ -6531,7 +6531,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -6595,7 +6595,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000003",
@@ -6646,7 +6646,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -6797,7 +6797,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -6864,7 +6864,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000003",
@@ -6915,7 +6915,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -7065,7 +7065,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -7230,7 +7230,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -7290,7 +7290,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000004",
@@ -7341,7 +7341,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -7426,7 +7426,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -7484,7 +7484,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000005",
@@ -7535,7 +7535,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -7620,7 +7620,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -7756,7 +7756,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -7824,7 +7824,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000006",
@@ -7875,7 +7875,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -7943,7 +7943,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000006",
@@ -7998,7 +7998,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -8083,7 +8083,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -8224,7 +8224,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -8350,7 +8350,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -8411,7 +8411,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000007",
@@ -8453,7 +8453,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -8631,7 +8631,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000001",
@@ -8739,7 +8739,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000001",
@@ -8797,7 +8797,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000001",
@@ -8841,7 +8841,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v21.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -8908,7 +8908,7 @@
   {
    "kind": "meta",
    "method": "POST",
-   "path": "/v18.0/1000/messages",
+   "path": "/v24.0/1000/messages",
    "body": {
     "messaging_product": "whatsapp",
     "to": "233200000003",
@@ -11074,6 +11074,7 @@
     "meta_timestamp": "<ts>"
    }
   ],
+  "whatsapp_accounts": [],
   "ledger_entries": [
    {
     "id": "00000000-0000-4000-8000-000000000157",

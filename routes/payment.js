@@ -98,7 +98,8 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
             const shortId = orderId.substring(0, 8).toUpperCase();
             await sendWhatsApp(
                 customerPhone,
-                `Payment received ✅\n\nYour vendor has been notified and will prepare your order shortly. Order #${shortId}`
+                `Payment received ✅\n\nYour vendor has been notified and will prepare your order shortly. Order #${shortId}`,
+                { business: order.business_name }
             );
             
             // 8. Notify vendor
@@ -114,7 +115,8 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
                     if (vendorPhone) {
                         await sendWhatsApp(
                             vendorPhone.startsWith('whatsapp:') ? vendorPhone : 'whatsapp:+' + vendorPhone.replace(/\D/g, ''),
-                            `💰 Payment of GHS ${paidAmountGHS.toFixed(2)} received for order #${shortId}.`
+                            `💰 Payment of GHS ${paidAmountGHS.toFixed(2)} received for order #${shortId}.`,
+                            { shared: true }
                         );
                         console.log('[webhook] Vendor notified:', vendorPhone);
                     }

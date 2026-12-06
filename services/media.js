@@ -10,7 +10,8 @@ const { transcribe } = require('./stt');
 const GRAPH = 'https://graph.facebook.com/v19.0';
 
 async function downloadMedia(mediaId) {
-    const headers = { Authorization: `Bearer ${process.env.META_ACCESS_TOKEN}` };
+    // Media sent to a shop's own number is read with that shop's key.
+    const headers = { Authorization: `Bearer ${require('./whatsappSend').currentSender().token}` };
     const meta = await fetch(`${GRAPH}/${mediaId}`, { headers, signal: AbortSignal.timeout(15000) });
     if (!meta.ok) throw new Error(`media lookup failed: ${meta.status}`);
     const { url, mime_type: mimeType } = await meta.json();
