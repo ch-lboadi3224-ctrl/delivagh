@@ -547,6 +547,40 @@ app.post('/admin/shop-assistant', adminLimiter, requireAdmin, async (req, res) =
     res.json({ success: true, updated: Object.keys(update) });
 });
 
+// ── WEBSITE SWITCH: the admin can take the public site offline (admin, privacy
+// and terms stay up). The site asks this on load; a failure leaves the site on.
+let siteStatusCache = { at: 0, value: null };
+async function readSiteStatus() {
+    if (siteStatusCache.value && Date.now() - siteStatusCache.at < 15000) return siteStatusCache.value;
+    const { data, error } = await adminSupabase.from('bot_settings').select('site_active, site_message').eq('id', 1).maybeSingle();
+    if (error) throw new Error(error.message);
+    const value = { site_active: data?.site_active !== false, message: data?.site_message || '' };
+    siteStatusCache = { at: Date.now(), value };
+    return value;
+}
+
+app.get('/api/public/site-status', async (req, res) => {
+    try {
+        res.set('Cache-Control', 'no-store');
+        res.json(await readSiteStatus());
+    } catch (e) {
+        res.json({ site_active: true, message: '' });
+    }
+});
+
+app.post('/admin/site-settings', adminLimiter, requireAdmin, async (req, res) => {
+    const { site_active, site_message } = req.body || {};
+    const { error } = await adminSupabase.from('bot_settings').upsert({
+        id: 1,
+        site_active: site_active !== false,
+        site_message: String(site_message || '').slice(0, 500),
+        updated_at: new Date().toISOString()
+    }, { onConflict: 'id' });
+    if (error) return res.status(500).json({ error: error.message });
+    siteStatusCache = { at: 0, value: null };
+    res.json({ success: true });
+});
+
 app.post('/admin/bot-settings', adminLimiter, requireAdmin, async (req, res) => {
     const { bot_active, offline_message } = req.body || {};
     const { error } = await adminSupabase.from('bot_settings').upsert({
