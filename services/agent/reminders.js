@@ -78,7 +78,8 @@ async function runHandoffNudges(now = Date.now()) {
 async function runAgentReminders(now = Date.now()) {
     const bookings = await runBookingReminders(now).catch(e => { console.log('[reminders] bookings:', e.message); return 0; });
     const handoffs = await runHandoffNudges(now).catch(e => { console.log('[reminders] handoffs:', e.message); return 0; });
-    return { bookings, handoffs };
+    const signups = await require('../signups').runSignupAlerts(now).catch(e => { console.log('[reminders] signups:', e.message); return 0; });
+    return { bookings, handoffs, signups };
 }
 
 module.exports = { runAgentReminders, runBookingReminders, runHandoffNudges };

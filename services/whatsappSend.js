@@ -99,4 +99,24 @@ async function sendWhatsApp(to, message, opts = {}) {
     }
 }
 
-module.exports = { sendWhatsApp, withSender, currentSender, sharedSender, resolveSender, messagesUrl, GRAPH_VERSION };
+/** Send an approved message template (works outside the 24-hour window). params fill {{1}}, {{2}}… in its body. */
+async function sendTemplate(to, name, params = [], opts = {}) {
+    const { cleanTo } = normalizePhoneNumber(to);
+    if (!cleanTo) throw new Error('Invalid WhatsApp recipient number');
+    const sender = await resolveSender(opts);
+    try {
+        const { data } = await axios.post(messagesUrl(sender), {
+            messaging_product: 'whatsapp', to: cleanTo, type: 'template',
+            template: {
+                name, language: { code: opts.language || process.env.SIGNUP_ALERT_TEMPLATE_LANG || 'en' },
+                components: params.length ? [{ type: 'body', parameters: params.map(p => ({ type: 'text', text: String(p) })) }] : [],
+            },
+        }, { headers: { Authorization: `Bearer ${sender.token}`, 'Content-Type': 'application/json' } });
+        return data;
+    } catch (e) {
+        const m = e?.response?.data?.error?.message;
+        throw new Error(m ? 'Meta API: ' + m : (e.message || 'sendTemplate failed'));
+    }
+}
+
+module.exports = { sendWhatsApp, sendTemplate, withSender, currentSender, sharedSender, resolveSender, messagesUrl, GRAPH_VERSION };

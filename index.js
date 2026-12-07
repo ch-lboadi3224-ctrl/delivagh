@@ -585,6 +585,18 @@ app.get('/api/public/business-available', async (req, res) => {
 app.post('/admin/create-vendor', adminLimiter, requireAdmin, handleCreateVendor);
 app.post('/api/admin/create-vendor', adminLimiter, requireAdmin, handleCreateVendor);
 
+// ── SIGN-UPS WITH NO SHOP YET ──
+// Logins whose owner has not confirmed their email or finished "Add your shop":
+// they have no businesses row, so they never showed under Approvals.
+const signups = require('./services/signups');
+const signupRoute = fn => async (req, res) => {
+    try { res.json(await fn(req)); }
+    catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+};
+app.get('/admin/signups', adminReadLimiter, requireAdmin, signupRoute(async () => ({ signups: await signups.listUnfinishedSignups() })));
+app.post('/admin/signups/approve', adminLimiter, requireAdmin, signupRoute(req => signups.approveSignup(String(req.body?.userId || ''))));
+app.post('/admin/signups/delete', adminLimiter, requireAdmin, signupRoute(req => signups.deleteSignup(String(req.body?.userId || ''))));
+
 // ── GET USER EMAILS ──
 app.get('/admin/user-emails', adminLimiter, requireAdmin, async (req, res) => {
     try {
