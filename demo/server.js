@@ -39,6 +39,14 @@ const seed = {
     customers: [], customer_sessions: [], conversation_history: [], orders: [], carts: [], processed_messages: [],
     conversations: [], messages: [], support_tickets: [], bookings: [], ledger_entries: [], webhook_inbound_logs: [],
 };
+// `npm run demo:open` keeps every shop open all day, so the demo works at night too.
+if (process.argv.includes('--open') || process.env.DEMO_ALWAYS_OPEN) {
+    for (const st of seed.business_settings) Object.assign(st, { open_time: '00:00', close_time: '23:59' });
+    for (const a of seed.availability) Object.assign(a, { opens: '00:00', closes: '23:59' });
+    for (const business_name of new Set(seed.availability.map(a => a.business_name))) {
+        seed.availability.push({ business_name, weekday: 0, opens: '00:00', closes: '23:59' });   // Sundays too
+    }
+}
 const fake = createFakeSupabase(seed, { randomIds: true });
 
 // ── Outbound traffic ──

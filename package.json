@@ -26,6 +26,7 @@
     "test:unit": "node --test \"test/unit/*.test.js\"",
     "baseline:update": "node test/e2e/harness.js . test/e2e/baseline.json",
     "demo": "node demo/server.js",
+    "demo:open": "node demo/server.js --open",
     "seed:demo": "node demo/seedSupabase.js"
   },
   "overrides": {
