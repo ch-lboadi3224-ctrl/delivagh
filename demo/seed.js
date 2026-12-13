@@ -89,7 +89,7 @@ function buildRows() {
         shop.catalogue.forEach(([item_name, item_price, category, item_description, extra = {}], i) => rows.menus.push({
             id: `${shop.key}-${i + 1}`, business_name: name, item_name, item_price, category, item_description, available: true, item_type: 'product', ...extra,
         }));
-        for (const [question, answer] of shop.faqs) rows.faqs.push({ business_name: name, question, answer });
+        shop.faqs.forEach(([question, answer], i) => rows.faqs.push({ id: `${shop.key}-faq-${i + 1}`, business_name: name, question, answer }));
         for (const a of shop.availability || []) rows.availability.push({ business_name: name, ...a });
     }
     return rows;

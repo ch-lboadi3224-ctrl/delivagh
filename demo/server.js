@@ -47,7 +47,26 @@ if (process.argv.includes('--open') || process.env.DEMO_ALWAYS_OPEN) {
         seed.availability.push({ business_name, weekday: 0, opens: '00:00', closes: '23:59' });   // Sundays too
     }
 }
-const fake = createFakeSupabase(seed, { randomIds: true });
+// `npm run demo:dashboard` also fills two weeks of history and lets the vendor
+// dashboard sign in to this fake database (see the bottom of this file).
+const DASHBOARD = process.argv.includes('--dashboard');
+const SUPA_PORT = Number(process.env.DEMO_SUPABASE_PORT || 3557);
+const demoUsers = {};   // access token -> auth user
+if (DASHBOARD) {
+    const history = require('./history').buildHistory();
+    for (const [table, rows] of Object.entries(history)) seed[table] = [...(seed[table] || []), ...rows];
+    for (const shop of SHOPS) {
+        const user = {
+            id: 'demo-user-' + shop.key, aud: 'authenticated', role: 'authenticated', email: shop.key + '@demo.delivagh.app',
+            email_confirmed_at: '2026-01-01T00:00:00Z', app_metadata: { provider: 'email' }, user_metadata: {}, created_at: '2026-01-01T00:00:00Z',
+        };
+        demoUsers['demo-token-' + shop.key] = user;
+        const biz = seed.businesses.find(b => b.name === shop.business.name);
+        biz.user_id = user.id;
+        biz.email = user.email;
+    }
+}
+const fake = createFakeSupabase(seed, { randomIds: true, users: demoUsers });
 
 // ── Outbound traffic ──
 const events = [];   // everything the bot sent, per recipient
@@ -218,3 +237,53 @@ http.createServer(async (req, res) => {
 });
 
 module.exports = { fake, events, simulateMomoSuccess, post, inbound };
+
+// ── Fake Supabase over HTTP, for the vendor dashboard ──
+// Run the dashboard with `npm run dev:demo` (in delivagh-dashboard) and sign in
+// as chopbar@demo.delivagh.app, pharmacy@demo.delivagh.app or
+// boutique@demo.delivagh.app. Any password works: nothing here is real.
+if (DASHBOARD) {
+    const session = token => ({
+        access_token: token, token_type: 'bearer', expires_in: 86400, expires_at: Math.floor(Date.now() / 1000) + 86400,
+        refresh_token: 'refresh-' + token, user: demoUsers[token],
+    });
+    const cors = {
+        'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, PATCH, PUT, DELETE, OPTIONS',
+        'access-control-allow-headers': '*', 'access-control-expose-headers': 'content-range',
+    };
+    http.createServer((req, res) => {
+        let raw = '';
+        req.on('data', d => { raw += d; });
+        req.on('end', () => {
+            const send = (status, data) => {
+                res.writeHead(status, { ...cors, 'content-type': 'application/json' });
+                res.end(data === null || data === undefined ? '' : JSON.stringify(data));
+            };
+            if (req.method === 'OPTIONS') return send(204, null);
+            const u = new URL(req.url, 'http://x');
+            let body = {};
+            try { body = raw ? JSON.parse(raw) : {}; } catch { body = {}; }
+            if (u.pathname === '/auth/v1/token') {
+                let token = null;
+                if (u.searchParams.get('grant_type') === 'password') {
+                    token = Object.keys(demoUsers).find(t => demoUsers[t].email === String(body.email || '').toLowerCase());
+                } else if (u.searchParams.get('grant_type') === 'refresh_token') {
+                    token = String(body.refresh_token || '').replace(/^refresh-/, '');
+                }
+                if (!token || !demoUsers[token]) return send(400, { error: 'invalid_grant', error_description: 'Invalid login credentials', msg: 'Invalid login credentials' });
+                return send(200, session(token));
+            }
+            if (u.pathname === '/auth/v1/logout') return send(204, null);
+            if (u.pathname === '/auth/v1/user' && req.method === 'PUT') {
+                const token = (req.headers.authorization || '').replace(/^Bearer /, '');
+                return demoUsers[token] ? send(200, demoUsers[token]) : send(401, { msg: 'invalid JWT' });
+            }
+            if (u.pathname.startsWith('/auth/v1/user') || u.pathname.startsWith('/rest/v1/')) {
+                const r = fake.handler('https://fake.supabase.test' + req.url, { method: req.method, headers: req.headers, body: raw || undefined });
+                return send(r.status, r.data);
+            }
+            if (u.pathname.startsWith('/storage/v1/')) return send(400, { error: 'Uploads are off in the demo' });
+            return send(404, { error: 'demo: not faked ' + u.pathname });
+        });
+    }).listen(SUPA_PORT, () => console.log('Fake Supabase for the dashboard: http://localhost:' + SUPA_PORT));
+}
