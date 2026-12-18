@@ -29,7 +29,17 @@ const isSplitError = msg => /split/i.test(String(msg || ''));
  * split payments are not enabled on the account yet), retry once without it
  * under a fresh reference, so the customer can still pay.
  */
-async function postWithSplit(url, payload, order, config) {
+/**
+ * Off until Kora enables split payments on the account: set KORA_SPLIT_ENABLED=1 then.
+ * Not async on purpose: with the flag off this returns axios.post's own promise, so
+ * timing is exactly as before.
+ */
+function postWithSplit(url, payload, order, config) {
+    if (process.env.KORA_SPLIT_ENABLED !== '1') return axios.post(url, payload, config);
+    return postWithSplitRule(url, payload, order, config);
+}
+
+async function postWithSplitRule(url, payload, order, config) {
     const splitRef = await getSplitReference(order);
     if (!splitRef) return axios.post(url, payload, config);
     try {
