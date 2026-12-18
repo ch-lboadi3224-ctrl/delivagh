@@ -266,7 +266,7 @@ const handlers = {
         await saveCart(ctx);
 
         // Platform fee and stock, then the owner's alert, after the customer's reply.
-        const feePct = ctx.business.transaction_fee_pct == null ? 2 : parseFloat(ctx.business.transaction_fee_pct) || 0;
+        const feePct = ctx.business.transaction_fee_pct == null ? 3 : parseFloat(ctx.business.transaction_fee_pct) || 0;
         await supabase.from('orders').update({ platform_fee: Number(money(order.total_amount * feePct / 100)), source: 'agent' }).eq('id', order.id);
         for (const c of cart) {
             const item = items.find(i => String(i.id) === String(c.item_id));

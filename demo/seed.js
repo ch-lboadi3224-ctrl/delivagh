@@ -11,7 +11,7 @@ const SHOPS = [
         key: 'chopbar',
         business: {
             id: 'demo-chopbar', name: "Auntie Ama's Kitchen", status: 'active',
-            industry: 'restaurant', ai_engine: 'agent', owner_phone: OWNERS.chopbar, plan: 'business', transaction_fee_pct: 2,
+            industry: 'restaurant', ai_engine: 'agent', owner_phone: OWNERS.chopbar, plan: 'business', transaction_fee_pct: 3,
             bot_name: 'Ama', bot_location: 'Adum, near Kejetia market, Kumasi', delivery_zones: 'Adum, Asafo, Bantama, Kejetia and Ahodwo',
             description: 'Home-style Ghanaian chop bar: jollof, waakye, banku, fufu. Cooked fresh every morning.', min_order_amount: 20,
         },
@@ -34,7 +34,7 @@ const SHOPS = [
         key: 'pharmacy',
         business: {
             id: 'demo-pharmacy', name: 'GoodHealth Pharmacy', status: 'active',
-            industry: 'pharmacy', ai_engine: 'agent', owner_phone: OWNERS.pharmacy, plan: 'business', transaction_fee_pct: 2,
+            industry: 'pharmacy', ai_engine: 'agent', owner_phone: OWNERS.pharmacy, plan: 'business', transaction_fee_pct: 3,
             bot_name: 'GoodHealth assistant', bot_location: 'East Legon, opposite the A&C Mall, Accra', delivery_zones: 'East Legon, Airport Residential, Madina and Adenta',
             description: 'Licensed community pharmacy with a pharmacist on duty during opening hours.',
         },
@@ -58,7 +58,7 @@ const SHOPS = [
         key: 'boutique',
         business: {
             id: 'demo-boutique', name: 'Kente & Co', status: 'active',
-            industry: 'boutique', ai_engine: 'agent', owner_phone: OWNERS.boutique, plan: 'growth', transaction_fee_pct: 2,
+            industry: 'boutique', ai_engine: 'agent', owner_phone: OWNERS.boutique, plan: 'growth', transaction_fee_pct: 3,
             bot_name: 'Esi', bot_location: 'Oxford Street, Osu, Accra', delivery_zones: 'anywhere in Accra and Tema; other regions by courier',
             description: 'Modern African fashion: kente and Ankara pieces, smocks, sandals and beads. Made in Ghana.',
         },
