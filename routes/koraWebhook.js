@@ -5,6 +5,7 @@ const supabase = require('../services/supabase');
 const { sendWhatsApp, withSender } = require('../services/whatsappSend');
 const runtime = require('../services/runtime');
 const { recordSale } = require('../services/ledger');
+const { orderIdFromReference } = require('../utils/koraReference');
 
 // ── KORA WEBHOOK ──
 router.post('/webhook', express.json(), async (req, res) => {
@@ -36,7 +37,7 @@ router.post('/webhook', express.json(), async (req, res) => {
 // Customer messages about an order go out from the shop's own number when it has one.
 async function processKoraEvent(body) {
     const ref = body?.data?.reference || body?.data?.payment_reference || '';
-    const orderId = String(ref).replace('DELIVAGH-', '');
+    const orderId = orderIdFromReference(ref);
     let sender = null;
     if (orderId) {
         const { data: o } = await supabase.from('orders').select('business_name').eq('id', orderId).maybeSingle();
@@ -50,7 +51,7 @@ async function processKoraEventAs(body) {
     // Extract webhook data
     const { event, data } = body;
     const reference = data?.reference || data?.payment_reference || '';
-    const orderId = reference.replace('DELIVAGH-', '');
+    const orderId = orderIdFromReference(reference);
 
     // Log every incoming webhook
     console.log('[Kora Webhook] Event received:', event, '| ref:', reference);
@@ -77,16 +78,16 @@ async function processKoraEventAs(body) {
             // Still update payment status but don't send message
             await supabase
                 .from('orders')
-                .update({ payment_status: 'paid' })
+                .update({ payment_status: 'paid', platform_fee: await platformFeeFor(orderId, order) })
                 .eq('id', orderId);
             await recordSale(orderId);
             return;
         }
 
-        // 3. Update payment status
+        // 3. Update payment status, and record Delivagh's fee so payouts know the shop's share
         await supabase
             .from('orders')
-            .update({ payment_status: 'paid' })
+            .update({ payment_status: 'paid', platform_fee: await platformFeeFor(orderId, order) })
             .eq('id', orderId);
         await recordSale(orderId);
 
@@ -124,7 +125,7 @@ async function processKoraEventAs(body) {
 
         const { data: order } = await supabase
             .from('orders')
-            .select('customer_phone, total_amount, delivery_type, business_name, customer_name')
+            .select('customer_phone, total_amount, delivery_type, business_name, business_id, customer_name, payment_link')
             .eq('id', orderId)
             .single();
 
@@ -141,7 +142,10 @@ async function processKoraEventAs(body) {
             id: orderId,
             total_amount: order.total_amount,
             business_name: order.business_name,
-            customer_name: order.customer_name
+            business_id: order.business_id,
+            customer_name: order.customer_name,
+            // A link was already made for this order: Kora needs a new reference.
+            retry: !!order.payment_link
         });
 
         const deliveryLabel = order.delivery_type === 'pickup' ? 'Pay on Pickup' : 'Pay on Delivery';
@@ -178,6 +182,20 @@ async function processKoraEventAs(body) {
         console.log('[Kora Webhook] Order', orderId, 'payment failed — customer notified with options ❌');
     }
 
+}
+
+// Delivagh's cut of a paid order: the shop's transaction_fee_pct (default 3%).
+// Never throws: a failed lookup leaves platform_fee empty rather than blocking the payment.
+async function platformFeeFor(orderId, order) {
+    try {
+        const { data: biz } = await supabase.from('businesses')
+            .select('transaction_fee_pct').eq('name', order.business_name).limit(1).maybeSingle();
+        const pct = biz?.transaction_fee_pct == null ? 3 : parseFloat(biz.transaction_fee_pct) || 0;
+        return Math.round(parseFloat(order.total_amount) * pct) / 100;
+    } catch (e) {
+        console.error('[Kora Webhook] fee lookup failed for order', orderId, e.message);
+        return null;
+    }
 }
 
 module.exports = router;

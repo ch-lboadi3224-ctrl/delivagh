@@ -5709,6 +5709,25 @@
    "matched": 1
   },
   {
+   "kind": "db",
+   "op": "insert",
+   "table": "webhook_inbound_logs",
+   "rows": [
+    {
+     "source": "meta",
+     "customer_phone": "whatsapp:+233240000002",
+     "message_id": "wamid.in.N",
+     "body": "ai_btn_0_momo_pay_confirm_yes",
+     "business_name": "Kofi Grill",
+     "outcome": "no_reply",
+     "skip_reason": null,
+     "reply_preview": null,
+     "error_message": null,
+     "meta_timestamp": "<ts>"
+    }
+   ]
+  },
+  {
    "kind": "kora",
    "method": "POST",
    "path": "/merchant/api/v1/charges/mobile-money",
@@ -5741,25 +5760,6 @@
     "kora_transaction_ref": "DELIVAGH-00000000-0000-4000-8000-000000000146"
    },
    "matched": 1
-  },
-  {
-   "kind": "db",
-   "op": "insert",
-   "table": "webhook_inbound_logs",
-   "rows": [
-    {
-     "source": "meta",
-     "customer_phone": "whatsapp:+233240000002",
-     "message_id": "wamid.in.N",
-     "body": "ai_btn_0_momo_pay_confirm_yes",
-     "business_name": "Kofi Grill",
-     "outcome": "no_reply",
-     "skip_reason": null,
-     "reply_preview": null,
-     "error_message": null,
-     "meta_timestamp": "<ts>"
-    }
-   ]
   },
   {
    "kind": "meta",
@@ -5998,7 +5998,8 @@
     ]
    ],
    "set": {
-    "payment_status": "paid"
+    "payment_status": "paid",
+    "platform_fee": 1.35
    },
    "matched": 1
   },
@@ -9349,7 +9350,8 @@
     "delivery_fee": 0,
     "momo_network": "mtn",
     "kora_transaction_ref": "DELIVAGH-00000000-0000-4000-8000-000000000146",
-    "payment_link": "https://checkout.test/x"
+    "payment_link": "https://checkout.test/x",
+    "platform_fee": 1.35
    }
   ],
   "carts": [],

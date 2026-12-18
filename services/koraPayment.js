@@ -1,4 +1,47 @@
 const axios = require('axios');
+const supabase = require('./supabase');
+
+const { orderIdFromReference, koraReference } = require('../utils/koraReference');
+
+/**
+ * The shop's Kora split rule (a KPY-SAS-... reference set up on the Kora
+ * dashboard), or null. Without one the whole payment settles to Delivagh.
+ * Never throws: a missing column or lookup error must not block a payment.
+ */
+async function getSplitReference(order) {
+    try {
+        let q = supabase.from('businesses').select('kora_split_reference');
+        q = order.business_id ? q.eq('id', order.business_id) : q.eq('name', order.business_name);
+        const { data, error } = await q.limit(1).maybeSingle();
+        if (error) throw new Error(error.message);
+        const ref = String(data?.kora_split_reference || '').trim();
+        return ref || null;
+    } catch (e) {
+        console.error('[Kora] Split lookup failed — charging without split:', e.message);
+        return null;
+    }
+}
+
+const isSplitError = msg => /split/i.test(String(msg || ''));
+
+/**
+ * POST to Kora with the shop's split. If Kora refuses the split (for example
+ * split payments are not enabled on the account yet), retry once without it
+ * under a fresh reference, so the customer can still pay.
+ */
+async function postWithSplit(url, payload, order, config) {
+    const splitRef = await getSplitReference(order);
+    if (!splitRef) return axios.post(url, payload, config);
+    try {
+        console.log('[Kora] Using split rule', splitRef, 'for order', order.id);
+        return await axios.post(url, { ...payload, split_reference: splitRef }, config);
+    } catch (error) {
+        const msg = error.response?.data?.message || error.message;
+        if (!error.response || !isSplitError(msg)) throw error;
+        console.error('[Kora] SPLIT REJECTED for order', order.id, '| rule', splitRef, '|', msg, '— retrying without split; settle this shop manually');
+        return axios.post(url, { ...payload, reference: payload.reference + '-NS' }, config);
+    }
+}
 
 /**
  * Initiate Kora Mobile Money Charge
@@ -43,7 +86,7 @@ async function initiateKoraMoMoCharge(order) {
 
     // Step D — Initiate the charge
     const chargePayload = {
-        reference: 'DELIVAGH-' + order.id,
+        reference: koraReference('DELIVAGH-', order.id, !!order.kora_transaction_ref),
         amount: parseFloat(order.total_amount),
         currency: 'GHS',
         customer: {
@@ -64,9 +107,10 @@ async function initiateKoraMoMoCharge(order) {
     const timeout = setTimeout(() => controller.abort(), 8000); // 8 seconds
 
     try {
-        const response = await axios.post(
+        const response = await postWithSplit(
             'https://api.korapay.com/merchant/api/v1/charges/mobile-money',
             chargePayload,
+            order,
             {
                 headers: {
                     'Authorization': `Bearer ${process.env.KORA_SECRET_KEY}`,
@@ -153,10 +197,10 @@ async function verifyKoraCharge(reference) {
  */
 async function generateKoraPaymentLink(order) {
     try {
-        const response = await axios.post(
+        const response = await postWithSplit(
             'https://api.korapay.com/merchant/api/v1/charges/initialize',
             {
-                reference: 'DELIVAGH-LINK-' + order.id,
+                reference: koraReference('DELIVAGH-LINK-', order.id, !!order.retry),
                 amount: parseFloat(order.total_amount),
                 currency: 'GHS',
                 narration: `Payment for order at ${order.business_name}`,
@@ -167,6 +211,7 @@ async function generateKoraPaymentLink(order) {
                 merchant_bears_cost: true,
                 notification_url: process.env.KORA_WEBHOOK_URL
             },
+            order,
             {
                 headers: {
                     'Authorization': `Bearer ${process.env.KORA_SECRET_KEY}`,
@@ -189,5 +234,7 @@ async function generateKoraPaymentLink(order) {
 module.exports = {
     initiateKoraMoMoCharge,
     verifyKoraCharge,
-    generateKoraPaymentLink
+    generateKoraPaymentLink,
+    orderIdFromReference,
+    koraReference
 };
