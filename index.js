@@ -305,20 +305,23 @@ app.post('/admin/approve', adminLimiter, requireAdmin, async (req, res) => {
 app.post('/admin/suspend', adminLimiter, requireAdmin, async (req, res) => {
     const { id, businessName, newStatus, phone, botGreeting } = req.body;
     if (!id || !businessName) return res.status(400).json({ error: 'Missing required fields' });
+    if (!['active', 'suspended'].includes(newStatus)) return res.status(400).json({ error: 'newStatus must be active or suspended' });
 
     const { error: e1 } = await adminSupabase
         .from('businesses').update({ status: newStatus }).eq('id', id);
     if (e1) return res.status(500).json({ error: e1.message });
 
     if (newStatus === 'suspended') {
-        await adminSupabase.from('registered_businesses').delete().eq('business_name', businessName.trim());
+        const { error: e2 } = await adminSupabase.from('registered_businesses').delete().eq('business_name', businessName.trim());
+        if (e2) return res.status(500).json({ error: e2.message });
     } else {
         const { data: bizData } = await adminSupabase
             .from('businesses').select('phone, bot_greeting').eq('id', id).single();
         const ownerPhone = bizData?.phone || phone || '';
         const description = bizData?.bot_greeting || botGreeting || '';
-        await adminSupabase.from('registered_businesses')
+        const { error: e2 } = await adminSupabase.from('registered_businesses')
             .upsert([{ business_name: businessName.trim(), description, owner_phone: ownerPhone }], { onConflict: 'business_name' });
+        if (e2) return res.status(500).json({ error: e2.message });
     }
 
     res.json({ success: true });
@@ -328,8 +331,10 @@ app.post('/admin/reject', adminLimiter, requireAdmin, async (req, res) => {
     const { id, businessName } = req.body;
     if (!id || !businessName) return res.status(400).json({ error: 'Missing required fields' });
 
-    await adminSupabase.from('businesses').update({ status: 'rejected' }).eq('id', id);
-    await adminSupabase.from('registered_businesses').delete().eq('business_name', businessName.trim());
+    const { error: e1 } = await adminSupabase.from('businesses').update({ status: 'rejected' }).eq('id', id);
+    if (e1) return res.status(500).json({ error: e1.message });
+    const { error: e2 } = await adminSupabase.from('registered_businesses').delete().eq('business_name', businessName.trim());
+    if (e2) return res.status(500).json({ error: e2.message });
 
     res.json({ success: true });
 });
@@ -632,38 +637,66 @@ app.post('/admin/signups/approve', adminLimiter, requireAdmin, signupRoute(req =
 app.post('/admin/signups/delete', adminLimiter, requireAdmin, signupRoute(req => signups.deleteSignup(String(req.body?.userId || ''))));
 
 // ── GET USER EMAILS ──
-app.get('/admin/user-emails', adminLimiter, requireAdmin, async (req, res) => {
+// Also used by the admin page to check the password at sign-in, and reloaded
+// every 30 seconds, so it uses the read limit. Loads every page of logins
+// (listUsers returns 50 a page by default).
+app.get('/admin/user-emails', adminReadLimiter, requireAdmin, async (req, res) => {
     try {
-        console.log('Fetching user emails via admin API...');
-        const { data, error } = await adminSupabase.auth.admin.listUsers();
-        
-        console.log('listUsers result:', { 
-            hasData: !!data, 
-            userCount: data?.users?.length || 0,
-            error: error?.message 
-        });
-        
-        if (error) {
-            console.error('Error fetching users:', error);
-            return res.status(500).json({ error: error.message });
-        }
-        
-        // Create a map of user_id to email
+        const users = await signups.allUsers();
         const userMap = {};
-        if (data?.users) {
-            data.users.forEach(u => {
-                if (u.id && u.email) {
-                    userMap[u.id] = u.email;
-                }
-            });
-            console.log('Created user map with', Object.keys(userMap).length, 'entries');
-        }
-        
+        for (const u of users) if (u.id && u.email) userMap[u.id] = u.email;
         return res.json({ userMap });
     } catch (err) {
-        console.error('Error in /admin/user-emails:', err);
+        console.error('Error in /admin/user-emails:', err.message);
         return res.status(500).json({ error: err.message || 'Failed to fetch user emails' });
     }
+});
+
+// ── TOTALS OVER ALL ORDERS ──
+// The overview only sends the latest 500 orders. Payouts and per-shop figures
+// must count every order, so they are added up here, page by page.
+app.get('/admin/totals', adminReadLimiter, requireAdmin, async (req, res) => {
+    const PAGE = 1000;
+    const byShop = {};
+    const todayStart = new Date(); todayStart.setUTCHours(0, 0, 0, 0);
+    let orderCount = 0;
+    try {
+        for (let from = 0; from < 1000000; from += PAGE) {
+            const { data, error } = await adminSupabase.from('orders')
+                .select('id, business_name, total_amount, payment_status, payment_method, status, created_at')
+                .order('created_at', { ascending: true }).order('id', { ascending: true })
+                .range(from, from + PAGE - 1);
+            if (error) throw new Error(error.message);
+            for (const o of data || []) {
+                orderCount++;
+                const t = byShop[o.business_name] || (byShop[o.business_name] = { orders: 0, today: 0, delivered: 0, waiting: 0, paid: 0, momo: 0, cash: 0, withAmount: 0, amountSum: 0 });
+                const amount = parseFloat(o.total_amount) || 0;
+                t.orders++;
+                if (o.created_at && new Date(o.created_at) >= todayStart) t.today++;
+                if (o.status === 'delivered') t.delivered++;
+                if (o.status === 'pending') t.waiting++;
+                if (amount) { t.withAmount++; t.amountSum += amount; }
+                if (o.payment_status === 'paid') {
+                    t.paid += amount;
+                    if (o.payment_method === 'momo') t.momo += amount; else t.cash += amount;
+                }
+            }
+            if (!data || data.length < PAGE) break;
+        }
+        const { count: customerCount } = await adminSupabase.from('customers').select('*', { count: 'exact', head: true });
+        res.json({ orderCount, customerCount: customerCount ?? null, byShop });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// ── SHOPS' OWN WHATSAPP NUMBERS (Embedded Signup) ──
+// Never sends the access key or PIN, only what the admin page shows.
+app.get('/admin/whatsapp-accounts', adminReadLimiter, requireAdmin, async (req, res) => {
+    const { data, error } = await adminSupabase.from('whatsapp_accounts')
+        .select('business_name, display_phone_number, verified_name, waba_id, phone_number_id, coexistence, status, connected_at, disconnected_at, last_error, updated_at');
+    if (error) return res.status(500).json({ error: error.message });
+    res.json({ accounts: data || [] });
 });
 
 // ── DEBUG ROUTE (restrict to admin key in production) ──

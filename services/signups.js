@@ -199,4 +199,4 @@ async function runSignupAlerts(now = Date.now()) {
     return sent;
 }
 
-module.exports = { listUnfinishedSignups, approveSignup, deleteSignup, runSignupAlerts };
+module.exports = { allUsers, listUnfinishedSignups, approveSignup, deleteSignup, runSignupAlerts };
