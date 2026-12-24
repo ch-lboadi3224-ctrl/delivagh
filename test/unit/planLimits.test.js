@@ -8,20 +8,21 @@ Object.assign(process.env, {
 });
 const axios = require('axios');
 const { createFakeSupabase } = require('../support/fakeSupabase');
-const { usageByShop, runLimitWarnings, runLimitWarningsTick, monthRange, levelReached } = require('../../services/planLimits');
+const { usageByShop, runLimitWarnings, runLimitWarningsTick, planMonth, levelReached } = require('../../services/planLimits');
 
 const NOW = Date.parse('2026-12-24T12:00:00Z');
 let fake, sent, refuse;
 beforeEach(() => {
     fake = createFakeSupabase({
         businesses: [
-            { id: 'b1', name: 'Glow', status: 'active', plan: 'starter', owner_phone: '0209998888', owner_last_seen_at: new Date(NOW).toISOString() },
-            { id: 'b2', name: 'Other', status: 'active', plan: 'starter', owner_phone: '0207776666' },
+            { id: 'b1', name: 'Glow', status: 'active', plan: 'starter', owner_phone: '0209998888', owner_last_seen_at: new Date(NOW).toISOString(), created_at: '2026-10-01T09:00:00' },
+            { id: 'b2', name: 'Other', status: 'active', plan: 'starter', owner_phone: '0207776666', created_at: '2026-08-31T09:00:00' },
         ],
         plans: [
             { id: 'starter', name: 'Starter', order_limit: 50, reply_limit: 500 },
             { id: 'business', name: 'Business', order_limit: 120, reply_limit: 1000 },
         ],
+        registered_businesses: [{ business_name: 'Glow', created_at: '2026-10-05T09:00:00' }], // approved later than it signed up
         orders: [], messages: [], plan_limit_alerts: [],
     });
     fake.install();
@@ -35,15 +36,28 @@ beforeEach(() => {
 });
 const add = (table, n, row, at = '2026-12-10T10:00:00.000Z') => { for (let i = 0; i < n; i++) fake.db[table].push({ business_name: 'Glow', created_at: at, ...row }); };
 
-test('counts this month only, without cancelled orders or the owner\'s own messages', async () => {
+test('counts from the day of the month the shop was approved, without cancelled orders or the owner\'s own messages', async () => {
     add('orders', 3, { status: 'pending' });
     add('orders', 2, { status: 'cancelled' });
-    add('orders', 4, { status: 'delivered' }, '2026-11-30T23:59:00.000Z');
+    add('orders', 4, { status: 'delivered' }, '2026-12-04T23:59:00.000Z');
     add('messages', 5, { sender: 'bot' });
     add('messages', 6, { sender: 'customer' });
     add('messages', 7, { sender: 'owner' });
-    assert.deepEqual(await usageByShop(NOW), { Glow: { orders: 3, replies: 5 }, Other: { orders: 0, replies: 0 } });
-    assert.deepEqual(monthRange(NOW), { from: '2026-12-01T00:00:00.000Z', to: '2027-01-01T00:00:00.000Z', month: '2026-12-01' });
+    assert.deepEqual(await usageByShop(NOW), {
+        Glow: { orders: 3, replies: 5, starts_on: '2026-12-05', resets_on: '2027-01-05' },
+        Other: { orders: 0, replies: 0, starts_on: '2026-11-30', resets_on: '2026-12-31' },
+    });
+});
+
+test('plan months: the start day itself, year ends, and shops that joined on the 31st', () => {
+    const month = (start, day) => Object.values(planMonth(start, Date.parse(day + 'T12:00:00Z'))).join(' ');
+    assert.equal(month('2026-07-02', '2026-12-24'), '2026-12-02 2027-01-02');
+    assert.equal(month('2026-07-02', '2027-01-01'), '2026-12-02 2027-01-02');
+    assert.equal(month('2026-07-02', '2027-01-02'), '2027-01-02 2027-02-02');
+    assert.equal(month('2026-01-31', '2026-02-27'), '2026-01-31 2026-02-28');
+    assert.equal(month('2026-01-31', '2026-02-28'), '2026-02-28 2026-03-31');
+    assert.equal(month('2026-01-31', '2026-03-31'), '2026-03-31 2026-04-30');
+    assert.equal(month('2026-12-24', '2026-12-24'), '2026-12-24 2027-01-24');
 });
 
 test('levels: 80 and 100 percent, and a plan without a limit never warns', () => {
@@ -59,7 +73,8 @@ test('the owner is warned once at 80% and once at 100%', async () => {
     await runLimitWarnings(NOW); await runLimitWarnings(NOW);
     assert.equal(sent.length, 1);
     assert.equal(sent[0].to, '233209998888');
-    assert.match(sent[0].text, /40 of the 50 orders/);
+    assert.match(sent[0].text, /40 of the 50 orders.*starts again on 5 January/);
+    assert.equal(fake.db.plan_limit_alerts[0].month, '2026-12-05');
     add('orders', 10, { status: 'pending' });
     await runLimitWarnings(NOW); await runLimitWarnings(NOW);
     assert.equal(sent.length, 2);
@@ -93,6 +108,18 @@ test('outside 24 hours the template is used, and a failed send is tried again', 
     assert.equal(await runLimitWarnings(NOW), 1);
     assert.equal(sent[0].template.name, 'owner_plan_limit_reached');
     assert.deepEqual(sent[0].template.components[0].parameters.map(p => p.text), ['Glow', '50 of 50', 'orders', 'Starter']);
+});
+
+test('a new plan month starts from zero, and warns again when it fills up', async () => {
+    add('orders', 40, { status: 'pending' });
+    await runLimitWarnings(NOW);
+    const next = Date.parse('2027-01-05T12:00:00Z');
+    fake.db.businesses[0].owner_last_seen_at = new Date(next).toISOString();
+    await runLimitWarnings(next);
+    assert.equal(sent.length, 1);
+    add('orders', 40, { status: 'pending' }, '2027-01-05T10:00:00.000Z');
+    await runLimitWarnings(next);
+    assert.equal(sent.length, 2);
 });
 
 test('the two-minute timer counts once every ten minutes', async () => {

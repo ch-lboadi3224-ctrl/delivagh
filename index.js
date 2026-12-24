@@ -528,7 +528,7 @@ app.get('/admin/assistant', adminReadLimiter, requireAdmin, async (req, res) => 
         plans: plans.data || [],
         industries: Object.entries(INDUSTRIES).map(([id, i]) => ({ id, label: i.label })),
         waitingByShop,
-        usageByShop: usage, // this month; null when it could not be counted
+        usageByShop: usage, // each shop's plan month; null when it could not be counted
     });
 });
 

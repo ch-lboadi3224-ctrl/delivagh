@@ -228,11 +228,11 @@ router.get('/assistant', wrap(async (req, res) => {
     const [{ data: businesses, error }, { data: plans }, usage] = await Promise.all([
         supabase.from('businesses').select(PUBLIC_BUSINESS).in('name', req.names),
         supabase.from('plans').select('*').order('price_ghs', { ascending: true }),
-        usageByShop().catch(e => { console.error('[assistant] plan usage:', e.message); return null; }),
+        usageByShop(Date.now(), req.names).catch(e => { console.error('[assistant] plan usage:', e.message); return null; }),
     ]);
     if (error) return fail(res, error);
     const industries = Object.entries(INDUSTRIES).map(([id, i]) => ({ id, label: i.label }));
-    // Only this vendor's own shops: usageByShop counts every shop.
+    // Only this vendor's own shops.
     const own = usage && Object.fromEntries(req.names.filter(n => usage[n]).map(n => [n, usage[n]]));
     res.json({ usage: own, businesses: businesses || [], plans: plans || [], industries });
 }));
