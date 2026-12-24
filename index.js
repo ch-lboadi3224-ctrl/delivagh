@@ -62,6 +62,7 @@ const ALLOWED_ORIGINS = [
     'https://delivagh-dashboard-pi.vercel.app',
     'https://delivagh.app',
     'https://www.delivagh.app',
+    'https://delivagh-web.delivagh2.workers.dev',  // Cloudflare test copy of the website
     'https://api.delivagh.app',  // Backend API domain (if frontend is hosted here)
     'http://localhost:5173',
     'http://localhost:5174'
