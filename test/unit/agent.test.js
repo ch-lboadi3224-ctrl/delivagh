@@ -47,7 +47,7 @@ beforeEach(() => {
 const { handlers } = require('../../services/agent/tools');
 const { setClaudeCall } = require('../../services/agent/claude');
 const { routeInbound } = require('../../services/inboundRouter');
-const { replyAsOwnerAssistant } = require('../../services/agent/owner');
+const { ownerWritesToCustomer } = require('../../services/agent/owner');
 
 const business = () => fake.db.businesses[0];
 const ctx = () => ({ business: business(), settings: fake.db.business_settings[0], session: fake.db.customer_sessions[0], customerPhone: CUSTOMER, after: [] });
@@ -155,10 +155,10 @@ test('router: a handoff pauses the bot and forwards later messages to the owner'
     assert.equal(calls.length, 0, 'Claude is not called while a person has the chat');
     assert.ok(sent.some(m => /hello\?\?/.test(m.text)));
 
-    const back = await replyAsOwnerAssistant({ business: business(), text: 'reply 0241112222 So sorry, a rider is bringing the right one now' });
+    const { reply: back } = await ownerWritesToCustomer({ shops: [business()], text: 'reply 0241112222 So sorry, a rider is bringing the right one now' });
     assert.match(back, /Sent/);
     assert.ok(sent.some(m => m.to === '233241112222' && /rider/.test(m.text)));
-    await replyAsOwnerAssistant({ business: business(), text: 'hand back 0241112222' });
+    await ownerWritesToCustomer({ shops: [business()], text: 'hand back 0241112222' });
     assert.equal(fake.db.conversations[0].status, 'bot');
     assert.equal(fake.db.support_tickets[0].status, 'closed');
 });

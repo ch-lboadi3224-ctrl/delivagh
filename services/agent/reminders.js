@@ -88,8 +88,9 @@ async function runHandoffNudges(now = Date.now()) {
             await logSystem(c, OWNER_REMINDED);
             const phone = localPhone(c.customer_phone);
             const sent = await alertOwner(biz,
-                `⏳ ${c.customer_name ? `${c.customer_name} (${phone})` : phone} has been waiting 30 minutes for you${c.handoff_reason ? `: ${c.handoff_reason}` : ''}.\n\nReply with "reply ${phone} …", or "hand back ${phone}" to let the bot answer. If you haven't replied after 1 hour, the bot will help them again with normal orders and bookings.`,
-                { name: 'owner_customer_still_waiting', params: [c.business_name, phone, c.handoff_reason || 'To talk to you'] });
+                `⏳ ${c.customer_name ? `${c.customer_name} (${phone})` : phone} has been waiting 30 minutes for you${c.handoff_reason ? `: ${c.handoff_reason}` : ''}.\n\n*Swipe on this message to reply* to them. If you haven't replied after 1 hour, the bot will help them again with normal orders and bookings.`,
+                { name: 'owner_customer_still_waiting', params: [c.business_name, phone, c.handoff_reason || 'To talk to you'] },
+                { customer_phone: c.customer_phone });
             if (sent) done++;
         }
     }

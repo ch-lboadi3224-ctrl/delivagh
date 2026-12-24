@@ -5,6 +5,7 @@
 // message and drops it later, so the window is checked here first and an
 // approved template is sent instead. Until Meta has approved the templates the
 // ordinary message is still tried.
+const supabase = require('./supabase');
 const { sendWhatsApp, sendTemplate } = require('./whatsappSend');
 const { alertPhone } = require('./shopSetup');
 
@@ -14,19 +15,19 @@ const WINDOW_MS = (24 * 60 - 10) * 60 * 1000; // ten minutes short of 24 hours, 
 // from `params`, in order. `example` is what Meta's reviewers see.
 const TEMPLATES = {
     owner_customer_waiting: {
-        body: 'A customer needs you at {{1}}.\n\nCustomer: {{2}}\nWhat they need: {{3}}\n\nYour assistant has paused this chat. To answer, open Chats on your Delivagh dashboard, or reply here with the word reply, the customer\'s number and your message.',
+        body: 'A customer needs you at {{1}}.\n\nCustomer: {{2}}\nWhat they need: {{3}}\n\nYour assistant has paused this chat. Swipe on this message to reply, and your answer goes to this customer.',
         example: ['Glow Beauty Salon', '0241234567', 'Refund for a damaged item'],
     },
     owner_customer_still_waiting: {
-        body: 'A customer has been waiting 30 minutes for you at {{1}}.\n\nCustomer: {{2}}\nWhat they need: {{3}}\n\nIf you have not replied 1 hour after they asked, your assistant will start helping them again with normal orders and bookings. To answer, open Chats on your Delivagh dashboard, or reply here with the word reply, the customer\'s number and your message.',
+        body: 'A customer has been waiting 30 minutes for you at {{1}}.\n\nCustomer: {{2}}\nWhat they need: {{3}}\n\nSwipe on this message to reply, and your answer goes to this customer. If you have not replied 1 hour after they asked, your assistant will help them again with normal orders and bookings.',
         example: ['Glow Beauty Salon', '0241234567', 'Refund for a damaged item'],
     },
     owner_new_order: {
-        body: 'You have a new order at {{1}}.\n\nOrder: {{2}}\nCustomer: {{3}}\nItems: {{4}}\nTotal: GHS {{5}}\n\nOpen your Delivagh dashboard to see it.',
+        body: 'You have a new order at {{1}}.\n\nOrder: {{2}}\nCustomer: {{3}}\nItems: {{4}}\nTotal: GHS {{5}}\n\nOpen your Delivagh dashboard to see it. To write to this customer, swipe on this message and reply.',
         example: ['Auntie Ama\'s Kitchen', '8389C52E', 'Kofi', '2x Jollof rice with chicken', '100.00'],
     },
     owner_new_booking: {
-        body: 'You have a new booking at {{1}}.\n\nService: {{2}}\nCustomer: {{3}}\nTime: {{4}}\n\nOpen Bookings on your Delivagh dashboard to see it.',
+        body: 'You have a new booking at {{1}}.\n\nService: {{2}}\nCustomer: {{3}}\nTime: {{4}}\n\nOpen Bookings on your Delivagh dashboard to see it. To write to this customer, swipe on this message and reply.',
         example: ['Glow Beauty Salon', 'Wash and set', 'Esi', '26 December 2026 at 17:00'],
     },
 };
@@ -44,19 +45,40 @@ function windowOpen(business, now = Date.now()) {
 /**
  * Alert the owner. `template` is { name, params }; leave it out for messages that
  * are not worth a paid template (each line a waiting customer writes).
+ * `about` is { customer_phone, kind }: swiping on the alert and replying writes to that customer.
  * Never throws: a failed alert must not break the customer's chat.
  */
-async function alertOwner(business, text, template = null) {
+async function alertOwner(business, text, template = null, about = null) {
     const to = alertPhone(business?.owner_phone);
     if (!to) return false;
     const plain = () => sendWhatsApp(to, text, { shared: true });
     const tpl = template && (() => sendTemplate(to, template.name, template.params.map(cleanParam), { shared: true, language: 'en' }));
     const tries = !tpl ? [plain] : windowOpen(business) ? [plain, tpl] : [tpl, plain];
     for (const send of tries) {
-        try { await send(); return true; }
-        catch (e) { console.error('[owner-alert]', template?.name || 'message', 'failed:', e.message); }
+        let result;
+        try { result = await send(); }
+        catch (e) { console.error('[owner-alert]', template?.name || 'message', 'failed:', e.message); continue; }
+        if (about) await rememberAlert(result, { business_name: business.name, ...about });
+        return true;
     }
     return false;
 }
 
-module.exports = { alertOwner, windowOpen, cleanParam, TEMPLATES };
+/** Remember which customer a message to the owner was about. `result` is WhatsApp's answer to the send. */
+async function rememberAlert(result, { business_name, customer_phone, kind = 'customer' }) {
+    const message_id = result?.messages?.[0]?.id;
+    if (!message_id || !customer_phone) return;
+    try {
+        const { error } = await supabase.from('owner_alerts').upsert({ message_id, business_name, customer_phone, kind }, { onConflict: 'message_id' });
+        if (error) throw new Error(error.message);
+    } catch (e) { console.error('[owner-alert] could not remember the customer:', e.message); }
+}
+
+/** The alert the owner swiped on, if it was about a customer of one of these shops. */
+async function findAlert(messageId, shopNames) {
+    if (!messageId) return null;
+    const { data } = await supabase.from('owner_alerts').select('*').eq('message_id', String(messageId)).maybeSingle();
+    return data && shopNames.includes(data.business_name) ? data : null;
+}
+
+module.exports = { alertOwner, rememberAlert, findAlert, windowOpen, cleanParam, TEMPLATES };

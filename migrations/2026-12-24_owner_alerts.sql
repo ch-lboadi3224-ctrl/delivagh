@@ -7,3 +7,14 @@
 alter table public.conversations add column if not exists human_since timestamptz;
 alter table public.conversations add column if not exists bot_resumed_at timestamptz;
 alter table public.businesses add column if not exists owner_last_seen_at timestamptz;
+
+-- Which customer each alert was about, so the owner can swipe on it and reply.
+-- message_id is WhatsApp's id of the alert. Only the server reads this table.
+create table if not exists public.owner_alerts (
+  message_id text primary key,
+  business_name text not null,
+  customer_phone text not null,
+  kind text not null default 'customer',        -- customer | order | booking
+  created_at timestamptz not null default now()
+);
+alter table public.owner_alerts enable row level security;

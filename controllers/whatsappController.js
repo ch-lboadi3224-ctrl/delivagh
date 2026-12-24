@@ -3,6 +3,7 @@ const axios = require('axios');
 const { logWebhookInbound, resolveSessionBusinessName } = require('../services/webhookInboundLog');
 const { background } = require('../services/runtime');
 const { checkAndMarkProcessed } = require('../services/messageDedup');
+const { rememberAlert } = require('../services/ownerAlerts');
 const { sendWhatsApp, isDelivaghNumber, withSender, currentSender, messagesUrl } = require('../services/whatsappSend');
 const { senderForPhoneNumberId } = require('../services/whatsappAccounts');
 const { routeInbound } = require('../services/inboundRouter');
@@ -52,7 +53,7 @@ function recordProcessedMetaTimestamp(fromNumber, timestampSec) {
     lastProcessedMetaTimestamp.set(fromNumber, next);
 }
 
-async function dispatchMetaIncomingMessage({ fromNumber, incomingMsg, messageId, timestampSec: timestampRaw, type, mediaId, flowRegister, phoneNumberId }) {
+async function dispatchMetaIncomingMessage({ fromNumber, incomingMsg, messageId, timestampSec: timestampRaw, type, mediaId, flowRegister, phoneNumberId, quotedId }) {
     // An owner alert that landed on a shop's own number. Answering it would start an
     // endless chat between that shop's assistant and the Delivagh number.
     if (isDelivaghNumber(fromNumber)) {
@@ -83,7 +84,7 @@ async function dispatchMetaIncomingMessage({ fromNumber, incomingMsg, messageId,
 
     return enqueueMetaMessage(fromNumber, async () => {
         try {
-            await handleMetaMessage(fromNumber, incomingMsg, { messageId, timestampSec: metaTs, type, mediaId, flowRegister, phoneNumberId });
+            await handleMetaMessage(fromNumber, incomingMsg, { messageId, timestampSec: metaTs, type, mediaId, flowRegister, phoneNumberId, quotedId });
         } finally {
             recordProcessedMetaTimestamp(fromNumber, orderingSec);
         }
@@ -196,6 +197,9 @@ async function collectWhatsAppTextMessagesFromPayload(body) {
                     type: 'text'
                 });
             }
+            // The message this one answers (swipe to reply)
+            const quoted = new Map((change.value?.messages || []).filter(m => m.context?.id).map(m => [m.id, m.context.id]));
+            for (let i = firstOfChange; i < out.length; i++) if (quoted.has(out[i].messageId)) out[i].quotedId = quoted.get(out[i].messageId);
             // Which of our WhatsApp numbers received it (a shop may have its own number)
             const phoneNumberId = change.value?.metadata?.phone_number_id;
             if (phoneNumberId) for (let i = firstOfChange; i < out.length; i++) out[i].phoneNumberId = String(phoneNumberId);
@@ -410,19 +414,21 @@ async function handleMetaMessageAs(fromNumber, incomingMsg, meta = {}) {
         await sendTypingIndicator(fromNumber, messageId);
         console.log('handleMetaMessage calling getBotReply for ' + fromNumber);
         const prepared = await prepareIncomingMessage(fromNumber, incomingMsg, meta);
-        let after = [];
+        let after = [], aboutCustomer = null;
         if (prepared.reply != null) {
             reply = prepared.reply;
         } else {
             const routed = await routeInbound({ fromNumber, text: prepared.text, meta: { ...meta, flowRegister: meta.flowRegister || meta.type === 'flow_register' } });
             reply = routed.reply;
             after = routed.after || [];
+            aboutCustomer = routed.aboutCustomer;
         }
         console.log('handleMetaMessage getBotReply completed for ' + fromNumber + ' with reply length: ' + (reply ? reply.length : 0));
         if (!reply || !String(reply).trim()) outcome = 'no_reply';
         if (reply) {
             try {
-                await sendWhatsApp(fromNumber, reply);
+                const sentReply = await sendWhatsApp(fromNumber, reply);
+                if (aboutCustomer) await rememberAlert(sentReply, aboutCustomer); // the owner can swipe on this one too
                 console.log('Reply sent successfully to ' + fromNumber);
             } catch (sendError) {
                 console.error('Failed to send WhatsApp reply to ' + fromNumber + ':', sendError.message);

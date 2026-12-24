@@ -85,7 +85,8 @@ router.post('/webhook', express.json(), verifyMetaSignature, async (req, res) =>
                 type: item.type,
                 mediaId: item.mediaId,
                 flowRegister: item.type === 'flow_register',
-                phoneNumberId: item.phoneNumberId
+                phoneNumberId: item.phoneNumberId,
+                quotedId: item.quotedId
             }).catch(e => {
                 console.error('Webhook message processing error:', e.message, e.stack);
             });

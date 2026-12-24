@@ -10,7 +10,7 @@ const { getBotReply } = require('../controllers/getBotReply');
 const engine = require('./conversationEngine');
 const { isConfigured } = require('./agent/claude');
 const { replyAsAgent } = require('./agent/agent');
-const { replyAsOwnerAssistant } = require('./agent/owner');
+const { replyAsOwnerAssistant, ownerWritesToCustomer } = require('./agent/owner');
 const { getConversation, logMessage } = require('./agent/conversations');
 const { alertOwner } = require('./ownerAlerts');
 const { localPhone } = require('./agent/tools');
@@ -85,6 +85,9 @@ async function routeInbound({ fromNumber, text, meta = {} }) {
             // Writing to the Delivagh number opens WhatsApp's 24 hours for alerts.
             if (!dedicated) await noteOwnerSeen(owned);
             try {
+                const shops = dedicated ? [business] : owned;
+                const direct = await ownerWritesToCustomer({ shops, text, type: meta.type, quotedId: meta.quotedId });
+                if (direct) return { ...direct, after: [] };
                 return { reply: await replyAsOwnerAssistant({ business, text }), after: [] };
             } catch (e) {
                 console.error('[router] owner assistant failed:', e.message);
@@ -129,7 +132,7 @@ async function answerWithAgent({ business, session, fromNumber, text, logText, m
     if (conversation.status === 'human' && !conversation.bot_resumed_at) {
         if (business.owner_phone) {
             const who = conversation.customer_name || session?.customer_name;
-            await alertOwner(business, `💬 ${who ? who + ' (' + localPhone(fromNumber) + ')' : localPhone(fromNumber)}: ${text}\n\nReply with "reply ${localPhone(fromNumber)} …"`);
+            await alertOwner(business, `💬 ${who ? who + ' (' + localPhone(fromNumber) + ')' : localPhone(fromNumber)}: ${text}\n\n_Swipe on this message to reply._`, null, { customer_phone: fromNumber });
         }
         return { reply: '', after: [] };
     }

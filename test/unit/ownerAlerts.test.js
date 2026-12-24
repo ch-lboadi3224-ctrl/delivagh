@@ -15,7 +15,7 @@ const { setClaudeCall } = require('../../services/agent/claude');
 const { ownerHandlers } = require('../../services/agent/owner');
 const { getConversation, logMessage, setStatus } = require('../../services/agent/conversations');
 const { routeInbound } = require('../../services/inboundRouter');
-const { dispatchMetaIncomingMessage } = require('../../controllers/whatsappController');
+const { dispatchMetaIncomingMessage, collectWhatsAppTextMessagesFromPayload } = require('../../controllers/whatsappController');
 const accounts = require('../../services/whatsappAccounts');
 
 const MIN = 60000, CUSTOMER = 'whatsapp:+233241112222', OWNER = '233209998888', DELIVAGH = 'whatsapp:+233276295769';
@@ -34,7 +34,7 @@ beforeEach(() => {
         const body = typeof config.data === 'string' ? JSON.parse(config.data) : config.data;
         if (refuse(body)) throw Object.assign(new Error('refused'), { response: { status: 400, data: { error: { message: 'refused' } } } });
         sent.push({ to: body.to, type: body.type, text: body.text?.body || '', template: body.template });
-        return { data: { messages: [{ id: 'w' }] }, status: 200, statusText: 'OK', headers: {}, config, request: {} };
+        return { data: { messages: [{ id: 'w' + sent.length }] }, status: 200, statusText: 'OK', headers: {}, config, request: {} };
     };
 });
 const shop = () => fake.db.businesses[0];
@@ -142,4 +142,103 @@ test('after the bot stepped in, an owner reply from the Business app makes it qu
     await accounts.handleAccountWebhook({ object: 'whatsapp_business_account', entry: [{ id: '7', changes: [{ field: 'smb_message_echoes', value: { metadata: { phone_number_id: '5551' }, message_echoes: [{ to: '233241112222', id: 'e2', type: 'text', text: { body: 'I am here now' } }] } }] }] });
     assert.equal(row.bot_resumed_at, null);
     assert.equal(row.status, 'human');
+});
+
+// ── Swipe to reply ──
+const ESI = 'whatsapp:+233245556666';
+const swipe = (text, quotedId, extra = {}) => routeInbound({ fromNumber: 'whatsapp:+' + OWNER, text, meta: { phoneNumberId: '1000', type: 'text', quotedId, ...extra } });
+const toCustomers = () => sent.filter(m => m.to && m.to !== OWNER);
+async function twoWaiting() {
+    fake.db.owner_alerts = [];
+    for (const [phone, name] of [[CUSTOMER, 'Akosua'], [ESI, 'Esi']]) {
+        const conv = await getConversation('Glow', phone, name);
+        await logMessage(conv, { direction: 'in', sender: 'customer', body: 'help' });
+        await setStatus(conv, 'human', 'Refund');
+        await alertOwner(shop(), 'alert', null, { customer_phone: phone });
+    }
+    const id = phone => fake.db.owner_alerts.find(a => a.customer_phone === phone).message_id;
+    return { akosua: id(CUSTOMER), esi: id(ESI) };
+}
+
+test('swipe: the webhook keeps the id of the message being answered', async () => {
+    const items = await collectWhatsAppTextMessagesFromPayload({ object: 'whatsapp_business_account', entry: [{ changes: [{ value: { metadata: { phone_number_id: '1000' }, messages: [
+        { from: OWNER, id: 'a', timestamp: '1', type: 'text', text: { body: 'hi' }, context: { from: '233276295769', id: 'w9' } },
+        { from: OWNER, id: 'b', timestamp: '2', type: 'text', text: { body: 'plain' } },
+    ] } }] }] });
+    assert.deepEqual(items.map(i => i.quotedId), ['w9', undefined]);
+});
+
+test('swipe: each reply goes to the customer the alert was about, also on template alerts', async () => {
+    const ids = await twoWaiting();
+    await alertOwner(shop(), 'x', TPL, { customer_phone: ESI });
+    const tpl = 'w' + sent.length;
+    assert.equal(sent[sent.length - 1].type, 'template');
+    const r = await swipe('Bring it tomorrow', ids.akosua);
+    assert.match(r.reply, /Sent to Akosua \(0241112222\)/);
+    await swipe('We open at 9', ids.esi);
+    await swipe('And we close at 6', tpl);
+    assert.deepEqual(toCustomers().map(m => [m.to, m.text]), [['233241112222', 'Bring it tomorrow'], ['233245556666', 'We open at 9'], ['233245556666', 'And we close at 6']]);
+    assert.equal(claudeCalls.length, 0);
+});
+
+test('swipe: "hand back" gives that chat back, and the confirmation can be swiped too', async () => {
+    const ids = await twoWaiting();
+    await dispatchMetaIncomingMessage({ fromNumber: 'whatsapp:+' + OWNER, incomingMsg: 'Come at 3', messageId: 'o1', timestampSec: Math.floor(Date.now() / 1000), type: 'text', phoneNumberId: '1000', quotedId: ids.akosua });
+    const confirmation = 'w' + sent.length;
+    assert.match(sent[sent.length - 1].text, /Sent to Akosua/);
+    await swipe('Hand back', confirmation);
+    assert.deepEqual(fake.db.conversations.map(c => c.status), ['bot', 'human']);
+    assert.equal(toCustomers().length, 1);
+});
+
+test('no swipe and no number: nothing reaches a customer, even if Claude picks one', async () => {
+    await twoWaiting();
+    let results;
+    setClaudeCall(async p => {
+        const last = p.messages[p.messages.length - 1];
+        if (Array.isArray(last.content)) { results = last.content; return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Not sent' }] }; }
+        return { stop_reason: 'tool_use', content: [
+            { type: 'tool_use', id: 't1', name: 'reply_to_customer', input: { customer_phone: '0241112222', message: 'Come tomorrow' } },
+            { type: 'tool_use', id: 't2', name: 'hand_back', input: { customer_phone: '0241112222' } }] };
+    });
+    await swipe('Come tomorrow', undefined);
+    await swipe('Come tomorrow', 'unknown-message');
+    assert.ok(results.every(r => r.is_error));
+    assert.equal(toCustomers().length, 0);
+    assert.deepEqual(fake.db.conversations.map(c => c.status), ['human', 'human']);
+});
+
+test('typed number: still works, but not for a stranger or a half-typed number', async () => {
+    await twoWaiting();
+    assert.match((await swipe('reply 0241112222 Come tomorrow')).reply, /Sent to Akosua/);
+    assert.match((await swipe('reply 0241112223 Come tomorrow')).reply, /nothing was sent/);
+    assert.match((await swipe('reply 02411 Come tomorrow')).reply, /nothing was sent/);
+    assert.equal(toCustomers().length, 1);
+    assert.equal(fake.db.conversations.length, 2);
+});
+
+test('swipe: "accept" on an order alert and voice notes are not passed to the customer', async () => {
+    const ids = await twoWaiting();
+    await alertOwner(shop(), 'New order', null, { customer_phone: ESI, kind: 'order' });
+    const order = 'w' + sent.length;
+    assert.match((await swipe('Accept', order)).reply, /Nothing was sent/);
+    assert.match((await swipe('come at 3', ids.esi, { type: 'audio' })).reply, /nothing was sent/);
+    assert.equal(toCustomers().length, 0);
+    await swipe('Chicken is finished, is fish ok?', order);
+    assert.equal(toCustomers()[0].to, '233245556666');
+});
+
+test('swipe: an alert about another owner\'s shop is not used', async () => {
+    const ids = await twoWaiting();
+    fake.db.owner_alerts.forEach(a => { a.business_name = 'Other Shop'; });
+    await swipe('hello', ids.esi);
+    assert.equal(toCustomers().length, 0);
+});
+
+test('swipe: a failed send says so and leaves the chat as it was', async () => {
+    const ids = await twoWaiting();
+    fake.db.conversations[0].bot_resumed_at = new Date().toISOString();
+    refuse = b => b.to !== OWNER;
+    assert.match((await swipe('hello', ids.akosua)).reply, /did not go through/);
+    assert.ok(fake.db.conversations[0].bot_resumed_at);
 });
