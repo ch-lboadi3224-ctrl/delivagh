@@ -30,6 +30,14 @@ const TEMPLATES = {
         body: 'You have a new booking at {{1}}.\n\nService: {{2}}\nCustomer: {{3}}\nTime: {{4}}\n\nOpen Bookings on your Delivagh dashboard to see it. To write to this customer, swipe on this message and reply.',
         example: ['Glow Beauty Salon', 'Wash and set', 'Esi', '26 December 2026 at 17:00'],
     },
+    owner_plan_limit_close: {
+        body: 'Your shop {{1}} is close to its monthly plan limit.\n\nUsed this month: {{2}} {{3}}\nYour plan: {{4}}\n\nYour assistant is working as normal. You can see the count on your Delivagh dashboard, on the AI assistant page.',
+        example: ['Glow Beauty Salon', '40 of 50', 'orders', 'Starter'],
+    },
+    owner_plan_limit_reached: {
+        body: 'Your shop {{1}} has reached its monthly plan limit.\n\nUsed this month: {{2}} {{3}}\nYour plan: {{4}}\n\nYour assistant is still working and no customer is cut off. You can see the count on your Delivagh dashboard, on the AI assistant page.',
+        example: ['Glow Beauty Salon', '50 of 50', 'orders', 'Starter'],
+    },
 };
 
 /** Meta refuses line breaks, tabs, long runs of spaces and empty values inside {{n}}. */

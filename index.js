@@ -515,9 +515,10 @@ app.get('/admin/db-health', adminReadLimiter, requireAdmin, async (req, res) => 
 // chats are waiting for each shop's owner.
 app.get('/admin/assistant', adminReadLimiter, requireAdmin, async (req, res) => {
     const { INDUSTRIES } = require('./services/agent/industries');
-    const [plans, waiting] = await Promise.all([
+    const [plans, waiting, usage] = await Promise.all([
         adminSupabase.from('plans').select('*').order('price_ghs', { ascending: true }),
         adminSupabase.from('conversations').select('business_name').eq('status', 'human').limit(1000),
+        require('./services/planLimits').usageByShop().catch(e => { console.error('[admin] plan usage:', e.message); return null; }),
     ]);
     if (plans.error) return res.status(500).json({ error: plans.error.message });
     const waitingByShop = {};
@@ -526,6 +527,7 @@ app.get('/admin/assistant', adminReadLimiter, requireAdmin, async (req, res) => 
         plans: plans.data || [],
         industries: Object.entries(INDUSTRIES).map(([id, i]) => ({ id, label: i.label })),
         waitingByShop,
+        usageByShop: usage, // this month; null when it could not be counted
     });
 });
 

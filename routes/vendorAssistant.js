@@ -10,6 +10,7 @@ const { logMessage, setStatus, ownerAnswers } = require('../services/agent/conve
 const { periodRange } = require('../services/agent/owner');
 const { INDUSTRIES } = require('../services/agent/industries');
 const { alertPhone } = require('../services/shopSetup');
+const { usageByShop } = require('../services/planLimits');
 
 const router = express.Router();
 
@@ -224,13 +225,16 @@ router.delete('/money/:id', wrap(async (req, res) => {
 const PUBLIC_BUSINESS = 'id, name, status, industry, ai_engine, owner_phone, description, modules, plan, transaction_fee_pct, whatsapp_phone_number_id';
 
 router.get('/assistant', wrap(async (req, res) => {
-    const [{ data: businesses, error }, { data: plans }] = await Promise.all([
+    const [{ data: businesses, error }, { data: plans }, usage] = await Promise.all([
         supabase.from('businesses').select(PUBLIC_BUSINESS).in('name', req.names),
         supabase.from('plans').select('*').order('price_ghs', { ascending: true }),
+        usageByShop().catch(e => { console.error('[assistant] plan usage:', e.message); return null; }),
     ]);
     if (error) return fail(res, error);
     const industries = Object.entries(INDUSTRIES).map(([id, i]) => ({ id, label: i.label }));
-    res.json({ businesses: businesses || [], plans: plans || [], industries });
+    // Only this vendor's own shops: usageByShop counts every shop.
+    const own = usage && Object.fromEntries(req.names.filter(n => usage[n]).map(n => [n, usage[n]]));
+    res.json({ usage: own, businesses: businesses || [], plans: plans || [], industries });
 }));
 
 // POST /assistant { ai_engine, industry, owner_phone, description, business_name }

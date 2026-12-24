@@ -60,6 +60,15 @@ function createFakeSupabase(seed = {}, { users = {}, log = [], host = 'fake.supa
       const user = users[tok];
       return user ? { status: 200, data: user } : { status: 401, data: { msg: 'invalid JWT' } };
     }
+    if (u.pathname === '/rest/v1/rpc/plan_usage') { // migrations/2026-12-24_plan_limits.sql
+      const { p_from, p_to } = JSON.parse(init.body);
+      const count = (t, name, keep) => (db[t] || []).filter(r => r.business_name === name && r.created_at >= p_from && r.created_at < p_to && keep(r)).length;
+      return { status: 200, data: (db.businesses || []).map(b => ({
+        business_name: b.name,
+        orders: count('orders', b.name, o => !['cancelled', 'rejected'].includes(o.status)),
+        replies: count('messages', b.name, m => m.sender === 'bot'),
+      })) };
+    }
     const table = u.pathname.replace('/rest/v1/', '');
     const rows = (db[table] = db[table] || []);
     const params = [...u.searchParams.entries()];
