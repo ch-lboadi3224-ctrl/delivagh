@@ -12,7 +12,7 @@ const { isConfigured } = require('./agent/claude');
 const { replyAsAgent } = require('./agent/agent');
 const { replyAsOwnerAssistant } = require('./agent/owner');
 const { getConversation, logMessage } = require('./agent/conversations');
-const { sendWhatsApp } = require('./whatsappSend');
+const { alertOwner } = require('./ownerAlerts');
 const { localPhone } = require('./agent/tools');
 
 // Payment steps run on the legacy engine for every shop (Kora prompt, OTP).
@@ -49,6 +49,11 @@ async function ownedAgentBusinesses(fromNumber) {
     return data || [];
 }
 
+async function noteOwnerSeen(owned) {
+    const { error } = await supabase.from('businesses').update({ owner_last_seen_at: new Date().toISOString() }).in('id', owned.map(b => b.id));
+    if (error) console.error('[router] could not note the owner message:', error.message);
+}
+
 // The Kora webhook marks an order paid but leaves the chat waiting for an OTP or
 // a "send prompt" answer. Once the order is paid, the customer can talk normally.
 async function leavePaidMomoPhase(session) {
@@ -77,6 +82,8 @@ async function routeInbound({ fromNumber, text, meta = {} }) {
         const owned = await ownedAgentBusinesses(fromNumber).catch(() => []);
         const business = dedicated ? owned.find(b => b.id === dedicated.id) : owned[0];
         if (business) {
+            // Writing to the Delivagh number opens WhatsApp's 24 hours for alerts.
+            if (!dedicated) await noteOwnerSeen(owned);
             try {
                 return { reply: await replyAsOwnerAssistant({ business, text }), after: [] };
             } catch (e) {
@@ -117,12 +124,12 @@ async function answerWithAgent({ business, session, fromNumber, text, logText, m
     const conversation = await getConversation(business.name, fromNumber, session?.customer_name || null);
     await logMessage(conversation, { direction: 'in', sender: 'customer', body: logText || text, meta: meta.type && meta.type !== 'text' ? { type: meta.type } : null });
 
-    // The owner has taken this chat over: pass the message on, the bot stays quiet.
-    if (conversation.status === 'human') {
+    // With the owner: pass the message on, the bot stays quiet. If the owner has not
+    // replied for an hour the bot helps again (bot_resumed_at, see reminders.js).
+    if (conversation.status === 'human' && !conversation.bot_resumed_at) {
         if (business.owner_phone) {
             const who = conversation.customer_name || session?.customer_name;
-            await sendWhatsApp(business.owner_phone, `💬 ${who ? who + ' (' + localPhone(fromNumber) + ')' : localPhone(fromNumber)}: ${text}\n\nReply with "reply ${localPhone(fromNumber)} …"`, { shared: true })
-                .catch(e => console.error('[router] forward to owner failed:', e.message));
+            await alertOwner(business, `💬 ${who ? who + ' (' + localPhone(fromNumber) + ')' : localPhone(fromNumber)}: ${text}\n\nReply with "reply ${localPhone(fromNumber)} …"`);
         }
         return { reply: '', after: [] };
     }

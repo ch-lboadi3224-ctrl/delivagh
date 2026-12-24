@@ -2,18 +2,23 @@
 // Node, the cron trigger on Workers):
 //   * booking reminders: the customer gets a reminder about 2 hours before
 //   * support follow-up: if a chat handed to the owner has waited 30 minutes,
-//     the owner is reminded once
+//     the owner is reminded once; after 1 hour the assistant helps again
 // Each job claims its row before sending, so two servers never both send.
 //
 // WhatsApp only allows free-form messages within 24 hours of the customer's last
-// message; outside that window a reminder fails and is not retried. Approved
-// message templates (message_templates table) will cover that case later.
+// message; outside that window a booking reminder fails and is not retried.
+// Alerts to owners use approved templates then (services/ownerAlerts.js).
 const supabase = require('../supabase');
 const { sendWhatsApp } = require('../whatsappSend');
+const { alertOwner } = require('../ownerAlerts');
 const { localPhone } = require('./tools');
 
 const BOOKING_REMIND_BEFORE_MS = 2 * 60 * 60 * 1000;
 const HANDOFF_NUDGE_AFTER_MS = 30 * 60 * 1000;
+const BOT_RETURNS_AFTER_MS = 60 * 60 * 1000;
+const CUSTOMER_WINDOW_MS = 23 * 60 * 60 * 1000;
+const OWNER_REMINDED = 'Owner reminded';
+const OWNER_TOOK_OVER = 'Owner took over the chat'; // logged by the dashboard's Take over button
 
 const fmtTime = iso => {
     const d = new Date(iso); // Ghana time = UTC
@@ -47,32 +52,66 @@ async function runBookingReminders(now = Date.now()) {
     return sent;
 }
 
+/**
+ * Since when a chat handed to the owner has gone unanswered (ms), or null when the
+ * owner spoke last. Also whether the owner was already reminded about this wait.
+ */
+async function ownerWait(c) {
+    const start = c.human_since || c.last_message_at;
+    const { data: rows } = await supabase.from('messages').select('sender, body, created_at')
+        .eq('conversation_id', c.id).gte('created_at', start).order('created_at', { ascending: true }).limit(500);
+    let since = start, reminded = false, lastCustomer = null;
+    for (const m of rows || []) {
+        if (m.sender === 'owner' || (m.sender === 'system' && m.body === OWNER_TOOK_OVER)) { since = null; reminded = false; }
+        else if (m.sender === 'system' && m.body === OWNER_REMINDED) reminded = true;
+        else if (m.sender === 'customer') { since = since || m.created_at; lastCustomer = m.created_at; }
+    }
+    return { since: since ? Date.parse(since) : null, reminded, lastCustomer: Date.parse(lastCustomer || start) };
+}
+
+const logSystem = (c, body) => supabase.from('messages').insert({ conversation_id: c.id, business_name: c.business_name, customer_phone: c.customer_phone, direction: 'out', sender: 'system', body });
+
+/** Chats waiting for the owner: remind the owner after 30 minutes, let the assistant help again after 1 hour. */
 async function runHandoffNudges(now = Date.now()) {
-    const cutoff = new Date(now - HANDOFF_NUDGE_AFTER_MS).toISOString();
     const { data: waiting, error } = await supabase.from('conversations')
-        .select('id, business_name, customer_phone, customer_name, handoff_reason, last_message_at')
-        .eq('status', 'human').lte('last_message_at', cutoff).limit(25);
+        .select('id, business_name, customer_phone, customer_name, handoff_reason, last_message_at, human_since')
+        .eq('status', 'human').is('bot_resumed_at', null).order('last_message_at', { ascending: false }).limit(200);
     if (error || !waiting?.length) return 0;
-    let sent = 0;
+    let done = 0;
     for (const c of waiting) {
-        // Only when the customer spoke last (not after the owner's reply), and once:
-        // the reminder itself is logged in the chat, so it becomes the last message.
-        const { data: last } = await supabase.from('messages').select('sender')
-            .eq('conversation_id', c.id).order('created_at', { ascending: false }).limit(1);
-        if (!last?.length || last[0].sender !== 'customer') continue;
-        const { data: biz } = await supabase.from('businesses').select('owner_phone').eq('name', c.business_name).maybeSingle();
-        if (!biz?.owner_phone) continue;
-        await supabase.from('messages').insert({ conversation_id: c.id, business_name: c.business_name, customer_phone: c.customer_phone, direction: 'out', sender: 'system', body: 'Owner reminded' });
-        const who = c.customer_name ? `${c.customer_name} (${localPhone(c.customer_phone)})` : localPhone(c.customer_phone);
-        try {
-            await sendWhatsApp(biz.owner_phone,
-                `⏳ ${who} has been waiting 30 minutes for you${c.handoff_reason ? `: ${c.handoff_reason}` : ''}.\n\nReply with "reply ${localPhone(c.customer_phone)} …", or "hand back ${localPhone(c.customer_phone)}" to let the bot answer.`, { shared: true });
-            sent++;
-        } catch (e) {
-            console.log('[reminders] owner nudge failed', c.id, e.message);
+        const wait = await ownerWait(c);
+        if (wait.since == null || now - wait.since < HANDOFF_NUDGE_AFTER_MS) continue;
+        const { data: biz } = await supabase.from('businesses').select('name, owner_phone, owner_last_seen_at, ai_engine').eq('name', c.business_name).maybeSingle();
+        if (now - wait.since >= BOT_RETURNS_AFTER_MS) {
+            if (biz?.ai_engine === 'agent' && await letBotReturn(c, wait, now)) done++;
+        } else if (biz?.owner_phone && !wait.reminded) {
+            await logSystem(c, OWNER_REMINDED);
+            const phone = localPhone(c.customer_phone);
+            const sent = await alertOwner(biz,
+                `⏳ ${c.customer_name ? `${c.customer_name} (${phone})` : phone} has been waiting 30 minutes for you${c.handoff_reason ? `: ${c.handoff_reason}` : ''}.\n\nReply with "reply ${phone} …", or "hand back ${phone}" to let the bot answer. If you haven't replied after 1 hour, the bot will help them again with normal orders and bookings.`,
+                { name: 'owner_customer_still_waiting', params: [c.business_name, phone, c.handoff_reason || 'To talk to you'] });
+            if (sent) done++;
         }
     }
-    return sent;
+    return done;
+}
+
+/** The chat still counts as waiting for the owner; any reply from the owner makes the bot quiet again. */
+async function letBotReturn(c, wait, now) {
+    const { data: claimed } = await supabase.from('conversations')
+        .update({ bot_resumed_at: new Date(now).toISOString() })
+        .eq('id', c.id).eq('status', 'human').is('bot_resumed_at', null).select('id');
+    if (!claimed?.length) return false;
+    await logSystem(c, 'No reply from the owner for 1 hour, so the assistant is helping again');
+    if (now - wait.lastCustomer > CUSTOMER_WINDOW_MS) return true; // WhatsApp would refuse the message
+    const text = `Sorry for the wait 🙏 The owner hasn't been able to reply yet, but your message is still with them. Meanwhile I can help you with orders, bookings or questions about the shop.`;
+    try {
+        await sendWhatsApp(c.customer_phone, text, { business: c.business_name });
+        await supabase.from('messages').insert({ conversation_id: c.id, business_name: c.business_name, customer_phone: c.customer_phone, direction: 'out', sender: 'bot', body: text });
+    } catch (e) {
+        console.log('[reminders] could not tell the customer the bot is back', c.id, e.message);
+    }
+    return true;
 }
 
 async function runAgentReminders(now = Date.now()) {

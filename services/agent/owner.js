@@ -4,7 +4,7 @@
 const supabase = require('../supabase');
 const { MODEL, createMessage, isConfigured } = require('./claude');
 const { sendWhatsApp } = require('../whatsappSend');
-const { getConversation, logMessage, setStatus } = require('./conversations');
+const { getConversation, logMessage, setStatus, ownerAnswers } = require('./conversations');
 const { money, localPhone } = require('./tools');
 
 const strict = schema => ({ type: 'object', additionalProperties: false, ...schema });
@@ -99,7 +99,7 @@ const ownerHandlers = {
     async reply_to_customer(ctx, { customer_phone, message }) {
         const to = toWa(customer_phone);
         const conv = await getConversation(ctx.business.name, to);
-        if (conv.status !== 'human') await setStatus(conv, 'human', 'Owner replied');
+        await ownerAnswers(conv, 'Owner replied');
         await sendWhatsApp(to, message, { business: ctx.business });
         await logMessage(conv, { direction: 'out', sender: 'owner', body: message });
         return { sent: true, to: localPhone(to) };

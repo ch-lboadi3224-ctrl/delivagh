@@ -6,9 +6,10 @@ const express = require('express');
 const supabase = require('../services/supabase');
 const { getVendorBusinessNames } = require('../services/orderNotices');
 const { sendWhatsApp } = require('../services/whatsappSend');
-const { logMessage, setStatus } = require('../services/agent/conversations');
+const { logMessage, setStatus, ownerAnswers } = require('../services/agent/conversations');
 const { periodRange } = require('../services/agent/owner');
 const { INDUSTRIES } = require('../services/agent/industries');
+const { alertPhone } = require('../services/shopSetup');
 
 const router = express.Router();
 
@@ -75,7 +76,7 @@ router.post('/chats/:id/reply', wrap(async (req, res) => {
     if (!message) return res.status(400).json({ error: 'Message is empty' });
     const chat = await ownedRow(req, 'conversations', req.params.id);
     if (!chat) return res.status(404).json({ error: 'Chat not found' });
-    if (chat.status !== 'human') await setStatus(chat, 'human', 'Owner replied from the dashboard');
+    await ownerAnswers(chat, 'Owner replied from the dashboard');
     try {
         await sendWhatsApp(chat.customer_phone, message, { business: chat.business_name });
     } catch (e) {
@@ -242,6 +243,11 @@ router.post('/assistant', wrap(async (req, res) => {
     if (req.body?.owner_phone !== undefined) {
         const d = String(req.body.owner_phone).replace(/\D/g, '');
         if (d && !/^(0\d{9}|233\d{9})$/.test(d)) return res.status(400).json({ error: 'Owner WhatsApp number must look like 024XXXXXXX' });
+        // A connected number that is not on the WhatsApp Business app has nobody reading it.
+        const own = d ? await waAccounts.accountFor(name) : null;
+        if (own?.status === 'connected' && !own.coexistence && alertPhone(own.display_phone_number) === alertPhone(d)) {
+            return res.status(400).json({ error: 'You could not read alerts on this number, because it is connected to your assistant and not on the WhatsApp Business app. Use a different number.' });
+        }
         update.owner_phone = d || null;
     }
     if (req.body?.description !== undefined) update.description = text(req.body.description, 600);
@@ -257,7 +263,7 @@ const waAccounts = require('../services/whatsappAccounts');
 
 async function ownedBusiness(req) {
     const name = req.body?.business_name && req.names.includes(req.body.business_name) ? req.body.business_name : req.names[0];
-    const { data } = await supabase.from('businesses').select('id, name, status').eq('name', name).maybeSingle();
+    const { data } = await supabase.from('businesses').select('id, name, status, owner_phone').eq('name', name).maybeSingle();
     return data || null;
 }
 

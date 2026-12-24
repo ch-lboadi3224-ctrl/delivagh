@@ -14,9 +14,10 @@ const axios = require('axios');
 
 const CUSTOMER = 'whatsapp:+233241112222';
 const OWNER = '0209998888';
+const OWNER_WA = '233209998888'; // the form WhatsApp sends to
 const seed = () => ({
     businesses: [
-        { id: 'p1', name: 'Grace Pharmacy', business_name: 'Grace Pharmacy', status: 'active', ai_engine: 'agent', industry: 'pharmacy', owner_phone: OWNER, transaction_fee_pct: 2 },
+        { id: 'p1', name: 'Grace Pharmacy', business_name: 'Grace Pharmacy', status: 'active', ai_engine: 'agent', industry: 'pharmacy', owner_phone: OWNER, owner_last_seen_at: new Date().toISOString(), transaction_fee_pct: 2 },
         { id: 'r1', name: 'Mama Kitchen', business_name: 'Mama Kitchen', status: 'active', ai_engine: 'legacy' },
     ],
     registered_businesses: [{ id: 'rb1', business_name: 'Grace Pharmacy' }, { id: 'rb2', business_name: 'Mama Kitchen' }],
@@ -77,7 +78,7 @@ test('checkout places the order at catalogue prices, with fee, stock and owner a
     assert.equal(fake.db.menus.find(m => m.id === 'i1').stock, 3);
     assert.equal(c.after.length, 1);
     await c.after[0]();
-    assert.ok(sent.some(m => m.to === '0209998888' && /New order/.test(m.text)));
+    assert.ok(sent.some(m => m.to === OWNER_WA && /New order/.test(m.text)));
 });
 
 test('prescription-only items need a confirmed prescription', async () => {
@@ -146,7 +147,7 @@ test('router: a handoff pauses the bot and forwards later messages to the owner'
     for (const fn of r.after) await fn();
     assert.equal(fake.db.conversations[0].status, 'human');
     assert.equal(fake.db.support_tickets.length, 1);
-    assert.ok(sent.some(m => m.to === '0209998888' && /Complaint/.test(m.text)));
+    assert.ok(sent.some(m => m.to === OWNER_WA && /Complaint/.test(m.text)));
 
     const calls = scriptClaude([]);
     const quiet = await routeInbound({ fromNumber: CUSTOMER, text: 'hello??', meta: {} });
@@ -209,9 +210,9 @@ test('reminders: a booking 2 hours away gets one reminder', async () => {
 test('reminders: the owner is nudged once when a handed-off customer waits 30 minutes', async () => {
     const { runHandoffNudges } = require('../../services/agent/reminders');
     const old = new Date(Date.now() - 40 * 60000).toISOString();
-    fake.db.conversations.push({ id: 'c1', business_name: 'Grace Pharmacy', customer_phone: CUSTOMER, status: 'human', handoff_reason: 'Wrong item', last_message_at: old });
+    fake.db.conversations.push({ id: 'c1', business_name: 'Grace Pharmacy', customer_phone: CUSTOMER, status: 'human', handoff_reason: 'Wrong item', last_message_at: old, human_since: old });
     fake.db.messages.push({ id: 'm1', conversation_id: 'c1', sender: 'customer', body: 'hello?', created_at: old });
     assert.equal(await runHandoffNudges(), 1);
     assert.equal(await runHandoffNudges(), 0, 'only once');
-    assert.ok(sent.some(m => m.to === OWNER && /waiting 30 minutes/.test(m.text)));
+    assert.ok(sent.some(m => m.to === OWNER_WA && /waiting 30 minutes/.test(m.text)));
 });

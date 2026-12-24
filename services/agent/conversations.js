@@ -43,10 +43,20 @@ async function logMessage(conversation, { direction, sender, body, meta = null }
 
 async function setStatus(conversation, status, reason = null) {
     if (!conversation?.id) return;
-    conversation.status = status;
-    await supabase.from('conversations')
-        .update({ status, handoff_reason: status === 'human' ? reason : null })
-        .eq('id', conversation.id);
+    const fields = {
+        status,
+        handoff_reason: status === 'human' ? reason : null,
+        human_since: status === 'human' ? new Date().toISOString() : null,
+        bot_resumed_at: null,
+    };
+    Object.assign(conversation, fields);
+    await supabase.from('conversations').update(fields).eq('id', conversation.id);
+}
+
+/** The owner has answered: the chat is theirs, and the assistant goes quiet if it had stepped back in. */
+async function ownerAnswers(conversation, reason) {
+    if (conversation.status === 'human' && !conversation.bot_resumed_at) return;
+    await setStatus(conversation, 'human', conversation.handoff_reason || reason);
 }
 
 /** The last `limit` messages, oldest first. */
@@ -61,4 +71,4 @@ async function recentMessages(conversation, limit = 20) {
     return (data || []).reverse();
 }
 
-module.exports = { getConversation, logMessage, setStatus, recentMessages };
+module.exports = { getConversation, logMessage, setStatus, ownerAnswers, recentMessages };

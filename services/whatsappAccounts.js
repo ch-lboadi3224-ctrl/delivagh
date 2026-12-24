@@ -10,7 +10,8 @@ const axios = require('axios');
 const crypto = require('crypto');
 const supabase = require('./supabase');
 const secretBox = require('./secretBox');
-const { GRAPH_VERSION } = require('./whatsappSend');
+const { GRAPH_VERSION, isDelivaghNumber } = require('./whatsappSend');
+const { alertPhone } = require('./shopSetup');
 
 const GRAPH = `https://graph.facebook.com/${GRAPH_VERSION}`;
 const CACHE_MS = 60 * 1000;
@@ -140,6 +141,13 @@ async function connectAccount({ business, code, phoneNumberId, wabaId, coexisten
     //    A Business-app number is already registered and must not be.
     let pin = null;
     if (!onApp) {
+        // Without the app nobody can read messages on this number, so alerts need another phone.
+        const own = alertPhone(info?.display_phone_number);
+        if (own && own === alertPhone(business.owner_phone)) {
+            const err = new Error('Your number for alerts is this same number, and you could not read alerts there. Save a different number for alerts first, then connect again.');
+            err.status = 409;
+            throw err;
+        }
         pin = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
         try {
             await axios.post(`${GRAPH}/${phoneNumberId}/register`, { messaging_product: 'whatsapp', pin }, auth);
@@ -209,15 +217,15 @@ function echoText(m) {
  * until the owner hands it back).
  */
 async function handleMessageEchoes(value) {
-    const { getConversation, logMessage, setStatus } = require('./agent/conversations');
+    const { getConversation, logMessage, ownerAnswers } = require('./agent/conversations');
     const name = await businessNameForNumber(value?.metadata?.phone_number_id);
     if (!name) return 0;
     let logged = 0;
     for (const m of value.message_echoes || []) {
         const to = String(m.to || '').replace(/\D/g, '');
-        if (!to) continue;
+        if (!to || isDelivaghNumber(to)) continue; // the owner answering an alert is not a customer chat
         const conv = await getConversation(name, 'whatsapp:+' + to);
-        if (conv.status !== 'human') await setStatus(conv, 'human', 'Owner replied in the WhatsApp Business app');
+        await ownerAnswers(conv, 'Owner replied in the WhatsApp Business app');
         await logMessage(conv, { direction: 'out', sender: 'owner', body: echoText(m), meta: { source: 'business_app', message_id: m.id } });
         logged++;
     }

@@ -105,7 +105,8 @@ async function replyAsAgent({ business, settings, session, conversation, custome
         { type: 'text', text: shopPrompt(business, settings, catalogue, faqs), cache_control: { type: 'ephemeral' } },
         {
             type: 'text',
-            text: `Now: ${now.toISOString().slice(0, 16).replace('T', ' ')} Ghana time (${now.toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'Africa/Accra' })}). ` +
+            text: (conversation?.bot_resumed_at ? `This chat is still waiting for the owner about: ${conversation.handoff_reason || 'an earlier request'}. The owner has not replied yet, so you are helping again meanwhile. Help normally with questions, orders and bookings. Do not try to settle that matter or promise a time; if they ask about it, say it is still with the owner. Use handoff_to_human again only for a new and different problem.\n` : '') +
+                `Now: ${now.toISOString().slice(0, 16).replace('T', ' ')} Ghana time (${now.toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'Africa/Accra' })}). ` +
                 `Shop is ${isBusinessOpen(settings) ? 'OPEN' : 'CLOSED right now (orders cannot be placed; bookings for later are fine)'}. ` +
                 `Customer: WhatsApp ${localPhone(customerPhone)}${customerName || session.customer_name ? ', name ' + (customerName || session.customer_name) : ''}. ` +
                 `Cart: ${(session.cart || []).length ? session.cart.map(c => `${c.quantity}x ${c.item_name}`).join(', ') : 'empty'}.`,

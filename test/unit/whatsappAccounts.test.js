@@ -98,12 +98,18 @@ test('connect: a Business-app number is linked without re-registering, and the k
 
 test('connect: a new number (not on the Business app) is registered with a PIN', async () => {
     isOnBizApp = false;
+    // Alerts to the number being connected could never be read
+    assert.equal((await connect('tok-ama', { coexistence: false })).status, 409);
+    assert.ok(!graph.some(g => g.path.endsWith('/register')));
+    fake.db.businesses[0].owner_phone = '0244000009';
     const r = await connect('tok-ama', { coexistence: false });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     const reg = graph.find(g => g.path.endsWith('/5551/register'));
     assert.ok(reg, 'register was called');
     assert.match(reg.body.pin, /^\d{6}$/);
     assert.equal(open(fake.db.whatsapp_accounts[0].pin), reg.body.pin);
+    assert.equal((await call('tok-ama', 'POST', '/assistant', { owner_phone: '0244000001' })).status, 400);
+    assert.equal((await call('tok-ama', 'POST', '/assistant', { owner_phone: '0244000002' })).status, 200);
 });
 
 test('connect: refused for a shop that is not approved, and when it is not switched on', async () => {

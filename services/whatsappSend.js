@@ -11,6 +11,14 @@ const { AsyncLocalStorage } = require('node:async_hooks');
 const GRAPH_VERSION = process.env.META_GRAPH_VERSION || 'v24.0';
 const senderStore = new AsyncLocalStorage();
 
+// The Delivagh number itself. Alerts to owners come from it, so when it "writes" to
+// a shop's own number that is our alert, not a customer.
+const DELIVAGH_NUMBER = String(process.env.DELIVAGH_WA_NUMBER || '233276295769').replace(/\D/g, '');
+
+function isDelivaghNumber(phone) {
+    return String(phone || '').replace(/\D/g, '') === DELIVAGH_NUMBER;
+}
+
 function sharedSender() {
     return { phoneNumberId: process.env.META_PHONE_NUMBER_ID, token: process.env.META_ACCESS_TOKEN, shared: true };
 }
@@ -119,4 +127,4 @@ async function sendTemplate(to, name, params = [], opts = {}) {
     }
 }
 
-module.exports = { sendWhatsApp, sendTemplate, withSender, currentSender, sharedSender, resolveSender, messagesUrl, GRAPH_VERSION };
+module.exports = { isDelivaghNumber, sendWhatsApp, sendTemplate, withSender, currentSender, sharedSender, resolveSender, messagesUrl, GRAPH_VERSION };

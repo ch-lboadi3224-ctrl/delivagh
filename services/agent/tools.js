@@ -3,7 +3,7 @@
 // picks items by id and the code reads the price from the catalogue.
 const supabase = require('../supabase');
 const { placeOrder, getActiveOrders, isBusinessOpen, openingHoursText } = require('../orderHandler');
-const { sendWhatsApp } = require('../whatsappSend');
+const { alertOwner } = require('../ownerAlerts');
 const { sendOrderStatusNotice } = require('../orderNotices');
 const { getConversation, setStatus } = require('./conversations');
 
@@ -275,10 +275,11 @@ const handlers = {
 
         ctx.after.push(async () => {
             if (ctx.business.owner_phone) {
-                await sendWhatsApp(ctx.business.owner_phone,
+                await alertOwner(ctx.business,
                     `🛎️ New order #${shortId(order.id)} from ${s.customer_name || localPhone(ctx.customerPhone)}\n${order.items}\nTotal GHS ${money(order.total_amount)} · ${order.delivery_type}${order.delivery_address ? ' to ' + order.delivery_address : ''} · ${order.payment_method === 'momo' ? 'MoMo' : 'cash'}` +
                     (order.special_instructions ? `\n📝 ${order.special_instructions}` : '') +
-                    (ctx.settings?.auto_accept ? '' : '\n\nAccept it in your Delivagh dashboard.'), { shared: true }).catch(e => console.error('[agent] owner alert failed:', e.message));
+                    (ctx.settings?.auto_accept ? '' : '\n\nAccept it in your Delivagh dashboard.'),
+                    { name: 'owner_new_order', params: [ctx.business.name, shortId(order.id), s.customer_name || localPhone(ctx.customerPhone), order.items, money(order.total_amount)] });
             }
             // Shops with auto-accept confirm at once; MoMo customers then get the "Yes, send prompt" button.
             if (ctx.settings?.auto_accept) {
@@ -355,8 +356,8 @@ const handlers = {
         if (error) return { error: 'Could not save the booking: ' + error.message };
         ctx.after.push(async () => {
             if (ctx.business.owner_phone) {
-                await sendWhatsApp(ctx.business.owner_phone, `📅 New booking: ${free.service} for ${customer_name || localPhone(ctx.customerPhone)} on ${m[1]} at ${m[2]}.` + (notes ? `\n📝 ${notes}` : ''), { shared: true })
-                    .catch(e => console.error('[agent] owner alert failed:', e.message));
+                await alertOwner(ctx.business, `📅 New booking: ${free.service} for ${customer_name || localPhone(ctx.customerPhone)} on ${m[1]} at ${m[2]}.` + (notes ? `\n📝 ${notes}` : ''),
+                    { name: 'owner_new_booking', params: [ctx.business.name, free.service, customer_name || localPhone(ctx.customerPhone), `${m[1]} at ${m[2]}`] });
             }
         });
         return { booked: true, booking_ref: shortId(booking.id), service: free.service, date: m[1], time: m[2], price_ghs: free.price_ghs };
@@ -375,9 +376,9 @@ const handlers = {
         });
         ctx.after.push(async () => {
             if (ctx.business.owner_phone) {
-                await sendWhatsApp(ctx.business.owner_phone,
-                    `🙋 ${kind === 'complaint' ? 'Complaint' : 'A customer needs you'} (${localPhone(ctx.customerPhone)}): ${summary}\n\nThe bot has paused this chat. Reply here with "reply ${localPhone(ctx.customerPhone)} your message", or "hand back ${localPhone(ctx.customerPhone)}" when you're done.`, { shared: true })
-                    .catch(e => console.error('[agent] owner alert failed:', e.message));
+                await alertOwner(ctx.business,
+                    `🙋 ${kind === 'complaint' ? 'Complaint' : 'A customer needs you'} (${localPhone(ctx.customerPhone)}): ${summary}\n\nThe bot has paused this chat. Reply here with "reply ${localPhone(ctx.customerPhone)} your message", or "hand back ${localPhone(ctx.customerPhone)}" when you're done.`,
+                    { name: 'owner_customer_waiting', params: [ctx.business.name, localPhone(ctx.customerPhone), summary] });
             }
         });
         return { handed_off: true, tell_customer: 'The owner has been alerted and will reply here shortly.' };

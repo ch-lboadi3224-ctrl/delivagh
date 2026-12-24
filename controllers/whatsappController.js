@@ -3,7 +3,7 @@ const axios = require('axios');
 const { logWebhookInbound, resolveSessionBusinessName } = require('../services/webhookInboundLog');
 const { background } = require('../services/runtime');
 const { checkAndMarkProcessed } = require('../services/messageDedup');
-const { sendWhatsApp, withSender, currentSender, messagesUrl } = require('../services/whatsappSend');
+const { sendWhatsApp, isDelivaghNumber, withSender, currentSender, messagesUrl } = require('../services/whatsappSend');
 const { senderForPhoneNumberId } = require('../services/whatsappAccounts');
 const { routeInbound } = require('../services/inboundRouter');
 const { getProfile } = require('../services/businessProfile');
@@ -53,6 +53,13 @@ function recordProcessedMetaTimestamp(fromNumber, timestampSec) {
 }
 
 async function dispatchMetaIncomingMessage({ fromNumber, incomingMsg, messageId, timestampSec: timestampRaw, type, mediaId, flowRegister, phoneNumberId }) {
+    // An owner alert that landed on a shop's own number. Answering it would start an
+    // endless chat between that shop's assistant and the Delivagh number.
+    if (isDelivaghNumber(fromNumber)) {
+        console.log('Meta skip message from the Delivagh number:', messageId);
+        return;
+    }
+
     const metaTs = parseMetaTimestampSec(timestampRaw);
     const orderingSec = metaTs != null ? metaTs : Date.now() / 1000;
 
