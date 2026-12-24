@@ -103,6 +103,18 @@ test('bookings: free slots skip taken times, and a taken time cannot be booked',
     assert.ok(clash.error);
 });
 
+test('bookings: a late afternoon time on a long day can be booked, up to closing', async () => {
+    Object.assign(fake.db.business_settings[0], { open_time: '08:00', close_time: '20:00' });
+    const c = ctx();
+    const date = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+    const free = await handlers.list_available_slots(c, { service_item_id: 'i3', date });
+    assert.ok(free.free_times.includes('17:00'));
+    const b = await handlers.book_appointment(c, { service_item_id: 'i3', start: `${date} 17:00`, customer_name: 'Esi', notes: '' });
+    assert.equal(b.booked, true);
+    const late = await handlers.book_appointment(c, { service_item_id: 'i3', start: `${date} 20:00`, customer_name: 'Esi', notes: '' });
+    assert.ok(late.error);
+});
+
 // Fake Claude: a list of turns; each turn is either tool calls or a text reply.
 function scriptClaude(turns) {
     const calls = [];

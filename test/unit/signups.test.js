@@ -30,6 +30,7 @@ beforeEach(() => {
         businesses: [{ id: 'b1', name: 'Kofi Pharmacy', phone: '0243334444', user_id: '00000000-0000-4000-8000-00000000000c', status: 'pending', plan: 'starter' }],
         plans: [{ id: 'business', modules: { sales: true, support: true, bookings: true } }],
         registered_businesses: [],
+        business_settings: [],
     });
     // Supabase Auth admin API on top of the fake database
     const authAdmin = async (input, init = {}) => {
@@ -77,6 +78,10 @@ test('approve: confirms the email and creates the shop, live, with its plan', as
     assert.equal(shop.status, 'active');
     assert.equal(shop.plan, 'business');
     assert.deepEqual(shop.modules, { sales: true, support: true, bookings: true });
+    assert.equal(shop.ai_engine, 'agent');
+    assert.equal(shop.owner_phone, '233241112222');
+    assert.equal(fake.db.business_settings[0].business_name, 'Ama Kitchen');
+    assert.equal(fake.db.business_settings[0].open_time, '08:00');
     assert.ok(authUsers.find(u => u.id === '00000000-0000-4000-8000-00000000000a').email_confirmed_at);
     assert.equal(authUsers.find(u => u.id === '00000000-0000-4000-8000-00000000000a').user_metadata.pending_business_name, undefined);
     assert.equal(fake.db.registered_businesses[0].business_name, 'Ama Kitchen');

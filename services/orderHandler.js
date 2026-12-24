@@ -12,7 +12,7 @@ const { calculateCartTotal } = require('./phaseRouter');
  */
 function isBusinessOpen(settings) {
     if (!settings) return true;
-    if (!settings.is_open) return false;
+    if (settings.is_open === false) return false; // not set yet counts as open, as the dashboard shows it
     if (!settings.open_time || !settings.close_time) return true;
     const ghanaTime = new Date(new Date().toLocaleString('en-US', { timeZone: 'Africa/Accra' }));
     const currentMinutes = ghanaTime.getHours() * 60 + ghanaTime.getMinutes();

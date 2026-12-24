@@ -72,7 +72,7 @@ const CUSTOMER_TOOLS = [
     },
     {
         name: 'list_available_slots',
-        description: 'Free appointment times for a service on a date. Use before booking.',
+        description: 'Every free appointment time for a service on a date. Call it every time before you tell a customer that any time or day is free: opening hours alone do not show what is taken. Offer two or three times that suit them, not the whole list.',
         input_schema: strict({
             properties: {
                 service_item_id: { type: 'string' },
@@ -331,7 +331,7 @@ const handlers = {
                 slots.push(fmt(t));
             }
         }
-        return { service: service.item_name, price_ghs: Number(service.item_price), duration_minutes: duration, date, free_times: slots.slice(0, 16) };
+        return { service: service.item_name, price_ghs: Number(service.item_price), duration_minutes: duration, date, free_times: slots };
     },
 
     async book_appointment(ctx, { service_item_id, start, customer_name, notes }) {

@@ -102,6 +102,7 @@ function createFakeSupabase(seed = {}, { users = {}, log = [], host = 'fake.supa
           return { status: 409, data: { code: '23505', message: 'duplicate key', details: '', hint: '' } };
         }
         const hit = conflict.length && rows.find(r => conflict.every(c => String(r[c]) === String(item[c])));
+        if (hit && prefer.includes('ignore-duplicates')) continue;
         if (hit) { Object.assign(hit, item, { updated_at: new Date().toISOString() }); merged.push(hit); continue; }
         const row = { id: nextId(), created_at: new Date().toISOString(), _seq: idCounter, ...item };
         rows.push(row);

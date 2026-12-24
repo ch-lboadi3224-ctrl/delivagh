@@ -8,6 +8,7 @@
 // straight away (confirm the email and create the shop), and tell Delivagh on
 // WhatsApp about every new sign-up and every shop waiting for approval.
 const supabase = require('./supabase');
+const { newShopFields, ensureSettings } = require('./shopSetup');
 const { sendWhatsApp, sendTemplate } = require('./whatsappSend');
 
 const PAGE = 1000;
@@ -104,9 +105,10 @@ async function approveSignup(userId) {
     const { data: planRow } = await supabase.from('plans').select('modules').eq('id', plan).maybeSingle();
     const row = {
         name: d.business_name, phone: d.phone, user_id: u.id, status: 'active', plan,
-        industry: d.industry || 'restaurant', owner_phone: d.phone,
+        industry: d.industry || 'restaurant', ...newShopFields({ phone: d.phone }),
         ...(planRow?.modules ? { modules: planRow.modules } : {}),
     };
+    await ensureSettings(d.business_name);
     const { data: shop, error: insErr } = await supabase.from('businesses').insert(row).select('id, name, status').single();
     if (insErr) throw fail('Could not create the shop: ' + insErr.message, 500);
     await supabase.from('registered_businesses')

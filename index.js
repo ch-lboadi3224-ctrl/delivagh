@@ -271,16 +271,23 @@ app.post('/api/menu/extract', requireVendor, (req, res) => {
 });
 
 // ── ADMIN ROUTES ──
+const shopSetup = require('./services/shopSetup');
 app.post('/admin/approve', adminLimiter, requireAdmin, async (req, res) => {
     const { id, businessName, phone, botGreeting } = req.body;
     if (!id || !businessName) return res.status(400).json({ error: 'Missing required fields' });
 
-    const { error: e1 } = await adminSupabase
-        .from('businesses').update({ status: 'active' }).eq('id', id);
-    if (e1) return res.status(500).json({ error: e1.message });
+    const { data: bizData, error: e0 } = await adminSupabase
+        .from('businesses').select('name, status, phone, owner_phone, bot_greeting, plan').eq('id', id).maybeSingle();
+    if (e0) return res.status(500).json({ error: e0.message });
+    if (!bizData) return res.status(404).json({ error: 'Shop not found' });
 
-    const { data: bizData } = await adminSupabase
-        .from('businesses').select('phone, bot_greeting, plan').eq('id', id).single();
+    // Opening hours first: a shop must not go live without them.
+    try { await shopSetup.ensureSettings(bizData.name); }
+    catch (e) { return res.status(500).json({ error: e.message }); }
+
+    const { error: e1 } = await adminSupabase
+        .from('businesses').update({ status: 'active', ...shopSetup.newShopFields(bizData) }).eq('id', id);
+    if (e1) return res.status(500).json({ error: e1.message });
 
     const ownerPhone = bizData?.phone || phone || '';
     const description = bizData?.bot_greeting || botGreeting || '';
@@ -422,13 +429,14 @@ async function handleCreateVendor(req, res) {
         if (rbError) throw new Error('registered_businesses insert failed: ' + rbError.message);
         registeredInserted = true;
 
+        const setupFields = shopSetup.newShopFields({ phone: phoneClean });
         let bizInsertError = null;
         let insertedBizRow = null;
 
         // Prefer requested key business_name; fallback to existing name column if needed.
         const preferredInsert = await adminSupabase
             .from('businesses')
-            .insert([{ business_name: name, phone: phoneClean, status: 'active', user_id: authUserId }])
+            .insert([{ business_name: name, phone: phoneClean, status: 'active', user_id: authUserId, ...setupFields }])
             .select()
             .single();
         insertedBizRow = preferredInsert.data;
@@ -437,7 +445,7 @@ async function handleCreateVendor(req, res) {
         if (bizInsertError && /business_name|column/i.test(String(bizInsertError.message || ''))) {
             const fallbackInsert = await adminSupabase
                 .from('businesses')
-                .insert([{ name, phone: phoneClean, status: 'active', user_id: authUserId }])
+                .insert([{ name, phone: phoneClean, status: 'active', user_id: authUserId, ...setupFields }])
                 .select()
                 .single();
             insertedBizRow = fallbackInsert.data;
@@ -446,6 +454,7 @@ async function handleCreateVendor(req, res) {
 
         if (bizInsertError) throw new Error('businesses insert failed: ' + bizInsertError.message);
         businessInserted = true;
+        await shopSetup.ensureSettings(name);
 
         return res.json({
             success: true,
