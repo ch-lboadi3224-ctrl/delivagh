@@ -128,7 +128,7 @@ async function deleteSignup(userId) {
 
 const MAX_ALERTS_PER_TICK = 10;
 
-async function alert(text) {
+async function alertAdmin(text) {
     const to = process.env.ADMIN_ALERT_PHONE;
     if (!to) return false;
     try {
@@ -196,9 +196,9 @@ async function runSignupAlerts(now = Date.now()) {
         // Mark first, so a failed send is not retried every two minutes.
         const { error } = await supabase.auth.admin.updateUserById(u.id, { app_metadata: { ...flags, ...update } });
         if (error) { console.log('[signups] could not mark', u.id, error.message); continue; }
-        if (text && await alert(text)) sent++;
+        if (text && await alertAdmin(text)) sent++;
     }
     return sent;
 }
 
-module.exports = { allUsers, listUnfinishedSignups, approveSignup, deleteSignup, runSignupAlerts };
+module.exports = { allUsers, listUnfinishedSignups, approveSignup, deleteSignup, runSignupAlerts, alertAdmin };

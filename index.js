@@ -648,6 +648,26 @@ app.get('/admin/signups', adminReadLimiter, requireAdmin, signupRoute(async () =
 app.post('/admin/signups/approve', adminLimiter, requireAdmin, signupRoute(req => signups.approveSignup(String(req.body?.userId || ''))));
 app.post('/admin/signups/delete', adminLimiter, requireAdmin, signupRoute(req => signups.deleteSignup(String(req.body?.userId || ''))));
 
+// ── SET-UP BOOKINGS (public form while sign-ups are closed) ──
+// Mobile networks put many people behind one address, so the limit is not too tight.
+const setupBookings = require('./services/setupBookings');
+const bookingLimiter = rateLimit({
+    windowMs: 60 * 60 * 1000,
+    max: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many bookings from this connection. Please message us on WhatsApp.' }
+});
+app.post('/api/public/setup-booking', bookingLimiter, async (req, res) => {
+    try { res.json(await setupBookings.createBooking(req.body)); }
+    catch (e) {
+        if (!e.status) console.error('[setup-booking]', e.message);
+        res.status(e.status || 500).json({ error: e.status ? e.message : 'Could not save your booking.' });
+    }
+});
+app.get('/admin/setup-bookings', adminReadLimiter, requireAdmin, signupRoute(async () => ({ bookings: await setupBookings.listBookings() })));
+app.post('/admin/setup-bookings/done', adminLimiter, requireAdmin, signupRoute(req => setupBookings.finishBooking(String(req.body?.id || ''))));
+
 // ── GET USER EMAILS ──
 // Also used by the admin page to check the password at sign-in, and reloaded
 // every 30 seconds, so it uses the read limit. Loads every page of logins
